@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+
+echo "=== [Pre-Build Audit Fixes] Applying Final 4 Safeguards ==="
+
+# 1. Purge greetd cleanly so tty1 autologin has zero display-manager collision
+apt-get purge -y greetd 2>/dev/null || true
+
+# 2. Preserve Debian's default ~/.profile PATH before auto-launching Wayfire on tty1
+cat << 'EOF' > /etc/skel/.bash_profile
+[ -f ~/.profile ] && . ~/.profile
+[ -f ~/.bashrc ] && . ~/.bashrc
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+  export XDG_CURRENT_DESKTOP=wayfire
+  export XDG_SESSION_TYPE=wayland
+  export GDK_BACKEND=wayland
+  export MOZ_ENABLE_WAYLAND=1
+  export XCURSOR_SIZE=24
+  exec wayfire
+fi
+EOF
+
+# 3. Fix Windows (Super) key re-open loop on Start Menu (let Wayfire toggle it on release)
+sed -i 's/if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Super_L, Gdk.KEY_Super_R):/if event.keyval == Gdk.KEY_Escape:/' \
+  /usr/local/lib/refraction/refraction-launcher.py
+
+# 4. Seamless Polkit rules (no password prompts for Wi-Fi, Bluetooth, D: drive mount, or Power)
+mkdir -p /etc/polkit-1/rules.d
+cat << 'EOF' > /etc/polkit-1/rules.d/50-refraction-hardware.rules
+polkit.addRule(function(action, subject) {
+  if (subject.local && subject.active) {
+    if (
+      action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+      action.id.indexOf("org.bluez.") === 0 ||
+      action.id.indexOf("org.blueman.") === 0 ||
+      action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
+      action.id.indexOf("org.freedesktop.login1.") === 0
+    ) {
+      return polkit.Result.YES;
+    }
+  }
+});
+EOF
+
+# 5. Auto-detect ASUS/Lenovo backlight device at boot so Control Center Brightness slider appears
+cat << 'EOF' > /usr/local/bin/refraction-start-swaync
+#!/bin/bash
+CFG="$HOME/.config/swaync/config.json"
+BL_DEV=$(ls -1 /sys/class/backlight 2>/dev/null | head -n 1 || true)
+if [ -n "$BL_DEV" ] && [ -f "$CFG" ]; then
+  python3 - "$CFG" "$BL_DEV" << 'PYEOF' || true
+import json, sys
+cfg_path, dev = sys.argv[1], sys.argv[2]
+with open(cfg_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+data.setdefault("widget-config", {}).setdefault("backlight", {})["device"] = dev
+with open(cfg_path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+PYEOF
+fi
+exec swaync
+EOF
+chmod +x /usr/local/bin/refraction-start-swaync
+sed -i 's|^notifications = swaync$|notifications = /usr/local/bin/refraction-start-swaync|' /etc/skel/.config/wayfire.ini
+
+# 6. Syntax-verify every custom Python app before packing the ISO
+python3 -m py_compile \
+  /usr/local/lib/refraction/welcome-veil.py \
+  /usr/local/lib/refraction/clock-widget.py \
+  /usr/local/lib/refraction/focus-widget.py \
+  /usr/local/lib/refraction/refraction-launcher.py \
+  /usr/local/lib/refraction/refraction-power.py \
+  /usr/local/lib/refraction/refraction-wifi.py \
+  /usr/local/lib/refraction/refraction-studio.py \
+  /usr/local/bin/refraction-apply-theme
+
+echo "=== [Pre-Build Audit Fixes] All checks passed cleanly ==="
