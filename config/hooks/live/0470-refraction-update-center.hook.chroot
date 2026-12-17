@@ -1,0 +1,448 @@
+#!/bin/bash
+set -euo pipefail
+
+echo "=== [Update Center] Upgrading Refraction Update to Full System OTA + Debian Updater ==="
+
+mkdir -p /etc/refraction /usr/local/lib/refraction
+
+# Initial OS version marker
+echo "1.0.0" > /etc/refraction/version
+
+# ------------------------------------------------------------------------------
+# 1. Root System Update Runner (Handles Full OS Patches + APT/Driver Upgrades)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/bin/refraction-apply-ota
+#!/bin/bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+MODE="${1:-}"
+
+if [ "$MODE" = "--ota" ]; then
+  SCRIPT="${2:-}"
+  NEW_VER="${3:-}"
+  TARGET_USER="${4:-refraction}"
+  TARGET_HOME="${5:-/home/refraction}"
+
+  if [ -z "$SCRIPT" ] || [ ! -f "$SCRIPT" ]; then
+    echo "Error: Missing update script."
+    exit 1
+  fi
+
+  export REFRACTION_USER="$TARGET_USER"
+  export REFRACTION_HOME="$TARGET_HOME"
+  chmod +x "$SCRIPT"
+
+  echo "==> Running Refraction OS patch (target version: ${NEW_VER:-custom})..."
+  bash "$SCRIPT"
+
+  if [ -n "$NEW_VER" ]; then
+    mkdir -p /etc/refraction
+    echo "$NEW_VER" > /etc/refraction/version
+  fi
+  echo "==> Patch completed successfully."
+  exit 0
+fi
+
+if [ "$MODE" = "--apt" ]; then
+  echo "==> Checking Debian, Browser & Driver repositories..."
+  apt-get update
+  echo "==> Installing system, driver & browser updates..."
+  apt-get -y \
+    -o Dpkg::Options::="--force-confdef" \
+    -o Dpkg::Options::="--force-confold" \
+    upgrade
+  apt-get -y autoremove
+  apt-get clean
+  echo "==> All system packages, drivers & browsers are up to date."
+  exit 0
+fi
+
+echo "Usage: refraction-apply-ota --ota <script> <version> <user> <home> | --apt"
+exit 1
+EOF
+chmod 755 /usr/local/bin/refraction-apply-ota
+
+cat << 'EOF' > /etc/sudoers.d/refraction-ota
+ALL ALL=(root) NOPASSWD: /usr/local/bin/refraction-apply-ota
+EOF
+chmod 440 /etc/sudoers.d/refraction-ota
+
+# ------------------------------------------------------------------------------
+# 2. Windows-Update-Style GUI (/usr/local/lib/refraction/refraction-update.py)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/lib/refraction/refraction-update.py
+#!/usr/bin/env python3
+import json
+import os
+import pwd
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+CFG_PATH = os.path.expanduser("~/.config/refraction/ota.json")
+VER_PATH = "/etc/refraction/version"
+
+
+def parse_ver(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("v").split("."))
+    except Exception:
+        return (0, 0, 0)
+
+
+def read_installed_version():
+    if os.path.exists(VER_PATH):
+        try:
+            with open(VER_PATH, "r", encoding="utf-8") as f:
+                return f.read().strip() or "1.0.0"
+        except Exception:
+            pass
+    return "1.0.0"
+
+
+class RefractionUpdateCenter(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_default_size(540, 480)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Refraction Update")
+        self.set_titlebar(hb)
+
+        self.apply_css()
+
+        self.manifest = None
+        self.running = False
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(16)
+        root.set_margin_bottom(16)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+        self.add(root)
+
+        # Header Status Card
+        status_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        status_card.get_style_context().add_class("up-card")
+        root.pack_start(status_card, False, False, 0)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.status_title = Gtk.Label(label=f"Refraction OS  v{read_installed_version()}")
+        self.status_title.set_xalign(0)
+        self.status_title.get_style_context().add_class("up-title")
+        top_row.pack_start(self.status_title, True, True, 0)
+
+        self.check_btn = Gtk.Button(label="Check for Updates")
+        self.check_btn.get_style_context().add_class("up-primary")
+        self.check_btn.connect("clicked", self.on_check)
+        top_row.pack_end(self.check_btn, False, False, 0)
+        status_card.pack_start(top_row, False, False, 0)
+
+        self.status_sub = Gtk.Label(label="Checks your GitHub update channel for OS, driver, config, and UI fixes.")
+        self.status_sub.set_xalign(0)
+        self.status_sub.set_line_wrap(True)
+        self.status_sub.get_style_context().add_class("up-sub")
+        status_card.pack_start(self.status_sub, False, False, 0)
+
+        # Repo Configuration Row
+        repo_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        repo_lbl = Gtk.Label(label="Update Channel:")
+        repo_lbl.get_style_context().add_class("up-sub")
+        repo_row.pack_start(repo_lbl, False, False, 0)
+
+        self.repo_entry = Gtk.Entry()
+        self.repo_entry.set_placeholder_text("username/refraction-os")
+        self.repo_entry.set_text(self.load_repo())
+        self.repo_entry.get_style_context().add_class("up-entry")
+        repo_row.pack_start(self.repo_entry, True, True, 0)
+        status_card.pack_start(repo_row, False, False, 0)
+
+        # Available Update Card (hidden until a newer patch is found)
+        self.patch_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.patch_card.get_style_context().add_class("up-patch")
+        self.patch_title = Gtk.Label(label="")
+        self.patch_title.set_xalign(0)
+        self.patch_title.get_style_context().add_class("up-title")
+        self.patch_card.pack_start(self.patch_title, False, False, 0)
+
+        self.patch_notes = Gtk.Label(label="")
+        self.patch_notes.set_xalign(0)
+        self.patch_notes.set_line_wrap(True)
+        self.patch_notes.get_style_context().add_class("up-sub")
+        self.patch_card.pack_start(self.patch_notes, False, False, 0)
+
+        patch_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.install_btn = Gtk.Button(label="Download & Install")
+        self.install_btn.get_style_context().add_class("up-primary")
+        self.install_btn.connect("clicked", self.on_install_ota)
+        patch_actions.pack_end(self.install_btn, False, False, 0)
+        self.patch_card.pack_start(patch_actions, False, False, 0)
+        root.pack_start(self.patch_card, False, False, 0)
+
+        # Progress Bar
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_pulse_step(0.08)
+        root.pack_start(self.progress, False, False, 0)
+
+        # Live Update Log Output
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.get_style_context().add_class("up-log-wrap")
+        self.log_view = Gtk.TextView()
+        self.log_view.set_editable(False)
+        self.log_view.set_cursor_visible(False)
+        self.log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.log_view.get_style_context().add_class("up-log")
+        self.log_buf = self.log_view.get_buffer()
+        scroll.add(self.log_view)
+        root.pack_start(scroll, True, True, 0)
+
+        # Bottom Row: Official System/Browser Updates + Restart Now Button
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.apt_btn = Gtk.Button(label="Update System, Drivers & Browsers")
+        self.apt_btn.get_style_context().add_class("up-secondary")
+        self.apt_btn.connect("clicked", self.on_apt_upgrade)
+        footer.pack_start(self.apt_btn, False, False, 0)
+
+        self.reboot_btn = Gtk.Button(label="Restart Now")
+        self.reboot_btn.get_style_context().add_class("up-danger")
+        self.reboot_btn.connect("clicked", lambda b: subprocess.Popen(["systemctl", "reboot", "-i"]))
+        footer.pack_end(self.reboot_btn, False, False, 0)
+        root.pack_end(footer, False, False, 0)
+
+        self.show_all()
+        self.patch_card.hide()
+        self.progress.hide()
+        self.reboot_btn.hide()
+
+        # Auto-check if repo is already saved
+        if "/" in self.repo_entry.get_text().strip():
+            GLib.idle_add(self.on_check, None)
+
+    def apply_css(self):
+        provider = Gtk.CssProvider()
+        css = """
+        window { background-color: #131922; color: #e2e8f0; font-family: "Inter", sans-serif; }
+        headerbar { background: #0e131a; color: #e2e8f0; border-bottom: 1px solid rgba(240,244,248,0.08); box-shadow: none; }
+        .up-card {
+            background: rgba(240,244,248,0.04);
+            border: 1px solid rgba(240,244,248,0.09);
+            border-radius: 13px;
+            padding: 14px;
+        }
+        .up-patch {
+            background: rgba(115,169,198,0.12);
+            border: 1px solid rgba(115,169,198,0.42);
+            border-radius: 13px;
+            padding: 14px;
+        }
+        .up-title { font-size: 14.5px; font-weight: 600; color: #f1f5f9; }
+        .up-sub { font-size: 12px; color: rgba(220,227,238,0.72); }
+        .up-entry { background: rgba(240,244,248,0.08); color: #e2e8f0; border: 1px solid rgba(240,244,248,0.14); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; }
+        .up-entry:focus { border-color: #73a9c6; }
+        .up-primary { background: #73a9c6; color: #0e131a; font-weight: 600; border-radius: 9px; padding: 7px 14px; border: none; box-shadow: none; font-size: 12.5px; }
+        .up-primary:hover { background: #89bdd8; }
+        .up-secondary { background: rgba(240,244,248,0.08); color: #e2e8f0; border: 1px solid rgba(240,244,248,0.10); border-radius: 9px; padding: 7px 14px; box-shadow: none; font-size: 12.5px; }
+        .up-secondary:hover { background: rgba(240,244,248,0.14); }
+        .up-danger { background: #ef4444; color: #ffffff; font-weight: 600; border-radius: 9px; padding: 7px 14px; border: none; box-shadow: none; font-size: 12.5px; }
+        .up-log-wrap { border: 1px solid rgba(240,244,248,0.08); border-radius: 10px; }
+        .up-log, .up-log text { background-color: #0d1219; color: #cbd5e1; font-family: "JetBrains Mono", monospace; font-size: 11.5px; padding: 8px; }
+        progressbar trough { background: rgba(240,244,248,0.10); border-radius: 4px; min-height: 5px; }
+        progressbar progress { background: #73a9c6; border-radius: 4px; }
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def load_repo(self):
+        if os.path.exists(CFG_PATH):
+            try:
+                with open(CFG_PATH, "r", encoding="utf-8") as f:
+                    return json.load(f).get("repo", "")
+            except Exception:
+                pass
+        return ""
+
+    def save_repo(self, repo):
+        os.makedirs(os.path.dirname(CFG_PATH), exist_ok=True)
+        with open(CFG_PATH, "w", encoding="utf-8") as f:
+            json.dump({"repo": repo}, f, indent=2)
+
+    def append_log(self, text):
+        end = self.log_buf.get_end_iter()
+        self.log_buf.insert(end, text)
+        mark = self.log_buf.create_mark(None, self.log_buf.get_end_iter(), False)
+        self.log_view.scroll_to_mark(mark, 0.0, True, 0.0, 1.0)
+        return False
+
+    def set_busy(self, busy, msg=None):
+        self.running = busy
+        self.check_btn.set_sensitive(not busy)
+        self.install_btn.set_sensitive(not busy)
+        self.apt_btn.set_sensitive(not busy)
+        if msg:
+            self.status_sub.set_text(msg)
+        if busy:
+            self.progress.show()
+            GLib.timeout_add(90, self.pulse_bar)
+        else:
+            self.progress.hide()
+        return False
+
+    def pulse_bar(self):
+        if not self.running:
+            return False
+        self.progress.pulse()
+        return True
+
+    def on_check(self, btn):
+        repo = self.repo_entry.get_text().strip().strip("/")
+        if "/" not in repo:
+            self.status_sub.set_text("Enter your GitHub repo as username/refraction-os.")
+            return
+        self.save_repo(repo)
+        self.patch_card.hide()
+        self.set_busy(True, f"Checking github.com/{repo} for updates...")
+        self.log_buf.set_text("")
+
+        def worker():
+            url = f"https://raw.githubusercontent.com/{repo}/main/ota/manifest.json?t={int(time.time())}"
+            try:
+                req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                self.manifest = data
+                cur = read_installed_version()
+                latest = str(data.get("version", "1.0.0")).strip()
+                GLib.idle_add(self.show_check_result, cur, latest, data)
+            except Exception as e:
+                GLib.idle_add(self.append_log, f"Check failed: {e}\n")
+                GLib.idle_add(self.set_busy, False, "Could not reach ota/manifest.json. Check internet or repo name.")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_check_result(self, cur, latest, data):
+        self.set_busy(False)
+        self.status_title.set_text(f"Refraction OS  v{cur}")
+        if parse_ver(latest) > parse_ver(cur):
+            self.status_sub.set_text(f"Update v{latest} is ready to install.")
+            title = data.get("title", f"Refraction OS Update v{latest}")
+            notes = data.get("changelog", "System and bug fixes.")
+            if isinstance(notes, list):
+                notes = "\n".join(f"• {line}" for line in notes)
+            if data.get("requires_reboot"):
+                notes += "\n\nRestart required after installation."
+            self.patch_title.set_text(f"{title}  (v{latest})")
+            self.patch_notes.set_text(notes)
+            self.patch_card.show_all()
+        else:
+            self.status_sub.set_text(f"You're up to date (v{cur}).")
+            self.append_log(f"Installed: v{cur} | Latest on GitHub: v{latest}\nNo new OS patch available.\n")
+        return False
+
+    def stream_command(self, cmd, done_cb):
+        def worker():
+            rc = 1
+            try:
+                proc = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                )
+                for line in proc.stdout:
+                    GLib.idle_add(self.append_log, line)
+                rc = proc.wait()
+            except Exception as e:
+                GLib.idle_add(self.append_log, f"\nExecution error: {e}\n")
+            GLib.idle_add(done_cb, rc)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_install_ota(self, btn):
+        if not self.manifest:
+            return
+        repo = self.repo_entry.get_text().strip().strip("/")
+        latest = str(self.manifest.get("version", "1.0.0")).strip()
+        script_url = self.manifest.get("script_url") or f"https://raw.githubusercontent.com/{repo}/main/ota/update.sh"
+        script_url += f"{'&' if '?' in script_url else '?'}t={int(time.time())}"
+        needs_reboot = bool(self.manifest.get("requires_reboot", False))
+
+        self.set_busy(True, f"Downloading & installing v{latest}...")
+        self.log_buf.set_text(f"Fetching {script_url}...\n")
+
+        def download_then_run():
+            try:
+                req = urllib.request.Request(script_url, headers={"Cache-Control": "no-cache"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    script_data = resp.read()
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".sh") as tf:
+                    tf.write(script_data)
+                    tmp_path = tf.name
+            except Exception as e:
+                GLib.idle_add(self.append_log, f"Download failed: {e}\n")
+                GLib.idle_add(self.set_busy, False, "Failed to download update script.")
+                return
+
+            user = pwd.getpwuid(os.getuid()).pw_name
+            home = os.path.expanduser("~")
+
+            def on_done(rc):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+                self.set_busy(False)
+                if rc == 0:
+                    self.status_title.set_text(f"Refraction OS  v{read_installed_version()}")
+                    self.patch_card.hide()
+                    if needs_reboot:
+                        self.status_sub.set_text(f"Installed v{latest}. Restart to finish applying system updates.")
+                        self.reboot_btn.show()
+                    else:
+                        self.status_sub.set_text(f"Installed v{latest} successfully.")
+                else:
+                    self.status_sub.set_text(f"Update v{latest} failed (exit code {rc}). See log below.")
+
+            self.stream_command(
+                ["sudo", "/usr/local/bin/refraction-apply-ota", "--ota", tmp_path, latest, user, home],
+                on_done,
+            )
+
+        threading.Thread(target=download_then_run, daemon=True).start()
+
+    def on_apt_upgrade(self, btn):
+        self.set_busy(True, "Updating Debian system packages, drivers & browsers...")
+        self.log_buf.set_text("Starting system & browser upgrade...\n")
+
+        def on_done(rc):
+            self.set_busy(False)
+            if rc == 0:
+                self.status_sub.set_text("System packages, drivers & browsers are up to date.")
+                self.reboot_btn.show()
+            else:
+                self.status_sub.set_text(f"System upgrade finished with errors (exit {rc}).")
+
+        self.stream_command(["sudo", "/usr/local/bin/refraction-apply-ota", "--apt"], on_done)
+
+
+if __name__ == "__main__":
+    win = RefractionUpdateCenter()
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-update.py
+
+# Syntax-check the upgraded Update Center before packing the ISO
+python3 -m py_compile /usr/local/lib/refraction/refraction-update.py
+
+echo "=== [Update Center] Installed & verified ==="
