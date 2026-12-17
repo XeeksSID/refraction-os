@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "title": "Refraction OS Base Release",
+  "requires_reboot": false,
+  "changelog": [
+    "Initial Refraction OS v1.0.0 release with full OTA Update Center."
+  ]
+}
