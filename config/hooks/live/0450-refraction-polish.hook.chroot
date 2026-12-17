@@ -2090,5 +2090,31 @@ command_bright_up = brightnessctl set +5%
 repeatable_binding_bright_down = KEY_BRIGHTNESSDOWN
 command_bright_down = brightnessctl set 5%-
 EOF
+# ------------------------------------------------------------------------------
+# 13. Bluetooth Auto-Power, Radio Unblock & Background Permission Agent
+# ------------------------------------------------------------------------------
+mkdir -p /etc/bluetooth
+if [ -f /etc/bluetooth/main.conf ]; then
+  sed -i 's/^#*AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
+  grep -q '^AutoEnable=true' /etc/bluetooth/main.conf || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
+else
+  printf '[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
+fi
 
+cat << 'EOF' > /etc/systemd/system/refraction-rfkill.service
+[Unit]
+Description=Unblock Wi-Fi and Bluetooth radios at boot
+After=systemd-rfkill.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/rfkill unblock all
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable refraction-rfkill.service || true
+
+# Start silent background polkit agent in Wayfire so Bluetooth/Wi-Fi pairing never errors
+sed -i '/^\[autostart\]/a polkit = /usr/bin/lxpolkit' "$SKEL/wayfire.ini"
 echo "=== [Final Polish] All visual, icon, menu, Wi-Fi & window fixes applied ==="
