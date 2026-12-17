@@ -37,3 +37,4 @@ brightnessctl
 udisks2
 gvfs
 gvfs-backends
+preload
