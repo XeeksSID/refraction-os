@@ -1,12 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
-echo "=== [Pre-Build Audit Fixes] Applying Final 4 Safeguards ==="
+echo "=== [Final Audit + OTA + Auto-Hide + Bluetooth] Applying All Fixes ==="
 
-# 1. Purge greetd cleanly so tty1 autologin has zero display-manager collision
+SKEL="/etc/skel/.config"
+mkdir -p "$SKEL/waybar" "$SKEL/swaync" "$SKEL/refraction" /etc/refraction
+
+# ------------------------------------------------------------------------------
+# 1. Clean Boot (Purge greetd, Preserve PATH, Clear tty1 Flash)
+# ------------------------------------------------------------------------------
 apt-get purge -y greetd 2>/dev/null || true
 
-# 2. Preserve Debian's default ~/.profile PATH before auto-launching Wayfire on tty1
 cat << 'EOF' > /etc/skel/.bash_profile
 [ -f ~/.profile ] && . ~/.profile
 [ -f ~/.bashrc ] && . ~/.bashrc
@@ -16,15 +20,39 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export GDK_BACKEND=wayland
   export MOZ_ENABLE_WAYLAND=1
   export XCURSOR_SIZE=24
+  clear
   exec wayfire
 fi
 EOF
 
-# 3. Fix Windows (Super) key re-open loop on Start Menu (let Wayfire toggle it on release)
-sed -i 's/if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Super_L, Gdk.KEY_Super_R):/if event.keyval == Gdk.KEY_Escape:/' \
-  /usr/local/lib/refraction/refraction-launcher.py
+# ------------------------------------------------------------------------------
+# 2. Restore Minimize, Maximize & Close Buttons Globally (Edge, Brave, GTK)
+# ------------------------------------------------------------------------------
+mkdir -p /usr/share/glib-2.0/schemas
+if ! grep -q "org.gnome.desktop.wm.preferences" /usr/share/glib-2.0/schemas/99-refraction-study.gschema.override 2>/dev/null; then
+cat << 'EOF' >> /usr/share/glib-2.0/schemas/99-refraction-study.gschema.override
 
-# 4. Seamless Polkit rules (no password prompts for Wi-Fi, Bluetooth, D: drive mount, or Power)
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'
+EOF
+fi
+glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
+
+# ------------------------------------------------------------------------------
+# 3. Fix Windows Drive Mounting in Thunar (Use ntfs-3g Instead of Strict ntfs3)
+# ------------------------------------------------------------------------------
+mkdir -p /etc/udisks2 /etc/modprobe.d
+cat << 'EOF' > /etc/udisks2/mount_options.conf
+[defaults]
+ntfs_drivers=ntfs
+EOF
+cat << 'EOF' > /etc/modprobe.d/blacklist-ntfs3.conf
+blacklist ntfs3
+EOF
+
+# ------------------------------------------------------------------------------
+# 4. Seamless Polkit + Passwordless OTA Update Runner
+# ------------------------------------------------------------------------------
 mkdir -p /etc/polkit-1/rules.d
 cat << 'EOF' > /etc/polkit-1/rules.d/50-refraction-hardware.rules
 polkit.addRule(function(action, subject) {
@@ -42,7 +70,1273 @@ polkit.addRule(function(action, subject) {
 });
 EOF
 
-# 5. Auto-detect ASUS/Lenovo backlight device at boot so Control Center Brightness slider appears
+cat << 'EOF' > /usr/local/bin/refraction-apply-ota
+#!/bin/bash
+set -euo pipefail
+SCRIPT="${1:-}"
+if [ -z "$SCRIPT" ] || [ ! -f "$SCRIPT" ]; then
+  echo "Missing update script."
+  exit 1
+fi
+chmod +x "$SCRIPT"
+exec bash "$SCRIPT"
+EOF
+chmod 755 /usr/local/bin/refraction-apply-ota
+
+cat << 'EOF' > /etc/sudoers.d/refraction-ota
+ALL ALL=(root) NOPASSWD: /usr/local/bin/refraction-apply-ota
+EOF
+chmod 440 /etc/sudoers.d/refraction-ota
+
+# ------------------------------------------------------------------------------
+# 5. Fix Focus Card Vanishing on Enter (Safe Deferred Rebuild + Guard)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/lib/refraction/focus-widget.py
+#!/usr/bin/env python3
+import json
+import os
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+
+DATA_PATH = os.path.expanduser("~/.local/share/refraction/focus.json")
+THEME_FILE = os.path.expanduser("~/.config/refraction/theme.json")
+
+DEFAULT_TASKS = [
+    {"text": "NCERT Bio: Human Physiology", "done": False},
+    {"text": "Organic Chem Reaction Mechanisms", "done": False},
+    {"text": "45m Physics PYQ Practice", "done": False},
+]
+
+
+class FocusCard(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_title("refraction-focus")
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        self.set_size_request(300, -1)
+
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BOTTOM)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, 64)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, 20)
+        GtkLayerShell.set_namespace(self, "refraction-focus")
+        try:
+            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        except Exception:
+            GtkLayerShell.set_keyboard_interactivity(self, True)
+
+        self.tasks = self.load_tasks()
+        self.editing = False
+        self.focus_out_hid = None
+        self.apply_css()
+
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.card.set_size_request(300, -1)
+        self.card.get_style_context().add_class("focus-card")
+        self.add(self.card)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title = Gtk.Label(label="Focus")
+        title.set_xalign(0)
+        title.get_style_context().add_class("focus-title")
+        header.pack_start(title, True, True, 0)
+
+        add_btn = Gtk.Button(label="+")
+        add_btn.get_style_context().add_class("focus-add")
+        add_btn.get_style_context().add_class("hover-only")
+        add_btn.set_tooltip_text("Add task")
+        add_btn.connect("clicked", self.on_add_task)
+        header.pack_end(add_btn, False, False, 0)
+        self.card.pack_start(header, False, False, 0)
+
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.card.pack_start(self.list_box, True, True, 0)
+
+        self.rebuild_rows()
+
+    def apply_css(self):
+        t = {"mode": "dark", "opacity": 0.74, "radius": 14, "accent": "#73a9c6"}
+        if os.path.exists(THEME_FILE):
+            try:
+                with open(THEME_FILE, "r", encoding="utf-8") as f:
+                    t.update(json.load(f))
+            except Exception:
+                pass
+
+        op = max(0.45, min(0.95, float(t.get("opacity", 0.74))))
+        rad = int(t.get("radius", 14))
+        acc = t.get("accent", "#73a9c6")
+        if t.get("mode") == "light":
+            bg = f"rgba(248, 244, 236, {op:.2f})"
+            bd = "rgba(28, 36, 44, 0.12)"
+            fg = "#1f2933"
+            mu = "rgba(31, 41, 51, 0.58)"
+        else:
+            bg = f"rgba(17, 23, 32, {op:.2f})"
+            bd = "rgba(240, 244, 248, 0.10)"
+            fg = "#e2e8f0"
+            mu = "rgba(220, 227, 238, 0.56)"
+
+        provider = Gtk.CssProvider()
+        css = f"""
+        window {{ background: transparent; }}
+        .focus-card {{
+            background-color: {bg};
+            border: 1px solid {bd};
+            border-radius: {rad}px;
+            padding: 14px 16px;
+        }}
+        .focus-title {{
+            font-family: "Inter", sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            color: {mu};
+            margin-bottom: 2px;
+        }}
+        .focus-add, .focus-del, .focus-check {{
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 1px 5px;
+            color: {mu};
+            transition: opacity 150ms ease, color 150ms ease;
+        }}
+        .focus-card:not(:hover) .hover-only {{ opacity: 0.0; }}
+        .focus-card:hover .hover-only {{ opacity: 0.85; }}
+        .focus-add:hover, .focus-check:hover {{ color: {acc}; }}
+        .focus-del:hover {{ color: #ef4444; }}
+        .focus-text {{
+            font-family: "Inter", sans-serif;
+            font-size: 13px;
+            color: {fg};
+        }}
+        .focus-done {{ color: {mu}; }}
+        .focus-entry {{
+            background: rgba(128, 128, 128, 0.16);
+            color: {fg};
+            border: 1px solid {acc};
+            border-radius: 6px;
+            padding: 3px 6px;
+            font-size: 13px;
+        }}
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def load_tasks(self):
+        os.makedirs(os.path.dirname(DATA_PATH), exist_ok=True)
+        if os.path.exists(DATA_PATH):
+            try:
+                with open(DATA_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, list) and data:
+                        return data
+            except Exception:
+                pass
+        return [dict(t) for t in DEFAULT_TASKS]
+
+    def save_tasks(self):
+        os.makedirs(os.path.dirname(DATA_PATH), exist_ok=True)
+        with open(DATA_PATH, "w", encoding="utf-8") as f:
+            json.dump(self.tasks, f, indent=2)
+
+    def rebuild_rows(self):
+        self.editing = False
+        self.focus_out_hid = None
+        for child in self.list_box.get_children():
+            self.list_box.remove(child)
+
+        for idx, item in enumerate(self.tasks):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+            chk = Gtk.Button(label="●" if item["done"] else "○")
+            chk.get_style_context().add_class("focus-check")
+            chk.connect("clicked", self.on_toggle, idx)
+            row.pack_start(chk, False, False, 0)
+
+            ev = Gtk.EventBox()
+            ev.set_visible_window(False)
+            ev.set_hexpand(True)
+            lbl = Gtk.Label()
+            lbl.set_xalign(0)
+            lbl.set_hexpand(True)
+            lbl.set_line_wrap(True)
+            lbl.set_max_width_chars(34)
+            safe_txt = GLib.markup_escape_text(item["text"])
+            if item["done"]:
+                lbl.set_markup(f"<s>{safe_txt}</s>")
+                lbl.get_style_context().add_class("focus-done")
+            else:
+                lbl.set_text(item["text"])
+            lbl.get_style_context().add_class("focus-text")
+            ev.add(lbl)
+            ev.connect("button-press-event", self.on_label_click, idx, row)
+            row.pack_start(ev, True, True, 0)
+
+            del_btn = Gtk.Button(label="×")
+            del_btn.get_style_context().add_class("focus-del")
+            del_btn.get_style_context().add_class("hover-only")
+            del_btn.connect("clicked", self.on_delete, idx)
+            row.pack_end(del_btn, False, False, 0)
+
+            self.list_box.pack_start(row, False, False, 0)
+
+        self.show_all()
+        self.queue_resize()
+        return False
+
+    def on_toggle(self, btn, idx):
+        self.tasks[idx]["done"] = not self.tasks[idx]["done"]
+        self.save_tasks()
+        GLib.idle_add(self.rebuild_rows)
+
+    def on_add_task(self, btn):
+        self.tasks.append({"text": "New study target", "done": False})
+        self.save_tasks()
+        GLib.idle_add(self.rebuild_rows)
+
+    def on_delete(self, btn, idx):
+        if len(self.tasks) > 1:
+            self.tasks.pop(idx)
+            self.save_tasks()
+            GLib.idle_add(self.rebuild_rows)
+
+    def on_label_click(self, widget, event, idx, row):
+        if event.type == Gdk.EventType._2BUTTON_PRESS and not self.editing:
+            self.editing = True
+            for child in row.get_children():
+                row.remove(child)
+            entry = Gtk.Entry()
+            entry.set_text(self.tasks[idx]["text"])
+            entry.get_style_context().add_class("focus-entry")
+            entry.connect("activate", self.on_save_edit, idx)
+            entry.connect("key-press-event", self.on_entry_key)
+            self.focus_out_hid = entry.connect("focus-out-event", self.on_focus_out, idx)
+            row.pack_start(entry, True, True, 0)
+            row.show_all()
+            GLib.idle_add(entry.grab_focus)
+        return False
+
+    def on_entry_key(self, entry, event):
+        if event.keyval == Gdk.KEY_Escape:
+            if self.focus_out_hid:
+                entry.disconnect(self.focus_out_hid)
+                self.focus_out_hid = None
+            self.editing = False
+            GLib.idle_add(self.rebuild_rows)
+            return True
+        return False
+
+    def on_focus_out(self, entry, event, idx):
+        self.on_save_edit(entry, idx)
+        return False
+
+    def on_save_edit(self, entry, idx):
+        if not self.editing:
+            return False
+        self.editing = False
+        if self.focus_out_hid:
+            try:
+                entry.disconnect(self.focus_out_hid)
+            except Exception:
+                pass
+            self.focus_out_hid = None
+        new_text = entry.get_text().strip()
+        if new_text:
+            self.tasks[idx]["text"] = new_text
+            self.save_tasks()
+        GLib.idle_add(self.rebuild_rows)
+        return False
+
+
+if __name__ == "__main__":
+    win = FocusCard()
+    win.show_all()
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/focus-widget.py
+
+# ------------------------------------------------------------------------------
+# 6. Fix Wi-Fi Manager (No Missing rfkill Crash + Clean Timeouts)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/lib/refraction/refraction-wifi.py
+#!/usr/bin/env python3
+import os
+import re
+import shutil
+import subprocess
+import threading
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+
+class WifiManager(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_default_size(430, 480)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Wi-Fi")
+        refresh_btn = Gtk.Button(label="Refresh")
+        refresh_btn.get_style_context().add_class("wifi-btn")
+        refresh_btn.connect("clicked", lambda b: self.scan_async())
+        hb.pack_start(refresh_btn)
+        self.set_titlebar(hb)
+
+        self.apply_css()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+        root.set_margin_start(14)
+        root.set_margin_end(14)
+        self.add(root)
+
+        self.status_lbl = Gtk.Label(label="Scanning nearby networks...")
+        self.status_lbl.set_xalign(0)
+        self.status_lbl.set_line_wrap(True)
+        self.status_lbl.get_style_context().add_class("wifi-sub")
+        root.pack_start(self.status_lbl, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        root.pack_start(scroll, True, True, 0)
+
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll.add(self.list_box)
+
+        self.pw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        pw_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.pw_entry = Gtk.Entry()
+        self.pw_entry.set_visibility(False)
+        self.pw_entry.set_placeholder_text("Enter Wi-Fi password")
+        self.pw_entry.get_style_context().add_class("wifi-entry")
+        self.pw_entry.connect("activate", lambda e: self.do_connect_pw())
+        pw_row.pack_start(self.pw_entry, True, True, 0)
+
+        conn_btn = Gtk.Button(label="Connect")
+        conn_btn.get_style_context().add_class("wifi-primary")
+        conn_btn.connect("clicked", lambda b: self.do_connect_pw())
+        pw_row.pack_end(conn_btn, False, False, 0)
+        self.pw_box.pack_start(pw_row, False, False, 0)
+
+        show_pw = Gtk.CheckButton(label="Show password")
+        show_pw.connect("toggled", lambda cb: self.pw_entry.set_visibility(cb.get_active()))
+        self.pw_box.pack_start(show_pw, False, False, 0)
+
+        root.pack_end(self.pw_box, False, False, 0)
+
+        self.selected_ssid = None
+        self.show_all()
+        self.pw_box.hide()
+        self.scan_async()
+
+    def apply_css(self):
+        provider = Gtk.CssProvider()
+        css = """
+        window { background-color: #131922; color: #e2e8f0; font-family: "Inter", sans-serif; }
+        headerbar { background: #0e131a; color: #e2e8f0; border-bottom: 1px solid rgba(240,244,248,0.08); box-shadow: none; }
+        .wifi-sub { font-size: 12px; color: rgba(220,227,238,0.72); }
+        .wifi-row {
+            background: rgba(240,244,248,0.05);
+            border: 1px solid rgba(240,244,248,0.08);
+            border-radius: 11px;
+            padding: 10px 12px;
+            color: #e2e8f0;
+            box-shadow: none;
+        }
+        .wifi-row:hover { background: rgba(115,169,198,0.18); border-color: rgba(115,169,198,0.38); }
+        .wifi-active { border-color: #73a9c6; background: rgba(115,169,198,0.16); }
+        .wifi-btn { background: rgba(240,244,248,0.08); color: #e2e8f0; border: none; border-radius: 8px; padding: 4px 10px; box-shadow: none; }
+        .wifi-entry { background: rgba(240,244,248,0.08); color: #e2e8f0; border: 1px solid #73a9c6; border-radius: 8px; padding: 6px 10px; }
+        .wifi-primary { background: #73a9c6; color: #0e131a; font-weight: 600; border-radius: 8px; padding: 6px 14px; border: none; box-shadow: none; }
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def scan_async(self):
+        self.status_lbl.set_text("Scanning nearby Wi-Fi networks...")
+        self.pw_box.hide()
+
+        def worker():
+            try:
+                subprocess.run(["nmcli", "radio", "wifi", "on"], stderr=subprocess.DEVNULL, timeout=5)
+                devs = subprocess.run(
+                    ["nmcli", "-t", "-f", "TYPE,DEVICE", "device"],
+                    capture_output=True, text=True, timeout=5
+                ).stdout
+                has_wifi = any(line.startswith("wifi:") for line in devs.splitlines())
+                hw_hint = ""
+                if not has_wifi:
+                    lspci_bin = shutil.which("lspci") or "/usr/bin/lspci"
+                    if os.path.exists(lspci_bin):
+                        lsp = subprocess.run([lspci_bin], capture_output=True, text=True, timeout=5).stdout
+                        for ln in lsp.splitlines():
+                            if any(k in ln.lower() for k in ("network", "wireless", "wi-fi", "wlan")):
+                                hw_hint = ln.strip()
+                                break
+
+                out = ""
+                if has_wifi:
+                    res = subprocess.run(
+                        ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"],
+                        capture_output=True, text=True, timeout=12
+                    )
+                    out = res.stdout
+                    if not out.strip():
+                        out = subprocess.run(
+                            ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
+                            capture_output=True, text=True, timeout=8
+                        ).stdout
+
+                nets = []
+                seen = set()
+                for line in out.splitlines():
+                    parts = re.split(r"(?<!\\):", line)
+                    if len(parts) < 4:
+                        continue
+                    in_use = parts[0] == "*"
+                    ssid = parts[1].replace("\\:", ":").strip()
+                    sig, sec = parts[2], parts[3]
+                    if not ssid or ssid in seen:
+                        continue
+                    seen.add(ssid)
+                    nets.append((in_use, ssid, sig, sec))
+                GLib.idle_add(self.render_networks, nets, has_wifi, hw_hint)
+            except Exception as e:
+                GLib.idle_add(self.status_lbl.set_text, f"Scan error: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def render_networks(self, nets, has_wifi, hw_hint):
+        for child in self.list_box.get_children():
+            self.list_box.remove(child)
+
+        if not has_wifi:
+            msg = "No Wi-Fi adapter detected by Linux."
+            if hw_hint:
+                msg += f"\nHardware: {hw_hint}"
+            self.status_lbl.set_text(msg)
+            return False
+
+        if not nets:
+            self.status_lbl.set_text("No Wi-Fi networks found yet. Click Refresh to scan again.")
+            return False
+
+        self.status_lbl.set_text(f"Found {len(nets)} network(s). Click one to connect:")
+        for in_use, ssid, sig, sec in nets:
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("wifi-row")
+            if in_use:
+                btn.get_style_context().add_class("wifi-active")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            lbl = Gtk.Label(label=ssid)
+            lbl.set_xalign(0)
+            row.pack_start(lbl, True, True, 0)
+            tag = "Connected  •  " if in_use else ""
+            meta = Gtk.Label(label=f"{tag}{sig}%{'  🔒' if sec else ''}")
+            meta.get_style_context().add_class("wifi-sub")
+            row.pack_end(meta, False, False, 0)
+            btn.add(row)
+            btn.connect("clicked", self.on_select_net, ssid, sec)
+            self.list_box.pack_start(btn, False, False, 0)
+
+        self.list_box.show_all()
+        return False
+
+    def on_select_net(self, btn, ssid, sec):
+        self.selected_ssid = ssid
+        if not sec:
+            self.connect_async(ssid, None)
+        else:
+            self.pw_entry.set_text("")
+            self.pw_entry.set_placeholder_text(f"Password for {ssid}")
+            self.pw_box.show_all()
+            self.pw_entry.grab_focus()
+
+    def do_connect_pw(self):
+        if self.selected_ssid:
+            self.connect_async(self.selected_ssid, self.pw_entry.get_text())
+
+    def connect_async(self, ssid, pw):
+        self.status_lbl.set_text(f"Connecting to {ssid}...")
+        self.pw_box.hide()
+
+        def worker():
+            try:
+                cmd = ["nmcli", "device", "wifi", "connect", ssid]
+                if pw:
+                    cmd += ["password", pw]
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+                msg = f"Connected to {ssid}." if res.returncode == 0 else f"Failed: {res.stderr.strip() or 'Check password'}"
+                GLib.idle_add(self.status_lbl.set_text, msg)
+                if res.returncode == 0:
+                    GLib.idle_add(self.scan_async)
+            except Exception as e:
+                GLib.idle_add(self.status_lbl.set_text, f"Connection error: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
+if __name__ == "__main__":
+    win = WifiManager()
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-wifi.py
+
+# ------------------------------------------------------------------------------
+# 7. Native Windows-Style Dark Glass Bluetooth Manager (Replaces Ugly Blueman)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/lib/refraction/refraction-bluetooth.py
+#!/usr/bin/env python3
+import re
+import subprocess
+import threading
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+
+class BluetoothManager(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_default_size(440, 500)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Bluetooth")
+
+        self.power_sw = Gtk.Switch()
+        self.power_sw.set_valign(Gtk.Align.CENTER)
+        self.power_sw.connect("state-set", self.on_power_toggle)
+        hb.pack_start(self.power_sw)
+        self.set_titlebar(hb)
+
+        self.apply_css()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+        root.set_margin_start(14)
+        root.set_margin_end(14)
+        self.add(root)
+
+        self.status_lbl = Gtk.Label(label="Discovering nearby Bluetooth devices...")
+        self.status_lbl.set_xalign(0)
+        self.status_lbl.set_line_wrap(True)
+        self.status_lbl.get_style_context().add_class("bt-sub")
+        root.pack_start(self.status_lbl, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        root.pack_start(scroll, True, True, 0)
+
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scroll.add(self.list_box)
+
+        self.scan_proc = None
+        self.busy = False
+        self.alive = True
+        self.connect("destroy", self.on_close)
+
+        self.show_all()
+        self.init_and_scan()
+        GLib.timeout_add_seconds(3, self.poll_devices)
+
+    def apply_css(self):
+        provider = Gtk.CssProvider()
+        css = """
+        window { background-color: #131922; color: #e2e8f0; font-family: "Inter", sans-serif; }
+        headerbar { background: #0e131a; color: #e2e8f0; border-bottom: 1px solid rgba(240,244,248,0.08); box-shadow: none; }
+        .bt-sub { font-size: 12px; color: rgba(220,227,238,0.68); }
+        .bt-sec { font-size: 11.5px; font-weight: 600; color: rgba(220,227,238,0.52); margin-top: 6px; }
+        .bt-card {
+            background: rgba(240,244,248,0.05);
+            border: 1px solid rgba(240,244,248,0.08);
+            border-radius: 12px;
+            padding: 10px 12px;
+        }
+        .bt-connected { border-color: #73a9c6; background: rgba(115,169,198,0.14); }
+        .bt-name { font-size: 13px; font-weight: 500; color: #e2e8f0; }
+        .bt-btn {
+            background: rgba(115,169,198,0.22);
+            color: #e2e8f0;
+            border: 1px solid rgba(115,169,198,0.40);
+            border-radius: 8px;
+            padding: 5px 12px;
+            font-size: 12px;
+            box-shadow: none;
+        }
+        .bt-btn:hover { background: #73a9c6; color: #0e131a; }
+        .bt-forget {
+            background: rgba(240,244,248,0.06);
+            color: rgba(220,227,238,0.65);
+            border: none;
+            border-radius: 8px;
+            padding: 5px 8px;
+            font-size: 12px;
+            box-shadow: none;
+        }
+        .bt-forget:hover { background: rgba(220,38,38,0.28); color: #ffffff; }
+        switch { background: rgba(240,244,248,0.16); border: none; border-radius: 14px; min-width: 42px; min-height: 22px; }
+        switch:checked { background: #73a9c6; }
+        switch slider { background: #ffffff; border-radius: 50%; min-width: 16px; min-height: 16px; margin: 3px; }
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def run_bt(self, args, timeout=6):
+        try:
+            return subprocess.run(["bluetoothctl"] + args, capture_output=True, text=True, timeout=timeout).stdout
+        except Exception:
+            return ""
+
+    def init_and_scan(self):
+        def worker():
+            self.run_bt(["power", "on"])
+            show = self.run_bt(["show"])
+            powered = "Powered: yes" in show
+            GLib.idle_add(self.power_sw.set_active, powered)
+            if powered:
+                self.start_scanner()
+            self.refresh_once()
+        threading.Thread(target=worker, daemon=True).start()
+
+    def start_scanner(self):
+        self.stop_scanner()
+        try:
+            self.scan_proc = subprocess.Popen(
+                ["bluetoothctl", "--timeout", "45", "scan", "on"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+        except Exception:
+            self.scan_proc = None
+
+    def stop_scanner(self):
+        if self.scan_proc and self.scan_proc.poll() is None:
+            try:
+                self.scan_proc.terminate()
+            except Exception:
+                pass
+        self.scan_proc = None
+
+    def on_power_toggle(self, switch, state):
+        def worker():
+            if state:
+                self.run_bt(["power", "on"])
+                self.start_scanner()
+                GLib.idle_add(self.status_lbl.set_text, "Bluetooth is on. Discovering nearby devices...")
+            else:
+                self.stop_scanner()
+                self.run_bt(["power", "off"])
+                GLib.idle_add(self.status_lbl.set_text, "Bluetooth is off.")
+            self.refresh_once()
+        threading.Thread(target=worker, daemon=True).start()
+        return False
+
+    def poll_devices(self):
+        if not self.alive:
+            return False
+        if not self.busy and self.power_sw.get_active():
+            threading.Thread(target=self.refresh_once, daemon=True).start()
+        return True
+
+    def refresh_once(self):
+        raw = self.run_bt(["devices"])
+        paired_raw = self.run_bt(["devices", "Paired"])
+        paired_macs = set(re.findall(r"Device ([0-9A-F:]{17})", paired_raw))
+
+        devices = []
+        for line in raw.splitlines():
+            m = re.match(r"Device ([0-9A-F:]{17})\s+(.+)", line.strip())
+            if not m:
+                continue
+            mac, name = m.group(1), m.group(2).strip()
+            # Skip unnamed raw MAC-only BLE beacons
+            if re.fullmatch(r"([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}", name):
+                continue
+            info = self.run_bt(["info", mac], timeout=3)
+            connected = "Connected: yes" in info
+            paired = mac in paired_macs or "Paired: yes" in info
+            devices.append({"mac": mac, "name": name, "paired": paired, "connected": connected})
+
+        devices.sort(key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
+        GLib.idle_add(self.render_devices, devices)
+
+    def render_devices(self, devices):
+        if not self.alive or self.busy:
+            return False
+        for child in self.list_box.get_children():
+            self.list_box.remove(child)
+
+        if not self.power_sw.get_active():
+            self.status_lbl.set_text("Bluetooth is turned off. Flip the switch above to enable.")
+            return False
+
+        if not devices:
+            self.status_lbl.set_text("Scanning... Make sure your earbuds or phone are in pairing mode.")
+            return False
+
+        self.status_lbl.set_text("Click Connect on any device below:")
+        paired_list = [d for d in devices if d["paired"]]
+        nearby_list = [d for d in devices if not d["paired"]]
+
+        if paired_list:
+            lbl = Gtk.Label(label="Your Devices")
+            lbl.set_xalign(0)
+            lbl.get_style_context().add_class("bt-sec")
+            self.list_box.pack_start(lbl, False, False, 0)
+            for d in paired_list:
+                self.list_box.pack_start(self.make_row(d), False, False, 0)
+
+        if nearby_list:
+            lbl = Gtk.Label(label="Available Nearby")
+            lbl.set_xalign(0)
+            lbl.get_style_context().add_class("bt-sec")
+            self.list_box.pack_start(lbl, False, False, 0)
+            for d in nearby_list:
+                self.list_box.pack_start(self.make_row(d), False, False, 0)
+
+        self.list_box.show_all()
+        return False
+
+    def make_row(self, d):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        card.get_style_context().add_class("bt-card")
+        if d["connected"]:
+            card.get_style_context().add_class("bt-connected")
+
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        name_lbl = Gtk.Label(label=d["name"])
+        name_lbl.set_xalign(0)
+        name_lbl.set_ellipsize(3)
+        name_lbl.get_style_context().add_class("bt-name")
+        info_box.pack_start(name_lbl, False, False, 0)
+
+        sub_txt = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Ready to pair")
+        sub_lbl = Gtk.Label(label=sub_txt)
+        sub_lbl.set_xalign(0)
+        sub_lbl.get_style_context().add_class("bt-sub")
+        info_box.pack_start(sub_lbl, False, False, 0)
+        card.pack_start(info_box, True, True, 0)
+
+        if d["connected"]:
+            btn = Gtk.Button(label="Disconnect")
+            btn.get_style_context().add_class("bt-btn")
+            btn.connect("clicked", self.on_action, d, "disconnect")
+            card.pack_end(btn, False, False, 0)
+        else:
+            btn = Gtk.Button(label="Connect")
+            btn.get_style_context().add_class("bt-btn")
+            btn.connect("clicked", self.on_action, d, "connect")
+            card.pack_end(btn, False, False, 0)
+
+        if d["paired"]:
+            rm = Gtk.Button(label="×")
+            rm.set_tooltip_text("Forget device")
+            rm.get_style_context().add_class("bt-forget")
+            rm.connect("clicked", self.on_action, d, "remove")
+            card.pack_end(rm, False, False, 0)
+
+        return card
+
+    def on_action(self, btn, d, act):
+        self.busy = True
+        mac, name = d["mac"], d["name"]
+        GLib.idle_add(self.status_lbl.set_text, f"{act.capitalize()}ing {name}...")
+
+        def worker():
+            try:
+                if act == "connect":
+                    if not d["paired"]:
+                        self.run_bt(["pair", mac], timeout=14)
+                        self.run_bt(["trust", mac], timeout=4)
+                    out = self.run_bt(["connect", mac], timeout=14)
+                    msg = f"Connected to {name}." if "Connection successful" in out else f"Could not connect to {name}."
+                elif act == "disconnect":
+                    self.run_bt(["disconnect", mac], timeout=8)
+                    msg = f"Disconnected {name}."
+                else:
+                    self.run_bt(["remove", mac], timeout=8)
+                    msg = f"Removed {name}."
+                GLib.idle_add(self.status_lbl.set_text, msg)
+            finally:
+                self.busy = False
+                self.refresh_once()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_close(self, widget):
+        self.alive = False
+        self.stop_scanner()
+        Gtk.main_quit()
+
+
+if __name__ == "__main__":
+    win = BluetoothManager()
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-bluetooth.py
+
+cat << 'EOF' > /usr/local/bin/refraction-bluetooth
+#!/bin/bash
+exec /usr/local/lib/refraction/refraction-bluetooth.py "$@"
+EOF
+chmod +x /usr/local/bin/refraction-bluetooth
+
+# ------------------------------------------------------------------------------
+# 8. OTA "Refraction Update" System (Push Live Updates From GitHub Without ISO Rebuild)
+# ------------------------------------------------------------------------------
+cat << 'EOF' > /usr/local/lib/refraction/refraction-update.py
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import urllib.request
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+CFG_PATH = os.path.expanduser("~/.config/refraction/ota.json")
+
+
+class RefractionUpdater(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_default_size(460, 320)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Refraction Update")
+        self.set_titlebar(hb)
+
+        self.apply_css()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_top(18)
+        root.set_margin_bottom(18)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+        self.add(root)
+
+        title = Gtk.Label(label="Over-the-Air System Update")
+        title.set_xalign(0)
+        title.get_style_context().add_class("up-title")
+        root.pack_start(title, False, False, 0)
+
+        desc = Gtk.Label(label="Pulls live UI, script, and config updates directly from your GitHub repo (ota/update.sh) without rebuilding or flashing the ISO.")
+        desc.set_xalign(0)
+        desc.set_line_wrap(True)
+        desc.get_style_context().add_class("up-sub")
+        root.pack_start(desc, False, False, 0)
+
+        repo_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        repo_lbl = Gtk.Label(label="GitHub Repo:")
+        repo_row.pack_start(repo_lbl, False, False, 0)
+
+        self.repo_entry = Gtk.Entry()
+        self.repo_entry.set_placeholder_text("username/refraction-os")
+        self.repo_entry.set_text(self.load_repo())
+        self.repo_entry.get_style_context().add_class("up-entry")
+        repo_row.pack_start(self.repo_entry, True, True, 0)
+        root.pack_start(repo_row, False, False, 0)
+
+        self.log_lbl = Gtk.Label(label="Ready. Enter your GitHub username/refraction-os and click Update.")
+        self.log_lbl.set_xalign(0)
+        self.log_lbl.set_line_wrap(True)
+        self.log_lbl.get_style_context().add_class("up-log")
+        root.pack_start(self.log_lbl, True, True, 0)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.update_btn = Gtk.Button(label="Check & Install Update")
+        self.update_btn.get_style_context().add_class("up-primary")
+        self.update_btn.connect("clicked", self.on_update)
+        btn_row.pack_end(self.update_btn, False, False, 0)
+        root.pack_end(btn_row, False, False, 0)
+
+        self.show_all()
+
+    def apply_css(self):
+        provider = Gtk.CssProvider()
+        css = """
+        window { background-color: #131922; color: #e2e8f0; font-family: "Inter", sans-serif; }
+        headerbar { background: #0e131a; color: #e2e8f0; border-bottom: 1px solid rgba(240,244,248,0.08); box-shadow: none; }
+        .up-title { font-size: 15px; font-weight: 600; color: #e2e8f0; }
+        .up-sub { font-size: 12px; color: rgba(220,227,238,0.68); }
+        .up-log {
+            background: rgba(240,244,248,0.04);
+            border: 1px solid rgba(240,244,248,0.08);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 12px;
+            color: #cbd5e1;
+        }
+        .up-entry { background: rgba(240,244,248,0.08); color: #e2e8f0; border: 1px solid rgba(115,169,198,0.5); border-radius: 8px; padding: 6px 10px; }
+        .up-primary { background: #73a9c6; color: #0e131a; font-weight: 600; border-radius: 9px; padding: 8px 16px; border: none; box-shadow: none; }
+        .up-primary:hover { background: #89bdd8; }
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def load_repo(self):
+        if os.path.exists(CFG_PATH):
+            try:
+                with open(CFG_PATH, "r", encoding="utf-8") as f:
+                    return json.load(f).get("repo", "")
+            except Exception:
+                pass
+        return ""
+
+    def save_repo(self, repo):
+        os.makedirs(os.path.dirname(CFG_PATH), exist_ok=True)
+        with open(CFG_PATH, "w", encoding="utf-8") as f:
+            json.dump({"repo": repo}, f, indent=2)
+
+    def on_update(self, btn):
+        repo = self.repo_entry.get_text().strip().strip("/")
+        if "/" not in repo:
+            self.log_lbl.set_text("Enter your repo as username/refraction-os (example: rohan/refraction-os).")
+            return
+        self.save_repo(repo)
+        self.update_btn.set_sensitive(False)
+        self.log_lbl.set_text(f"Downloading update from github.com/{repo}...")
+
+        def worker():
+            url = f"https://raw.githubusercontent.com/{repo}/main/ota/update.sh"
+            try:
+                req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    script_data = resp.read()
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".sh") as tf:
+                    tf.write(script_data)
+                    tmp_path = tf.name
+                GLib.idle_add(self.log_lbl.set_text, "Applying update live...")
+                res = subprocess.run(
+                    ["sudo", "/usr/local/bin/refraction-apply-ota", tmp_path],
+                    capture_output=True, text=True, timeout=120
+                )
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+                if res.returncode == 0:
+                    tail = (res.stdout.strip().splitlines() or ["Updated successfully."])[-1]
+                    GLib.idle_add(self.log_lbl.set_text, f"Done: {tail}")
+                else:
+                    err = (res.stderr.strip() or res.stdout.strip() or "Update failed.")[-240:]
+                    GLib.idle_add(self.log_lbl.set_text, f"Error: {err}")
+            except Exception as e:
+                GLib.idle_add(self.log_lbl.set_text, f"Could not fetch ota/update.sh: {e}")
+            finally:
+                GLib.idle_add(self.update_btn.set_sensitive, True)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
+if __name__ == "__main__":
+    win = RefractionUpdater()
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-update.py
+
+cat << 'EOF' > /usr/local/bin/refraction-update
+#!/bin/bash
+exec /usr/local/lib/refraction/refraction-update.py "$@"
+EOF
+chmod +x /usr/local/bin/refraction-update
+
+# ------------------------------------------------------------------------------
+# 9. Full-Screen Maximize + Auto-Hide Dock & Top Bar Daemon
+# ------------------------------------------------------------------------------
+# Make both Waybar bars non-exclusive so maximized windows cover 100% of screen
+python3 - << 'PYEOF'
+for p in ("/etc/skel/.config/waybar/top-config.jsonc", "/etc/skel/.config/waybar/dock-config.jsonc"):
+    with open(p, "r", encoding="utf-8") as f:
+        txt = f.read()
+    if '"exclusive"' not in txt:
+        txt = txt.replace('"layer": "top",', '"layer": "top",\n  "exclusive": false,', 1)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(txt)
+PYEOF
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-autohide.py
+#!/usr/bin/env python3
+import json
+import os
+import signal
+import socket
+import struct
+import subprocess
+import time
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+
+CFG = os.path.expanduser("~/.config/waybar")
+
+
+def query_wayfire_maximized():
+    sock_path = os.environ.get("WAYFIRE_SOCKET", "")
+    if not sock_path or not os.path.exists(sock_path):
+        return False
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.25)
+        s.connect(sock_path)
+
+        def call(method):
+            payload = json.dumps({"method": method}).encode("utf-8")
+            s.sendall(struct.pack("<I", len(payload)) + payload)
+            hdr = s.recv(4)
+            if len(hdr) < 4:
+                return None
+            length = struct.unpack("<I", hdr)[0]
+            chunks = []
+            got = 0
+            while got < length:
+                c = s.recv(min(65536, length - got))
+                if not c:
+                    break
+                chunks.append(c)
+                got += len(c)
+            return json.loads(b"".join(chunks).decode("utf-8"))
+
+        views = call("window-rules/list-views")
+        s.close()
+        if not isinstance(views, list):
+            return False
+
+        # Detect any active workspace window covering >= 90% of screen (maximized/fullscreen)
+        display = Gdk.Display.get_default()
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        geo = mon.get_geometry()
+        sw, sh = geo.width, geo.height
+
+        for v in views:
+            if not v.get("mapped") or v.get("minimized"):
+                continue
+            if v.get("layer") not in ("workspace", None):
+                continue
+            if v.get("fullscreen"):
+                return True
+            if v.get("tiled-edges") == 15:
+                return True
+            vg = v.get("geometry") or v.get("bbox") or {}
+            if vg.get("width", 0) >= sw - 30 and vg.get("height", 0) >= sh - 80:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+class EdgeSensor(Gtk.Window):
+    def __init__(self, edge, callback):
+        super().__init__()
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        self.set_size_request(-1, 3)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
+
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_exclusive_zone(self, 0)
+        GtkLayerShell.set_anchor(self, edge, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+        GtkLayerShell.set_namespace(self, "refraction-edge")
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(b"window { background-color: rgba(0, 0, 0, 0.01); }")
+        self.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.connect("enter-notify-event", lambda w, e: (callback(), False)[1])
+        self.show_all()
+
+
+class BarController:
+    def __init__(self):
+        subprocess.run(["pkill", "-x", "waybar"], stderr=subprocess.DEVNULL)
+        time.sleep(0.1)
+        self.top_proc = subprocess.Popen(
+            ["waybar", "-c", os.path.join(CFG, "top-config.jsonc"), "-s", os.path.join(CFG, "top-style.css")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.dock_proc = subprocess.Popen(
+            ["waybar", "-c", os.path.join(CFG, "dock-config.jsonc"), "-s", os.path.join(CFG, "dock-style.css")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.top_visible = True
+        self.dock_visible = True
+        self.top_peek_until = 0.0
+        self.dock_peek_until = 0.0
+        self.manual_force_show = False
+
+        self.top_sensor = EdgeSensor(GtkLayerShell.Edge.TOP, self.peek_top)
+        self.bot_sensor = EdgeSensor(GtkLayerShell.Edge.BOTTOM, self.peek_dock)
+
+        signal.signal(signal.SIGUSR1, self.on_manual_toggle)
+        GLib.timeout_add(350, self.tick)
+
+    def set_bar(self, which, show):
+        proc = self.top_proc if which == "top" else self.dock_proc
+        cur = self.top_visible if which == "top" else self.dock_visible
+        if proc.poll() is not None or cur == show:
+            return
+        try:
+            os.kill(proc.pid, signal.SIGUSR1)
+            if which == "top":
+                self.top_visible = show
+            else:
+                self.dock_visible = show
+        except Exception:
+            pass
+
+    def peek_top(self):
+        self.top_peek_until = time.monotonic() + 4.0
+        self.set_bar("top", True)
+
+    def peek_dock(self):
+        self.dock_peek_until = time.monotonic() + 4.0
+        self.set_bar("dock", True)
+
+    def on_manual_toggle(self, signum, frame):
+        self.manual_force_show = not self.manual_force_show
+        if self.manual_force_show:
+            self.set_bar("top", True)
+            self.set_bar("dock", True)
+
+    def tick(self):
+        now = time.monotonic()
+        is_max = query_wayfire_maximized()
+        if not is_max or self.manual_force_show:
+            self.set_bar("top", True)
+            self.set_bar("dock", True)
+        else:
+            self.set_bar("top", now < self.top_peek_until)
+            self.set_bar("dock", now < self.dock_peek_until)
+        return True
+
+
+if __name__ == "__main__":
+    ctl = BarController()
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-autohide.py
+
+# ------------------------------------------------------------------------------
+# 10. Wire Up New Bluetooth, OTA Updater, Auto-Hide & Fix Super Key Loop
+# ------------------------------------------------------------------------------
+# Fix Super key loop + point Bluetooth to new app + add Updates tile in Start Menu
+python3 - << 'PYEOF'
+p = "/usr/local/lib/refraction/refraction-launcher.py"
+with open(p, "r", encoding="utf-8") as f:
+    src = f.read()
+
+src = src.replace(
+    'if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Super_L, Gdk.KEY_Super_R):',
+    'if event.keyval == Gdk.KEY_Escape:'
+)
+src = src.replace('["blueman-manager"]', '["/usr/local/bin/refraction-bluetooth"]')
+if 'refraction-update' not in src:
+    src = src.replace(
+        '("Terminal", ["foot"], "utilities-terminal-symbolic"),',
+        '("Updates", ["/usr/local/bin/refraction-update"], "system-software-update"),\n    ("Terminal", ["foot"], "utilities-terminal-symbolic"),'
+    )
+with open(p, "w", encoding="utf-8") as f:
+    f.write(src)
+PYEOF
+
+# Wire Control Center Bluetooth button to new native Bluetooth app
+sed -i 's|blueman-manager|/usr/local/bin/refraction-bluetooth|g' "$SKEL/swaync/config.json"
+
+# Add "Check for Updates" button to Refraction Studio footer
+python3 - << 'PYEOF'
+p = "/usr/local/lib/refraction/refraction-studio.py"
+with open(p, "r", encoding="utf-8") as f:
+    src = f.read()
+
+if "refraction-update" not in src:
+    target = '        apply_btn = Gtk.Button(label="Apply Live")'
+    inject = '''        upd_btn = Gtk.Button(label="System Update")
+        upd_btn.get_style_context().add_class("secondary-btn")
+        upd_btn.connect("clicked", lambda b: subprocess.Popen(["/usr/local/bin/refraction-update"]))
+        footer.pack_end(upd_btn, False, False, 0)
+
+        apply_btn = Gtk.Button(label="Apply Live")'''
+    src = src.replace(target, inject, 1)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
+PYEOF
+
+# Patch refraction-apply-theme so live theme reloads restart refraction-autohide cleanly
+python3 - << 'PYEOF'
+p = "/usr/local/bin/refraction-apply-theme"
+with open(p, "r", encoding="utf-8") as f:
+    src = f.read()
+
+old_wb = '''    # 3. Reload Waybar (clean restart applies both colors & Floating vs Full-Width layout)
+    subprocess.run(["pkill", "-x", "waybar"], stderr=subprocess.DEVNULL)
+    time.sleep(0.12)
+    for cfg_name, css_name in (("top-config.jsonc", "top-style.css"), ("dock-config.jsonc", "dock-style.css")):
+        subprocess.Popen(
+            ["waybar", "-c", os.path.join(CFG, "waybar", cfg_name), "-s", os.path.join(CFG, "waybar", css_name)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )'''
+
+new_wb = '''    # 3. Reload Auto-Hide Bar Manager (preserves non-exclusive fullscreen maximize)
+    subprocess.run(["pkill", "-f", "refraction-autohide.py"], stderr=subprocess.DEVNULL)
+    subprocess.run(["pkill", "-x", "waybar"], stderr=subprocess.DEVNULL)
+    time.sleep(0.15)
+    subprocess.Popen(
+        ["/usr/local/lib/refraction/refraction-autohide.py"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )'''
+if old_wb in src:
+    src = src.replace(old_wb, new_wb, 1)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
+PYEOF
+
+# Auto-detect laptop backlight device for SwayNC Control Center brightness slider
 cat << 'EOF' > /usr/local/bin/refraction-start-swaync
 #!/bin/bash
 CFG="$HOME/.config/swaync/config.json"
@@ -61,9 +1355,42 @@ fi
 exec swaync
 EOF
 chmod +x /usr/local/bin/refraction-start-swaync
-sed -i 's|^notifications = swaync$|notifications = /usr/local/bin/refraction-start-swaync|' /etc/skel/.config/wayfire.ini
 
-# 6. Syntax-verify every custom Python app before packing the ISO
+# Update Wayfire config: enable ipc + ipc-rules, use autohide manager, set wm buttons, add Win+B bar toggle
+python3 - << 'PYEOF'
+p = "/etc/skel/.config/wayfire.ini"
+with open(p, "r", encoding="utf-8") as f:
+    txt = f.read()
+
+txt = txt.replace(
+    "plugins = alpha animate autostart blur command decoration grid move place resize switcher vswitch window-rules wm-actions",
+    "plugins = alpha animate autostart blur command decoration grid ipc ipc-rules move place resize switcher vswitch window-rules wm-actions"
+)
+txt = txt.replace(
+    "topbar = waybar -c ~/.config/waybar/top-config.jsonc -s ~/.config/waybar/top-style.css\ndock = waybar -c ~/.config/waybar/dock-config.jsonc -s ~/.config/waybar/dock-style.css",
+    "bars = /usr/local/lib/refraction/refraction-autohide.py"
+)
+txt = txt.replace(
+    "notifications = swaync",
+    "notifications = /usr/local/bin/refraction-start-swaync"
+)
+if "wm_buttons =" not in txt:
+    txt = txt.replace(
+        "dbus_env = dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP",
+        "dbus_env = dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP\nwm_buttons = gsettings set org.gnome.desktop.wm.preferences button-layout ':minimize,maximize,close'"
+    )
+if "binding_bars =" not in txt:
+    txt = txt.replace(
+        "binding_terminal = <super> KEY_ENTER",
+        "binding_bars = <super> KEY_B\ncommand_bars = pkill -SIGUSR1 -f refraction-autohide.py\nbinding_terminal = <super> KEY_ENTER"
+    )
+with open(p, "w", encoding="utf-8") as f:
+    f.write(txt)
+PYEOF
+
+# ------------------------------------------------------------------------------
+# 11. Syntax-Verify Every Single Custom Python App Before Packing ISO
+# ------------------------------------------------------------------------------
 python3 -m py_compile \
   /usr/local/lib/refraction/welcome-veil.py \
   /usr/local/lib/refraction/clock-widget.py \
@@ -71,7 +1398,10 @@ python3 -m py_compile \
   /usr/local/lib/refraction/refraction-launcher.py \
   /usr/local/lib/refraction/refraction-power.py \
   /usr/local/lib/refraction/refraction-wifi.py \
+  /usr/local/lib/refraction/refraction-bluetooth.py \
+  /usr/local/lib/refraction/refraction-autohide.py \
+  /usr/local/lib/refraction/refraction-update.py \
   /usr/local/lib/refraction/refraction-studio.py \
   /usr/local/bin/refraction-apply-theme
 
-echo "=== [Pre-Build Audit Fixes] All checks passed cleanly ==="
+echo "=== [Final Audit + OTA + Auto-Hide + Bluetooth] All checks passed cleanly ==="
