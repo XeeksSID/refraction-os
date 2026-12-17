@@ -1,0 +1,297 @@
+#!/bin/bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+
+echo "=== [Phase 2] Installing Brave, Microsoft Edge, Gemini App & Boot Splash ==="
+
+# ------------------------------------------------------------------------------
+# 1. Add Official Brave & Microsoft Edge APT Repositories
+# ------------------------------------------------------------------------------
+install -d -m 0755 /usr/share/keyrings
+
+# Brave Browser keyring & repo
+curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg \
+  https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+curl -fsSLo /etc/apt/sources.list.d/brave-browser-release.sources \
+  https://brave-browser-apt-release.s3.brave.com/brave-browser.sources
+
+# Microsoft Edge keyring & repo (prevent postinst from creating duplicate repo file)
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+  | gpg --dearmor --yes -o /usr/share/keyrings/microsoft-edge.gpg
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge stable main" \
+  > /etc/apt/sources.list.d/microsoft-edge.list
+echo 'repo_add_once="false"' > /etc/default/microsoft-edge
+
+apt-get update
+apt-get install -y brave-browser microsoft-edge-stable
+
+# ------------------------------------------------------------------------------
+# 2. Brave Enterprise Policy (Zero Distractions + Forced H.264 for AMD Radeon R5)
+# ------------------------------------------------------------------------------
+mkdir -p /etc/brave/policies/managed
+cat << 'EOF' > /etc/brave/policies/managed/refraction.json
+{
+  "BraveRewardsDisabled": true,
+  "BraveWalletDisabled": true,
+  "BraveVPNDisabled": 1,
+  "BraveAIChatEnabled": false,
+  "BraveNewsDisabled": true,
+  "BraveTalkDisabled": true,
+  "BraveP3AEnabled": false,
+  "BraveStatsPingEnabled": false,
+  "TorDisabled": true,
+  "HardwareAccelerationModeEnabled": true,
+  "ExtensionInstallForcelist": [
+    "omkfmpieigblcllmkgbflkikinpkodlk;https://clients2.google.com/service/update2/crx"
+  ]
+}
+EOF
+
+# ------------------------------------------------------------------------------
+# 3. Wayland + AMD VA-API Hardware-Accelerated Launchers (Brave, Edge & Gemini)
+# ------------------------------------------------------------------------------
+GPU_FLAGS="--ozone-platform-hint=auto --enable-features=VaapiVideoDecodeLinuxGL --ignore-gpu-blocklist"
+
+# Brave Study Browser wrapper
+cat << EOF > /usr/local/bin/refraction-brave
+#!/bin/bash
+exec /usr/bin/brave-browser $GPU_FLAGS "\$@"
+EOF
+chmod +x /usr/local/bin/refraction-brave
+
+# Microsoft Edge wrapper (clean & untouched for Microsoft Rewards points)
+cat << EOF > /usr/local/bin/refraction-edge
+#!/bin/bash
+exec /usr/bin/microsoft-edge-stable $GPU_FLAGS "\$@"
+EOF
+chmod +x /usr/local/bin/refraction-edge
+
+# Standalone Gemini App wrapper (isolated profile, zero browser tabs/UI)
+cat << EOF > /usr/local/bin/refraction-gemini
+#!/bin/bash
+mkdir -p "\$HOME/.local/share/refraction-gemini"
+exec /usr/bin/brave-browser $GPU_FLAGS \\
+  --user-data-dir="\$HOME/.local/share/refraction-gemini" \\
+  --app=https://gemini.google.com \\
+  --class=refraction-gemini "\$@"
+EOF
+chmod +x /usr/local/bin/refraction-gemini
+
+# Custom Crisp SVG Icon for the Gemini App
+mkdir -p /usr/share/icons/hicolor/scalable/apps
+cat << 'EOF' > /usr/share/icons/hicolor/scalable/apps/refraction-gemini.svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141e24"/>
+      <stop offset="100%" stop-color="#0b1116"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="50%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.14" stroke-width="2"/>
+  <path d="M64 20 C66 47 81 62 108 64 C81 66 66 81 64 108 C62 81 47 66 20 64 C47 62 62 47 64 20 Z" fill="url(#spark)"/>
+</svg>
+EOF
+
+# Desktop Entries in /usr/local/share/applications (takes priority over defaults)
+mkdir -p /usr/local/share/applications
+
+cat << 'EOF' > /usr/local/share/applications/brave-browser.desktop
+[Desktop Entry]
+Version=1.0
+Name=Brave
+GenericName=Study Browser
+Comment=Ad-free NEET Study Browser
+Exec=/usr/local/bin/refraction-brave %U
+Icon=brave-browser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+
+cat << 'EOF' > /usr/local/share/applications/microsoft-edge.desktop
+[Desktop Entry]
+Version=1.0
+Name=Microsoft Edge
+GenericName=Web Browser
+Comment=Browse the web and earn Microsoft Rewards
+Exec=/usr/local/bin/refraction-edge %U
+Icon=microsoft-edge
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+
+cat << 'EOF' > /usr/local/share/applications/refraction-gemini.desktop
+[Desktop Entry]
+Version=1.0
+Name=Gemini
+GenericName=AI Study Assistant
+Comment=Ask Gemini about Physics, Chemistry & Biology
+Exec=/usr/local/bin/refraction-gemini
+Icon=refraction-gemini
+Terminal=false
+Type=Application
+StartupWMClass=refraction-gemini
+Categories=Education;Network;
+EOF
+
+# ------------------------------------------------------------------------------
+# 4. MPV / Celluloid AMD Hardware Video Decode + Auto-Resume Lectures
+# ------------------------------------------------------------------------------
+mkdir -p /etc/mpv
+cat << 'EOF' > /etc/mpv/mpv.conf
+hwdec=vaapi
+vo=gpu
+save-position-on-quit=yes
+keep-open=yes
+volume-max=150
+EOF
+
+mkdir -p /usr/share/glib-2.0/schemas
+cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-study.gschema.override
+[io.github.celluloid_player.Celluloid]
+dark-theme-enable=true
+mpv-config-enable=true
+mpv-config-file='file:///etc/mpv/mpv.conf'
+
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+icon-theme='Papirus-Dark'
+font-name='Inter 10'
+monospace-font-name='JetBrains Mono 10'
+EOF
+glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
+
+# Enable HDD preload daemon
+systemctl enable preload.service || true
+
+# ------------------------------------------------------------------------------
+# 5. Generate & Activate Silent Prism Plymouth Boot Splash
+# ------------------------------------------------------------------------------
+THEME_DIR="/usr/share/plymouth/themes/refraction"
+mkdir -p "$THEME_DIR"
+
+python3 - << 'PYEOF'
+import glob
+import math
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+THEME_DIR = "/usr/share/plymouth/themes/refraction"
+
+# 1. Generate glowing Refraction Prism + Title PNG (600x320 transparent)
+w, h = 600, 320
+img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+# Subtle misty emerald-cyan radial glow behind prism
+glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+gd = ImageDraw.Draw(glow)
+cx, cy = w // 2, 122
+for r in range(135, 10, -4):
+    alpha = int(18 * (1 - r / 135) ** 2)
+    gd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(45, 212, 191, alpha))
+glow = glow.filter(ImageFilter.GaussianBlur(18))
+img = Image.alpha_composite(img, glow)
+
+# Refracted soft light beam
+beam = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+bd = ImageDraw.Draw(beam)
+bd.line([(cx - 135, cy + 28), (cx - 16, cy - 8)], fill=(220, 245, 255, 190), width=3)
+bd.polygon([(cx + 12, cy - 12), (cx + 140, cy - 52), (cx + 145, cy - 12), (cx + 16, cy + 4)], fill=(94, 234, 212, 55))
+bd.polygon([(cx + 14, cy - 6), (cx + 142, cy - 34), (cx + 142, cy - 22), (cx + 15, cy - 2)], fill=(125, 211, 252, 65))
+beam = beam.filter(ImageFilter.GaussianBlur(4))
+img = Image.alpha_composite(img, beam)
+
+# Geometric glass prism
+draw = ImageDraw.Draw(img)
+top = (cx, cy - 68)
+left = (cx - 64, cy + 42)
+right = (cx + 64, cy + 42)
+inner = (cx, cy + 12)
+
+draw.polygon([top, left, inner], fill=(220, 245, 245, 38))
+draw.polygon([top, right, inner], fill=(160, 225, 230, 58))
+draw.polygon([left, right, inner], fill=(120, 190, 200, 30))
+
+draw.line([top, left, right, top], fill=(235, 250, 252, 235), width=3)
+draw.line([top, inner], fill=(235, 250, 252, 150), width=2)
+draw.line([left, inner], fill=(235, 250, 252, 120), width=2)
+draw.line([right, inner], fill=(235, 250, 252, 120), width=2)
+
+# Clean "Refraction OS" wordmark
+font_candidates = (
+    glob.glob("/usr/share/fonts/**/Inter*Regular*.ttf", recursive=True)
+    + glob.glob("/usr/share/fonts/**/Inter*.otf", recursive=True)
+    + glob.glob("/usr/share/fonts/**/DejaVuSans.ttf", recursive=True)
+)
+font = ImageFont.truetype(font_candidates[0], 40) if font_candidates else ImageFont.load_default()
+title = "Refraction OS"
+bbox = draw.textbbox((0, 0), title, font=font)
+tw = bbox[2] - bbox[0]
+draw.text(((w - tw) // 2, 212), title, fill=(238, 246, 248, 245), font=font)
+
+img.save(f"{THEME_DIR}/logo.png")
+
+# 2. Progress bar track & glowing fill
+bar_bg = Image.new("RGBA", (260, 8), (0, 0, 0, 0))
+ImageDraw.Draw(bar_bg).rounded_rectangle((0, 0, 259, 7), radius=4, fill=(255, 255, 255, 34))
+bar_bg.save(f"{THEME_DIR}/bar_bg.png")
+
+bar_fg = Image.new("RGBA", (260, 8), (0, 0, 0, 0))
+ImageDraw.Draw(bar_fg).rounded_rectangle((0, 0, 259, 7), radius=4, fill=(94, 234, 212, 225))
+bar_fg.save(f"{THEME_DIR}/bar_fg.png")
+PYEOF
+
+cat << 'EOF' > "$THEME_DIR/refraction.plymouth"
+[Plymouth Theme]
+Name=Refraction OS
+Description=Silent frosted prism boot splash for Refraction OS
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/refraction
+ScriptFile=/usr/share/plymouth/themes/refraction/refraction.script
+EOF
+
+cat << 'EOF' > "$THEME_DIR/refraction.script"
+Window.SetBackgroundTopColor(0.03, 0.05, 0.06);
+Window.SetBackgroundBottomColor(0.04, 0.07, 0.08);
+
+logo_img = Image("logo.png");
+logo_sprite = Sprite(logo_img);
+logo_sprite.SetX(Window.GetWidth() / 2 - logo_img.GetWidth() / 2);
+logo_sprite.SetY(Window.GetHeight() / 2 - logo_img.GetHeight() / 2 - 20);
+
+bar_bg_img = Image("bar_bg.png");
+bar_bg_sprite = Sprite(bar_bg_img);
+bar_x = Window.GetWidth() / 2 - bar_bg_img.GetWidth() / 2;
+bar_y = Window.GetHeight() / 2 + logo_img.GetHeight() / 2 + 8;
+bar_bg_sprite.SetX(bar_x);
+bar_bg_sprite.SetY(bar_y);
+
+bar_fg_img = Image("bar_fg.png");
+bar_fg_sprite = Sprite();
+bar_fg_sprite.SetX(bar_x);
+bar_fg_sprite.SetY(bar_y);
+
+fun progress_callback(duration, progress) {
+    if (progress < 0.05) progress = 0.05;
+    if (progress > 1.0) progress = 1.0;
+    scaled = bar_fg_img.Scale(Math.Int(bar_fg_img.GetWidth() * progress), bar_fg_img.GetHeight());
+    bar_fg_sprite.SetImage(scaled);
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+EOF
+
+plymouth-set-default-theme -R refraction || true
+
+# Clean APT cache so the ISO stays lean
+apt-get clean
+rm -rf /var/lib/apt/lists/*
