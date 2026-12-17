@@ -1,0 +1,39 @@
+# Core Live OS & System
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+sudo
+curl
+ca-certificates
+gnupg
+locales
+tzdata
+
+# AMD Radeon R5 Graphics, VA-API Hardware Video Decode & Lenovo Wi-Fi/BT Firmware
+firmware-linux-nonfree
+firmware-amd-graphics
+firmware-realtek
+firmware-iwlwifi
+firmware-misc-nonfree
+mesa-va-drivers
+libgl1-mesa-dri
+vainfo
+
+# Networking, PipeWire Audio & Bluetooth Earbuds
+network-manager
+network-manager-gnome
+wpasupplicant
+pipewire-audio
+wireplumber
+bluez
+blueman
+pavucontrol
+
+# Battery Life, ZRAM Compressed Swap & USB Auto-Mount
+tlp
+systemd-zram-generator
+brightnessctl
+udisks2
+gvfs
+gvfs-backends
