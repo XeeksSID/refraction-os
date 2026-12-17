@@ -1,13 +1,10 @@
 # Wayfire 60 FPS Compositor & Frosted-Glass Shell Components
 wayfire
-wf-shell
 waybar
-wofi
 sway-notification-center
 swaybg
 swaylock
 swayidle
-wlogout
 wlsunset
 xwayland
 greetd
