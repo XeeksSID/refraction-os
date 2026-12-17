@@ -1,4 +1,4 @@
-# Wayfire 60 FPS Compositor & Frosted-Glass Shell Components
+# Wayfire 60 FPS Compositor & Shell Components (wf-shell, wofi, wlogout removed)
 wayfire
 waybar
 sway-notification-center
@@ -11,13 +11,21 @@ greetd
 plymouth
 plymouth-themes
 
+# Wayland Portals, D-Bus Session & User Folders (Fixes Slow App Starts & File Pickers)
+dbus-user-session
+dbus-x11
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+xdg-desktop-portal-wlr
+xdg-user-dirs
+
 # Screenshot-to-Gemini & Notifications
 grim
 slurp
 wl-clipboard
 libnotify-bin
 
-# Python + GTK3 Layer-Shell (for Clock, Current Focus & Refraction Studio)
+# Python + GTK3 Layer-Shell (Clock, Focus Card, Launcher, Power, Wi-Fi & Studio)
 python3
 python3-gi
 python3-gi-cairo
@@ -31,6 +39,8 @@ celluloid
 thunar
 thunar-volman
 foot
+playerctl
+jq
 
 # Typography & Icons
 fonts-inter
@@ -39,5 +49,3 @@ fonts-noto-core
 fonts-font-awesome
 papirus-icon-theme
 adwaita-icon-theme
-playerctl
-jq
