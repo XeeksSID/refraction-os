@@ -38,3 +38,11 @@ udisks2
 gvfs
 gvfs-backends
 preload
+# Extra ASUS/Lenovo Wi-Fi Firmware, Dark GTK Engine & Windows D: Drive Support
+firmware-mediatek
+firmware-atheros
+rfkill
+pciutils
+ntfs-3g
+gnome-themes-extra
+dconf-gsettings-backend
