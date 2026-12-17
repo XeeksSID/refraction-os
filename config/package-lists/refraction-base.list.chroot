@@ -1,8 +1,9 @@
-# Core Live OS & System
+# Core Live OS, Time Sync & System
 live-boot
 live-config
 live-config-systemd
 systemd-sysv
+systemd-timesyncd
 sudo
 curl
 ca-certificates
@@ -10,11 +11,14 @@ gnupg
 locales
 tzdata
 
-# AMD Radeon R5 Graphics, VA-API Hardware Video Decode & Lenovo Wi-Fi/BT Firmware
+# AMD Radeon R5 Graphics, VA-API Video Decode & Full ASUS/Lenovo Wi-Fi/BT Firmware
 firmware-linux-nonfree
 firmware-amd-graphics
 firmware-realtek
 firmware-iwlwifi
+firmware-mediatek
+firmware-atheros
+firmware-brcm80211
 firmware-misc-nonfree
 mesa-va-drivers
 libgl1-mesa-dri
@@ -24,27 +28,24 @@ vainfo
 network-manager
 network-manager-gnome
 wpasupplicant
+rfkill
+pciutils
 pipewire-audio
 wireplumber
+libspa-0.2-bluetooth
 bluez
 blueman
 pavucontrol
 
-# Battery Life, ZRAM Compressed Swap & USB Auto-Mount
+# Battery, ZRAM Swap, HDD Preload, Windows D: Drive (NTFS), Dark Theme & Polkit
 tlp
 systemd-zram-generator
 brightnessctl
 udisks2
 gvfs
 gvfs-backends
-preload
-# Extra ASUS/Lenovo Wi-Fi Firmware, Dark GTK Engine & Windows D: Drive Support
-firmware-mediatek
-firmware-atheros
-rfkill
-pciutils
 ntfs-3g
+preload
+lxpolkit
 gnome-themes-extra
 dconf-gsettings-backend
-libspa-0.2-bluetooth
-lxpolkit
