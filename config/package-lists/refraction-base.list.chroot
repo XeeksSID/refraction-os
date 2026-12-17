@@ -46,3 +46,5 @@ pciutils
 ntfs-3g
 gnome-themes-extra
 dconf-gsettings-backend
+libspa-0.2-bluetooth
+lxpolkit
