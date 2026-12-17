@@ -1,3 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-echo "Refraction OS is already up to date (v1.0)."
+
+# Runs as root via Refraction Update Center.
+# $REFRACTION_USER and $REFRACTION_HOME point to the active logged-in user.
+
+echo "Refraction OS is up to date."
