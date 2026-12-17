@@ -42,3 +42,5 @@ fonts-noto-core
 fonts-font-awesome
 papirus-icon-theme
 adwaita-icon-theme
+playerctl
+jq
