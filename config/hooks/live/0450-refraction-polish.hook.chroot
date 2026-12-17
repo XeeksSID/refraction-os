@@ -1,14 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 
-echo "=== [Final Polish] Applying Complete Quiet Refraction UI, Colorful Icons, Menus & Wi-Fi Fixes ==="
+export DEBIAN_FRONTEND=noninteractive
+
+echo "=== [Final Polish] Applying Complete Refraction OS System, UI, Hardware & Menu Fixes ==="
 
 SKEL="/etc/skel/.config"
 ICON_DIR="/usr/share/refraction/icons"
 mkdir -p "$ICON_DIR" "$SKEL/gtk-3.0" "$SKEL/gtk-4.0" "$SKEL/waybar" "$SKEL/swaync" "$SKEL/refraction"
 
 # ------------------------------------------------------------------------------
-# 1. Fix Locale Warnings & Direct Auto-Boot to Wayfire (Zero Black tty1 Screen)
+# 1. Purge Stock Shell Conflicts (Even If Pulled As APT Recommends)
+# ------------------------------------------------------------------------------
+apt-get purge -y wf-shell wofi wlogout 2>/dev/null || true
+apt-get autoremove -y 2>/dev/null || true
+
+# ------------------------------------------------------------------------------
+# 2. Locales, Clock Sync, Backlight Permissions, Wi-Fi Managed & Bluetooth Auto-On
 # ------------------------------------------------------------------------------
 sed -i 's/^# *en_IN UTF-8/en_IN UTF-8/' /etc/locale.gen || true
 sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen || true
@@ -16,7 +24,53 @@ grep -q '^en_IN UTF-8' /etc/locale.gen || echo 'en_IN UTF-8' >> /etc/locale.gen
 grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen
 locale-gen || true
 
-# Stop greetd from colliding with Debian Live's tty1 autologin
+# Auto-sync IST clock once Wi-Fi connects
+systemctl enable systemd-timesyncd.service || true
+
+# Force NetworkManager to manage all network adapters on Debian Live
+mkdir -p /etc/NetworkManager
+cat << 'EOF' > /etc/NetworkManager/NetworkManager.conf
+[main]
+plugins=ifupdown,keyfile
+
+[ifupdown]
+managed=true
+EOF
+systemctl enable NetworkManager.service || true
+systemctl enable wpa_supplicant.service || true
+
+# Auto-power Bluetooth controller & unblock Wi-Fi/BT radios on boot
+mkdir -p /etc/bluetooth
+if [ -f /etc/bluetooth/main.conf ]; then
+  sed -i 's/^#*AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
+  grep -q '^AutoEnable=true' /etc/bluetooth/main.conf || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
+else
+  printf '[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
+fi
+systemctl enable bluetooth.service || true
+
+cat << 'EOF' > /etc/systemd/system/refraction-rfkill.service
+[Unit]
+Description=Unblock Wi-Fi and Bluetooth radios at boot
+After=systemd-rfkill.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/rfkill unblock all
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable refraction-rfkill.service || true
+
+# Allow brightness keys & Control Center brightness slider without root
+cat << 'EOF' > /etc/udev/rules.d/90-refraction-backlight.rules
+ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chmod a+rw /sys/class/backlight/%k/brightness"
+EOF
+
+# ------------------------------------------------------------------------------
+# 3. Direct Boot Into Wayfire on tty1 (Fixes Black _ Screen)
+# ------------------------------------------------------------------------------
 systemctl disable greetd.service || true
 
 cat << 'EOF' > /etc/skel/.bash_profile
@@ -26,13 +80,37 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export XDG_SESSION_TYPE=wayland
   export GDK_BACKEND=wayland
   export MOZ_ENABLE_WAYLAND=1
+  export XCURSOR_SIZE=24
   exec wayfire
 fi
 EOF
 
 # ------------------------------------------------------------------------------
-# 2. Global GTK3 / GTK4 Dark Theme (Kills Blinding-White Dialogs & Dropdowns)
+# 4. Eliminate Browser Keyring Popups + Default MIME Associations + Global Dark GTK
 # ------------------------------------------------------------------------------
+for wrapper in /usr/local/bin/refraction-brave /usr/local/bin/refraction-edge /usr/local/bin/refraction-gemini; do
+  if [ -f "$wrapper" ] && ! grep -q "password-store=basic" "$wrapper"; then
+    sed -i 's|--ignore-gpu-blocklist|--ignore-gpu-blocklist --password-store=basic|g' "$wrapper"
+  fi
+done
+
+# Match screenshot snip box to Quiet Refraction ice-blue (#73a9c6)
+if [ -f /usr/local/bin/refraction-screenshot ]; then
+  sed -i "s|#5eead4ff|#73a9c6ff|g; s|#5eead418|#73a9c622|g" /usr/local/bin/refraction-screenshot
+fi
+
+cat << 'EOF' > "$SKEL/mimeapps.list"
+[Default Applications]
+application/pdf=org.gnome.Evince.desktop;evince.desktop;
+video/mp4=io.github.celluloid_player.Celluloid.desktop;
+video/x-matroska=io.github.celluloid_player.Celluloid.desktop;
+video/webm=io.github.celluloid_player.Celluloid.desktop;
+text/html=brave-browser.desktop;
+x-scheme-handler/http=brave-browser.desktop;
+x-scheme-handler/https=brave-browser.desktop;
+inode/directory=thunar.desktop;
+EOF
+
 cat << 'EOF' > "$SKEL/gtk-3.0/settings.ini"
 [Settings]
 gtk-theme-name=Adwaita-dark
@@ -44,10 +122,8 @@ EOF
 cp "$SKEL/gtk-3.0/settings.ini" "$SKEL/gtk-4.0/settings.ini"
 
 # ------------------------------------------------------------------------------
-# 3. Vibrant, Colorful Native Dock Icons (Replaces Dull Monochrome/AI Boxes)
+# 5. Vibrant Colorful Native Dock Icons (Windows-Like Start & Prismatic Studio)
 # ------------------------------------------------------------------------------
-
-# Colorful Windows-11-Style Glass Start Icon
 cat << 'EOF' > "$ICON_DIR/start.svg"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -77,7 +153,6 @@ cat << 'EOF' > "$ICON_DIR/start.svg"
 </svg>
 EOF
 
-# Colorful Prismatic Refraction Studio Icon (Rainbow Glass Spectrum Squircle)
 cat << 'EOF' > "$ICON_DIR/studio.svg"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -102,7 +177,6 @@ cat << 'EOF' > "$ICON_DIR/studio.svg"
 </svg>
 EOF
 
-# Vibrant Coral-Red PDF Reader Icon
 cat << 'EOF' > "$ICON_DIR/pdf.svg"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -119,7 +193,6 @@ cat << 'EOF' > "$ICON_DIR/pdf.svg"
 </svg>
 EOF
 
-# Vibrant Violet-Indigo Video Player Icon
 cat << 'EOF' > "$ICON_DIR/video.svg"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -134,7 +207,6 @@ cat << 'EOF' > "$ICON_DIR/video.svg"
 </svg>
 EOF
 
-# Vibrant Sky-Blue Files Icon
 cat << 'EOF' > "$ICON_DIR/files.svg"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -154,7 +226,7 @@ cat << 'EOF' > "$ICON_DIR/files.svg"
 EOF
 
 # ------------------------------------------------------------------------------
-# 4. Crisp Light-Weight Desktop Clock (PangoCairo Inter Light — Never Clunky Bold)
+# 6. Light-Weight Desktop Clock (PangoCairo Inter Light + Soft Shadow)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/clock-widget.py
 #!/usr/bin/env python3
@@ -218,7 +290,6 @@ class SoftClock(Gtk.Window):
         layout.set_font_description(Pango.FontDescription(font_desc_str))
         layout.set_text(text, -1)
 
-        # Multi-pass soft wide shadow for crisp wallpaper integration
         sr, sg, sb, sa = sh_rgba
         for dx, dy, mult in ((0, 3, 0.35), (0, 6, 0.22), (2, 4, 0.18), (-2, 4, 0.18)):
             cr.save()
@@ -266,7 +337,7 @@ EOF
 chmod +x /usr/local/lib/refraction/clock-widget.py
 
 # ------------------------------------------------------------------------------
-# 5. Polished Wide Focus Card (Proper 300px Width, Clean Typography, Light/Dark Aware)
+# 7. Wide Focus Checklist Card (300px Width, Light/Dark Synced)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/focus-widget.py
 #!/usr/bin/env python3
@@ -515,7 +586,7 @@ EOF
 chmod +x /usr/local/lib/refraction/focus-widget.py
 
 # ------------------------------------------------------------------------------
-# 6. Native Frosted Start Menu (Click Outside / Esc / Win Closes Instantly!)
+# 8. Native Frosted Start Menu (Guaranteed Click-Outside + Esc + Win Dismiss)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/refraction-launcher.py
 #!/usr/bin/env python3
@@ -530,18 +601,18 @@ from gi.repository import Gtk, Gdk, GdkPixbuf, GtkLayerShell
 ICON_DIR = "/usr/share/refraction/icons"
 
 APPS = [
-    ("Brave", "/usr/local/bin/refraction-brave", f"{ICON_DIR}/brave.png"),
-    ("Microsoft Edge", "/usr/local/bin/refraction-edge", f"{ICON_DIR}/edge.png"),
-    ("Gemini", "/usr/local/bin/refraction-gemini", f"{ICON_DIR}/gemini.svg"),
-    ("PDF Reader", "evince", f"{ICON_DIR}/pdf.svg"),
-    ("Video Player", "celluloid", f"{ICON_DIR}/video.svg"),
-    ("Files", "thunar", f"{ICON_DIR}/files.svg"),
-    ("Refraction Studio", "/usr/local/bin/refraction-studio", f"{ICON_DIR}/studio.svg"),
-    ("Wi-Fi", "/usr/local/bin/refraction-wifi", "network-wireless-symbolic"),
-    ("Bluetooth", "blueman-manager", "bluetooth-active-symbolic"),
-    ("Volume", "pavucontrol", "audio-volume-high-symbolic"),
-    ("Snip Screen", "/usr/local/bin/refraction-screenshot", "applets-screenshooter"),
-    ("Terminal", "foot", "utilities-terminal-symbolic"),
+    ("Brave", ["/usr/local/bin/refraction-brave"], f"{ICON_DIR}/brave.png"),
+    ("Microsoft Edge", ["/usr/local/bin/refraction-edge"], f"{ICON_DIR}/edge.png"),
+    ("Gemini", ["/usr/local/bin/refraction-gemini"], f"{ICON_DIR}/gemini.svg"),
+    ("PDF Reader", ["evince"], f"{ICON_DIR}/pdf.svg"),
+    ("Video Player", ["celluloid"], f"{ICON_DIR}/video.svg"),
+    ("Files", ["thunar"], f"{ICON_DIR}/files.svg"),
+    ("Refraction Studio", ["/usr/local/bin/refraction-studio"], f"{ICON_DIR}/studio.svg"),
+    ("Wi-Fi", ["/usr/local/bin/refraction-wifi"], "network-wireless-symbolic"),
+    ("Bluetooth", ["blueman-manager"], "bluetooth-active-symbolic"),
+    ("Volume", ["pavucontrol"], "audio-volume-high-symbolic"),
+    ("Snip Screen", ["bash", "-c", "sleep 0.25 && /usr/local/bin/refraction-screenshot area"], "applets-screenshooter"),
+    ("Terminal", ["foot"], "utilities-terminal-symbolic"),
 ]
 
 
@@ -551,6 +622,7 @@ class RefractionLauncher(Gtk.Window):
         self.set_title("refraction-launcher")
         self.set_app_paintable(True)
         self.set_decorated(False)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
 
         visual = self.get_screen().get_rgba_visual()
         if visual:
@@ -574,40 +646,28 @@ class RefractionLauncher(Gtk.Window):
 
         self.apply_css()
 
-        # Subtle fullscreen scrim guarantees outside-click dismissal on Wayland
-        backdrop = Gtk.EventBox()
-        backdrop.set_visible_window(False)
-        backdrop.connect("button-press-event", lambda w, e: (Gtk.main_quit(), True)[1])
-        self.add(backdrop)
-
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         outer.set_halign(Gtk.Align.CENTER)
         outer.set_valign(Gtk.Align.END)
         outer.set_margin_bottom(76)
-        backdrop.add(outer)
+        self.add(outer)
 
-        card_ev = Gtk.EventBox()
-        card_ev.set_visible_window(False)
-        card_ev.set_above_child(False)
-        card_ev.connect("button-press-event", lambda w, e: True)
-        outer.pack_start(card_ev, False, False, 0)
-
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        card.set_size_request(500, 415)
-        card.get_style_context().add_class("launcher-card")
-        card_ev.add(card)
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.card.set_size_request(500, 415)
+        self.card.get_style_context().add_class("launcher-card")
+        outer.pack_start(self.card, False, False, 0)
 
         self.search = Gtk.SearchEntry()
         self.search.set_placeholder_text("Search apps...")
         self.search.get_style_context().add_class("launcher-search")
         self.search.connect("search-changed", self.on_filter)
         self.search.connect("activate", self.on_launch_first)
-        card.pack_start(self.search, False, False, 0)
+        self.card.pack_start(self.search, False, False, 0)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
-        card.pack_start(scroll, True, True, 0)
+        self.card.pack_start(scroll, True, True, 0)
 
         self.flow = Gtk.FlowBox()
         self.flow.set_valign(Gtk.Align.START)
@@ -623,7 +683,7 @@ class RefractionLauncher(Gtk.Window):
 
         sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         sep.get_style_context().add_class("launcher-sep")
-        card.pack_start(sep, False, False, 0)
+        self.card.pack_start(sep, False, False, 0)
 
         power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         user_lbl = Gtk.Label(label="Refraction OS")
@@ -631,8 +691,8 @@ class RefractionLauncher(Gtk.Window):
         power_row.pack_start(user_lbl, False, False, 4)
 
         for label, cmd, danger in (
-            ("Shut Down", ["systemctl", "poweroff"], True),
-            ("Restart", ["systemctl", "reboot"], False),
+            ("Shut Down", ["systemctl", "poweroff", "-i"], True),
+            ("Restart", ["systemctl", "reboot", "-i"], False),
             ("Sleep", ["systemctl", "suspend"], False),
             ("Lock", ["/usr/local/bin/refraction-lock"], False),
         ):
@@ -642,14 +702,15 @@ class RefractionLauncher(Gtk.Window):
                 btn.get_style_context().add_class("power-danger")
             btn.connect("clicked", self.on_run_cmd, cmd)
             power_row.pack_end(btn, False, False, 0)
-        card.pack_end(power_row, False, False, 0)
+        self.card.pack_end(power_row, False, False, 0)
 
+        self.connect("button-press-event", self.on_window_click)
         self.connect("key-press-event", self.on_key)
 
     def apply_css(self):
         provider = Gtk.CssProvider()
         css = """
-        window { background-color: rgba(8, 12, 18, 0.24); }
+        window { background-color: rgba(8, 12, 18, 0.28); }
         .launcher-card {
             background-color: rgba(17, 23, 32, 0.96);
             border: 1px solid rgba(240, 244, 248, 0.12);
@@ -679,20 +740,9 @@ class RefractionLauncher(Gtk.Window):
             background: rgba(115, 169, 198, 0.18);
             border-color: rgba(115, 169, 198, 0.35);
         }
-        .app-name {
-            font-family: "Inter", sans-serif;
-            font-size: 11.5px;
-            color: #e2e8f0;
-        }
-        .launcher-sep {
-            background: rgba(240, 244, 248, 0.08);
-            min-height: 1px;
-        }
-        .launcher-user {
-            font-family: "Inter", sans-serif;
-            font-size: 12px;
-            color: rgba(220, 227, 238, 0.55);
-        }
+        .app-name { font-family: "Inter", sans-serif; font-size: 11.5px; color: #e2e8f0; }
+        .launcher-sep { background: rgba(240, 244, 248, 0.08); min-height: 1px; }
+        .launcher-user { font-family: "Inter", sans-serif; font-size: 12px; color: rgba(220, 227, 238, 0.55); }
         .power-btn {
             background: rgba(240, 244, 248, 0.07);
             color: #e2e8f0;
@@ -703,14 +753,8 @@ class RefractionLauncher(Gtk.Window):
             font-size: 12px;
             box-shadow: none;
         }
-        .power-btn:hover {
-            background: rgba(115, 169, 198, 0.24);
-            border-color: rgba(115, 169, 198, 0.45);
-        }
-        .power-danger:hover {
-            background: rgba(220, 38, 38, 0.28);
-            border-color: rgba(239, 68, 68, 0.55);
-        }
+        .power-btn:hover { background: rgba(115, 169, 198, 0.24); border-color: rgba(115, 169, 198, 0.45); }
+        .power-danger:hover { background: rgba(220, 38, 38, 0.28); border-color: rgba(239, 68, 68, 0.55); }
         """
         provider.load_from_data(css.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(
@@ -742,7 +786,7 @@ class RefractionLauncher(Gtk.Window):
             lbl.get_style_context().add_class("app-name")
             box.pack_start(lbl, False, False, 0)
             btn.add(box)
-            btn.connect("clicked", self.on_run_cmd, [cmd])
+            btn.connect("clicked", self.on_run_cmd, cmd)
             self.flow.add(btn)
         self.flow.show_all()
 
@@ -751,11 +795,22 @@ class RefractionLauncher(Gtk.Window):
 
     def on_launch_first(self, entry):
         if self.visible_apps:
-            self.on_run_cmd(None, [self.visible_apps[0][1]])
+            self.on_run_cmd(None, self.visible_apps[0][1])
 
     def on_run_cmd(self, btn, cmd):
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         Gtk.main_quit()
+
+    def on_window_click(self, widget, event):
+        coords = self.card.translate_coordinates(self, 0, 0)
+        if coords is not None:
+            cx, cy = coords
+            alloc = self.card.get_allocation()
+            inside = (cx <= event.x <= cx + alloc.width) and (cy <= event.y <= cy + alloc.height)
+            if not inside:
+                Gtk.main_quit()
+                return True
+        return False
 
     def on_key(self, widget, event):
         if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Super_L, Gdk.KEY_Super_R):
@@ -783,7 +838,7 @@ EOF
 chmod +x /usr/local/bin/refraction-launcher
 
 # ------------------------------------------------------------------------------
-# 7. Native Dark Frosted Power Menu (Replaces the 6 Blank White wlogout Boxes)
+# 9. Native Dark Frosted Power Menu (Guaranteed Click-Outside + Esc Dismiss)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/refraction-power.py
 #!/usr/bin/env python3
@@ -801,6 +856,7 @@ class PowerOverlay(Gtk.Window):
         self.set_title("refraction-power")
         self.set_app_paintable(True)
         self.set_decorated(False)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
 
         visual = self.get_screen().get_rgba_visual()
         if visual:
@@ -832,13 +888,7 @@ class PowerOverlay(Gtk.Window):
             padding: 22px 24px;
             box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
         }
-        .pwr-title {
-            font-family: "Inter", sans-serif;
-            font-size: 14px;
-            font-weight: 600;
-            color: rgba(220, 227, 238, 0.78);
-            margin-bottom: 6px;
-        }
+        .pwr-title { font-family: "Inter", sans-serif; font-size: 14px; font-weight: 600; color: rgba(220, 227, 238, 0.78); margin-bottom: 6px; }
         .pwr-btn {
             background-color: rgba(240, 244, 248, 0.07);
             border: 1px solid rgba(240, 244, 248, 0.09);
@@ -850,22 +900,9 @@ class PowerOverlay(Gtk.Window):
             font-size: 13px;
             box-shadow: none;
         }
-        .pwr-btn:hover, .pwr-btn:focus {
-            background-color: rgba(115, 169, 198, 0.24);
-            border-color: rgba(115, 169, 198, 0.55);
-        }
-        .pwr-danger:hover, .pwr-danger:focus {
-            background-color: rgba(220, 38, 38, 0.30);
-            border-color: rgba(239, 68, 68, 0.65);
-        }
-        .pwr-cancel {
-            background: transparent;
-            border: none;
-            color: rgba(220, 227, 238, 0.55);
-            font-size: 12px;
-            box-shadow: none;
-            margin-top: 4px;
-        }
+        .pwr-btn:hover, .pwr-btn:focus { background-color: rgba(115, 169, 198, 0.24); border-color: rgba(115, 169, 198, 0.55); }
+        .pwr-danger:hover, .pwr-danger:focus { background-color: rgba(220, 38, 38, 0.30); border-color: rgba(239, 68, 68, 0.65); }
+        .pwr-cancel { background: transparent; border: none; color: rgba(220, 227, 238, 0.55); font-size: 12px; box-shadow: none; margin-top: 4px; }
         .pwr-cancel:hover { color: #e2e8f0; }
         """
         provider.load_from_data(css.encode("utf-8"))
@@ -873,56 +910,56 @@ class PowerOverlay(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        backdrop = Gtk.EventBox()
-        backdrop.set_visible_window(False)
-        backdrop.connect("button-press-event", lambda w, e: (Gtk.main_quit(), True)[1])
-        self.add(backdrop)
-
         center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         center.set_halign(Gtk.Align.CENTER)
         center.set_valign(Gtk.Align.CENTER)
-        backdrop.add(center)
+        self.add(center)
 
-        card_ev = Gtk.EventBox()
-        card_ev.set_visible_window(False)
-        card_ev.set_above_child(False)
-        card_ev.connect("button-press-event", lambda w, e: True)
-        center.pack_start(card_ev, False, False, 0)
-
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        panel.get_style_context().add_class("pwr-panel")
-        card_ev.add(panel)
+        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.panel.get_style_context().add_class("pwr-panel")
+        center.pack_start(self.panel, False, False, 0)
 
         title = Gtk.Label(label="Power")
         title.get_style_context().add_class("pwr-title")
-        panel.pack_start(title, False, False, 0)
+        self.panel.pack_start(title, False, False, 0)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        actions = [
+        for label, cmd, danger in (
             ("Lock", ["/usr/local/bin/refraction-lock"], False),
             ("Sleep", ["systemctl", "suspend"], False),
-            ("Restart", ["systemctl", "reboot"], False),
-            ("Shut Down", ["systemctl", "poweroff"], True),
-        ]
-        for label, cmd, danger in actions:
+            ("Restart", ["systemctl", "reboot", "-i"], False),
+            ("Shut Down", ["systemctl", "poweroff", "-i"], True),
+        ):
             btn = Gtk.Button(label=label)
             btn.get_style_context().add_class("pwr-btn")
             if danger:
                 btn.get_style_context().add_class("pwr-danger")
             btn.connect("clicked", self.on_action, cmd)
             row.pack_start(btn, True, True, 0)
-        panel.pack_start(row, False, False, 0)
+        self.panel.pack_start(row, False, False, 0)
 
         cancel = Gtk.Button(label="Cancel (Esc)")
         cancel.get_style_context().add_class("pwr-cancel")
         cancel.connect("clicked", lambda b: Gtk.main_quit())
-        panel.pack_end(cancel, False, False, 0)
+        self.panel.pack_end(cancel, False, False, 0)
 
+        self.connect("button-press-event", self.on_window_click)
         self.connect("key-press-event", self.on_key)
 
     def on_action(self, btn, cmd):
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         Gtk.main_quit()
+
+    def on_window_click(self, widget, event):
+        coords = self.panel.translate_coordinates(self, 0, 0)
+        if coords is not None:
+            cx, cy = coords
+            alloc = self.panel.get_allocation()
+            inside = (cx <= event.x <= cx + alloc.width) and (cy <= event.y <= cy + alloc.height)
+            if not inside:
+                Gtk.main_quit()
+                return True
+        return False
 
     def on_key(self, widget, event):
         if event.keyval == Gdk.KEY_Escape:
@@ -949,7 +986,7 @@ EOF
 chmod +x /usr/local/bin/refraction-power
 
 # ------------------------------------------------------------------------------
-# 8. Native Dark Glass Wi-Fi Network Picker (Scans Real Wi-Fi + Shows Hardware Info)
+# 10. Native Dark Glass Wi-Fi Network Picker
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/refraction-wifi.py
 #!/usr/bin/env python3
@@ -1169,7 +1206,7 @@ EOF
 chmod +x /usr/local/bin/refraction-wifi
 
 # ------------------------------------------------------------------------------
-# 9. Clean Waybar Top Bar & 8-Icon Floating Dock (Zero Missing Tofu Boxes!)
+# 11. Waybar Top Pill & 8-Icon Floating Dock (Zero Missing Glyphs / Zero Path Tooltips)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > "$SKEL/waybar/top-config.jsonc"
 {
@@ -1260,54 +1297,14 @@ cat << 'EOF' > "$SKEL/waybar/dock-config.jsonc"
   ],
   "modules-right": [],
 
-  "image#start": {
-    "path": "/usr/share/refraction/icons/start.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "/usr/local/bin/refraction-launcher"
-  },
-  "image#brave": {
-    "path": "/usr/share/refraction/icons/brave.png",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "/usr/local/bin/refraction-brave"
-  },
-  "image#edge": {
-    "path": "/usr/share/refraction/icons/edge.png",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "/usr/local/bin/refraction-edge"
-  },
-  "image#gemini": {
-    "path": "/usr/share/refraction/icons/gemini.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "/usr/local/bin/refraction-gemini"
-  },
-  "image#pdf": {
-    "path": "/usr/share/refraction/icons/pdf.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "evince"
-  },
-  "image#video": {
-    "path": "/usr/share/refraction/icons/video.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "celluloid"
-  },
-  "image#files": {
-    "path": "/usr/share/refraction/icons/files.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "thunar"
-  },
-  "image#studio": {
-    "path": "/usr/share/refraction/icons/studio.svg",
-    "size": 34,
-    "tooltip": true,
-    "on-click": "/usr/local/bin/refraction-studio"
-  },
+  "image#start": { "path": "/usr/share/refraction/icons/start.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-launcher" },
+  "image#brave": { "path": "/usr/share/refraction/icons/brave.png", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-brave" },
+  "image#edge": { "path": "/usr/share/refraction/icons/edge.png", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-edge" },
+  "image#gemini": { "path": "/usr/share/refraction/icons/gemini.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-gemini" },
+  "image#pdf": { "path": "/usr/share/refraction/icons/pdf.svg", "size": 34, "tooltip": false, "on-click": "evince" },
+  "image#video": { "path": "/usr/share/refraction/icons/video.svg", "size": 34, "tooltip": false, "on-click": "celluloid" },
+  "image#files": { "path": "/usr/share/refraction/icons/files.svg", "size": 34, "tooltip": false, "on-click": "thunar" },
+  "image#studio": { "path": "/usr/share/refraction/icons/studio.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-studio" },
 
   "wlr/taskbar": {
     "format": "{icon}",
@@ -1321,7 +1318,7 @@ cat << 'EOF' > "$SKEL/waybar/dock-config.jsonc"
 EOF
 
 # ------------------------------------------------------------------------------
-# 10. Sleek Opaque-Frosted Control Center (No Bleed-Through, Clean Controls)
+# 12. Opaque-Frosted Control Center (SwayNC)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > "$SKEL/swaync/config.json"
 {
@@ -1403,9 +1400,7 @@ cat << 'EOF' > "$SKEL/swaync/style.css"
   box-shadow: none;
 }
 
-.widget-title > button:hover {
-  background: rgba(115, 169, 198, 0.24);
-}
+.widget-title > button:hover { background: rgba(115, 169, 198, 0.24); }
 
 .widget-buttons-grid > flowbox > flowboxchild > button {
   background: rgba(240, 244, 248, 0.06);
@@ -1431,21 +1426,9 @@ cat << 'EOF' > "$SKEL/swaync/style.css"
   font-size: 12.5px;
 }
 
-.widget-dnd > switch {
-  background: rgba(240, 244, 248, 0.16);
-  border: none;
-  border-radius: 12px;
-}
-
-.widget-dnd > switch:checked {
-  background: #73a9c6;
-}
-
-.widget-dnd > switch slider {
-  background: #ffffff;
-  border-radius: 50%;
-}
-
+.widget-dnd > switch { background: rgba(240, 244, 248, 0.16); border: none; border-radius: 12px; }
+.widget-dnd > switch:checked { background: #73a9c6; }
+.widget-dnd > switch slider { background: #ffffff; border-radius: 50%; }
 .blank-window { background: transparent; }
 
 .notification-row .notification-background {
@@ -1457,7 +1440,7 @@ cat << 'EOF' > "$SKEL/swaync/style.css"
 EOF
 
 # ------------------------------------------------------------------------------
-# 11. Polished Refraction Studio (Native Dark HeaderBar, Big Previews, Sleek Controls)
+# 13. Polished Refraction Studio (Native Dark HeaderBar, Big Previews, Dark Controls)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/refraction-studio.py
 #!/usr/bin/env python3
@@ -1562,154 +1545,35 @@ class RefractionStudio(Gtk.Window):
     def apply_studio_css(self):
         provider = Gtk.CssProvider()
         css = """
-        window {
-            background-color: #131922;
-            color: #e2e8f0;
-            font-family: "Inter", sans-serif;
-        }
-        headerbar {
-            background: #0e131a;
-            color: #e2e8f0;
-            border-bottom: 1px solid rgba(240, 244, 248, 0.08);
-            box-shadow: none;
-        }
-        .studio-sidebar {
-            background-color: #0e131a;
-            border-right: 1px solid rgba(240, 244, 248, 0.08);
-            padding: 18px 14px;
-        }
-        .studio-main {
-            background-color: #131922;
-            padding: 20px 24px;
-        }
-        .studio-brand {
-            font-size: 13px;
-            font-weight: 600;
-            color: rgba(220, 227, 238, 0.55);
-            margin-bottom: 10px;
-            padding-left: 8px;
-        }
-        .studio-sub {
-            font-size: 12px;
-            color: rgba(220, 227, 238, 0.60);
-        }
-        .studio-ver {
-            font-size: 11px;
-            color: rgba(220, 227, 238, 0.35);
-            padding-left: 8px;
-        }
-        .nav-btn {
-            background: transparent;
-            color: rgba(220, 227, 238, 0.72);
-            border: none;
-            box-shadow: none;
-            border-radius: 10px;
-            padding: 9px 12px;
-            font-size: 13px;
-        }
-        .nav-btn:hover {
-            background: rgba(240, 244, 248, 0.06);
-            color: #e2e8f0;
-        }
-        .nav-active {
-            background: rgba(115, 169, 198, 0.22);
-            color: #ffffff;
-            font-weight: 500;
-        }
-        .section-title {
-            font-size: 13.5px;
-            font-weight: 600;
-            color: rgba(226, 232, 240, 0.90);
-            margin-bottom: 4px;
-        }
-        .preset-card {
-            background: rgba(240, 244, 248, 0.04);
-            border: 1px solid rgba(240, 244, 248, 0.09);
-            border-radius: 13px;
-            padding: 10px;
-            box-shadow: none;
-        }
-        .preset-card:hover {
-            background: rgba(240, 244, 248, 0.08);
-        }
-        .preset-selected {
-            border: 2px solid #73a9c6;
-            background: rgba(115, 169, 198, 0.16);
-        }
-        .secondary-btn {
-            background: rgba(240, 244, 248, 0.08);
-            color: #e2e8f0;
-            border: 1px solid rgba(240, 244, 248, 0.10);
-            border-radius: 10px;
-            padding: 7px 14px;
-            font-size: 12.5px;
-            box-shadow: none;
-        }
+        window { background-color: #131922; color: #e2e8f0; font-family: "Inter", sans-serif; }
+        headerbar { background: #0e131a; color: #e2e8f0; border-bottom: 1px solid rgba(240, 244, 248, 0.08); box-shadow: none; }
+        .studio-sidebar { background-color: #0e131a; border-right: 1px solid rgba(240, 244, 248, 0.08); padding: 18px 14px; }
+        .studio-main { background-color: #131922; padding: 20px 24px; }
+        .studio-brand { font-size: 13px; font-weight: 600; color: rgba(220, 227, 238, 0.55); margin-bottom: 10px; padding-left: 8px; }
+        .studio-sub { font-size: 12px; color: rgba(220, 227, 238, 0.60); }
+        .studio-ver { font-size: 11px; color: rgba(220, 227, 238, 0.35); padding-left: 8px; }
+        .nav-btn { background: transparent; color: rgba(220, 227, 238, 0.72); border: none; box-shadow: none; border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+        .nav-btn:hover { background: rgba(240, 244, 248, 0.06); color: #e2e8f0; }
+        .nav-active { background: rgba(115, 169, 198, 0.22); color: #ffffff; font-weight: 500; }
+        .section-title { font-size: 13.5px; font-weight: 600; color: rgba(226, 232, 240, 0.90); margin-bottom: 4px; }
+        .preset-card { background: rgba(240, 244, 248, 0.04); border: 1px solid rgba(240, 244, 248, 0.09); border-radius: 13px; padding: 10px; box-shadow: none; }
+        .preset-card:hover { background: rgba(240, 244, 248, 0.08); }
+        .preset-selected { border: 2px solid #73a9c6; background: rgba(115, 169, 198, 0.16); }
+        .secondary-btn { background: rgba(240, 244, 248, 0.08); color: #e2e8f0; border: 1px solid rgba(240, 244, 248, 0.10); border-radius: 10px; padding: 7px 14px; font-size: 12.5px; box-shadow: none; }
         .secondary-btn:hover { background: rgba(240, 244, 248, 0.14); }
-        .primary-btn {
-            background: #73a9c6;
-            color: #0e131a;
-            border: none;
-            border-radius: 10px;
-            padding: 9px 22px;
-            font-weight: 600;
-            font-size: 13px;
-            box-shadow: none;
-        }
+        .primary-btn { background: #73a9c6; color: #0e131a; border: none; border-radius: 10px; padding: 9px 22px; font-weight: 600; font-size: 13px; box-shadow: none; }
         .primary-btn:hover { background: #89bdd8; }
-        .row-card {
-            background: rgba(240, 244, 248, 0.04);
-            border: 1px solid rgba(240, 244, 248, 0.08);
-            border-radius: 12px;
-            padding: 12px 14px;
-        }
-        combobox button, combobox button.combo {
-            background: #1b2432;
-            color: #e2e8f0;
-            border: 1px solid rgba(240, 244, 248, 0.14);
-            border-radius: 9px;
-            padding: 5px 12px;
-            box-shadow: none;
-        }
-        menu, .menu, popover {
-            background: #161e2a;
-            color: #e2e8f0;
-            border: 1px solid rgba(240, 244, 248, 0.14);
-        }
+        .row-card { background: rgba(240, 244, 248, 0.04); border: 1px solid rgba(240, 244, 248, 0.08); border-radius: 12px; padding: 12px 14px; }
+        combobox button, combobox button.combo { background: #1b2432; color: #e2e8f0; border: 1px solid rgba(240, 244, 248, 0.14); border-radius: 9px; padding: 5px 12px; box-shadow: none; }
+        menu, .menu, popover { background: #161e2a; color: #e2e8f0; border: 1px solid rgba(240, 244, 248, 0.14); }
         menuitem { padding: 6px 12px; color: #e2e8f0; }
         menuitem:hover { background: rgba(115, 169, 198, 0.25); }
-        switch {
-            background: rgba(240, 244, 248, 0.16);
-            border: none;
-            border-radius: 14px;
-            min-width: 44px;
-            min-height: 24px;
-        }
+        switch { background: rgba(240, 244, 248, 0.16); border: none; border-radius: 14px; min-width: 44px; min-height: 24px; }
         switch:checked { background: #73a9c6; }
-        switch slider {
-            background: #ffffff;
-            border-radius: 50%;
-            min-width: 18px;
-            min-height: 18px;
-            margin: 3px;
-        }
-        scale trough {
-            background: rgba(240, 244, 248, 0.14);
-            border-radius: 4px;
-            min-height: 5px;
-        }
-        scale highlight {
-            background: #73a9c6;
-            border-radius: 4px;
-        }
-        scale slider {
-            background: #ffffff;
-            border: none;
-            border-radius: 50%;
-            min-width: 15px;
-            min-height: 15px;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-        }
+        switch slider { background: #ffffff; border-radius: 50%; min-width: 18px; min-height: 18px; margin: 3px; }
+        scale trough { background: rgba(240, 244, 248, 0.14); border-radius: 4px; min-height: 5px; }
+        scale highlight { background: #73a9c6; border-radius: 4px; }
+        scale slider { background: #ffffff; border: none; border-radius: 50%; min-width: 15px; min-height: 15px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
         """
         provider.load_from_data(css.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(
@@ -1750,7 +1614,6 @@ class RefractionStudio(Gtk.Window):
 
     def build_appearance_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-
         lbl = Gtk.Label(label="Theme Presets")
         lbl.set_xalign(0)
         lbl.get_style_context().add_class("section-title")
@@ -1958,7 +1821,7 @@ if __name__ == "__main__":
 EOF
 chmod +x /usr/local/lib/refraction/refraction-studio.py
 
-# Ensure refraction-apply-theme also syncs GTK3/GTK4 settings.ini on Dark/Light toggle
+# Sync GTK3/4 dark & light mode live when Refraction Studio switches themes
 python3 - << 'PYEOF'
 p = "/usr/local/bin/refraction-apply-theme"
 with open(p, "r", encoding="utf-8") as f:
@@ -1975,14 +1838,14 @@ new_block = '''    is_light = t["mode"] == "light"
         with open(os.path.join(gd, "settings.ini"), "w", encoding="utf-8") as gf:
             gf.write(f"[Settings]\\ngtk-theme-name={gtk_theme}\\ngtk-icon-theme-name=Papirus-Dark\\ngtk-font-name=Inter 10\\ngtk-application-prefer-dark-theme={pref_dark}\\ngtk-decoration-layout=:minimize,maximize,close\\n")
     subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme], stderr=subprocess.DEVNULL)'''
-src = src.replace(old_line, new_block, 1)
-
-with open(p, "w", encoding="utf-8") as f:
-    f.write(src)
+if old_line in src:
+    src = src.replace(old_line, new_block, 1)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
 PYEOF
 
 # ------------------------------------------------------------------------------
-# 12. Final Wayfire Config (Native Window Controls, Smooth Snap/Maximize, Zero wf-panel)
+# 14. Final Wayfire Config (D-Bus Portals, Polkit, Native Window Controls & Snap)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > "$SKEL/wayfire.ini"
 [core]
@@ -1993,6 +1856,9 @@ preferred_decoration_mode = client
 
 [autostart]
 autostart_wf_shell = false
+dbus_env = dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
+user_dirs = xdg-user-dirs-update
+polkit = /usr/bin/lxpolkit
 veil = /usr/local/lib/refraction/welcome-veil.py
 wallpaper = swaybg -i /usr/share/backgrounds/refraction/misty-forest.png -m fill
 topbar = waybar -c ~/.config/waybar/top-config.jsonc -s ~/.config/waybar/top-style.css
@@ -2090,31 +1956,5 @@ command_bright_up = brightnessctl set +5%
 repeatable_binding_bright_down = KEY_BRIGHTNESSDOWN
 command_bright_down = brightnessctl set 5%-
 EOF
-# ------------------------------------------------------------------------------
-# 13. Bluetooth Auto-Power, Radio Unblock & Background Permission Agent
-# ------------------------------------------------------------------------------
-mkdir -p /etc/bluetooth
-if [ -f /etc/bluetooth/main.conf ]; then
-  sed -i 's/^#*AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
-  grep -q '^AutoEnable=true' /etc/bluetooth/main.conf || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
-else
-  printf '[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
-fi
 
-cat << 'EOF' > /etc/systemd/system/refraction-rfkill.service
-[Unit]
-Description=Unblock Wi-Fi and Bluetooth radios at boot
-After=systemd-rfkill.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/rfkill unblock all
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl enable refraction-rfkill.service || true
-
-# Start silent background polkit agent in Wayfire so Bluetooth/Wi-Fi pairing never errors
-sed -i '/^\[autostart\]/a polkit = /usr/bin/lxpolkit' "$SKEL/wayfire.ini"
-echo "=== [Final Polish] All visual, icon, menu, Wi-Fi & window fixes applied ==="
+echo "=== [Final Polish] Complete — ready for ISO build ==="
