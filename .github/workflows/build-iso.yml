@@ -1,0 +1,46 @@
+name: Build Refraction OS ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_name:
+        description: "Build label (e.g. phase1-test)"
+        required: true
+        default: "phase1-test"
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Make scripts executable
+        run: |
+          chmod +x build.sh
+          chmod +x config/hooks/live/*.chroot
+
+      - name: Build Debian 13 ISO in container
+        run: |
+          docker run --rm --privileged \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -c "apt-get update && apt-get install -y live-build ca-certificates && ./build.sh"
+
+      - name: Publish ISO to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ inputs.release_name }}-b${{ github.run_number }}"
+          name: "Refraction OS (${{ inputs.release_name }} #${{ github.run_number }})"
+          body: "Automated Debian 13 (Trixie) + Wayfire build for Refraction OS."
+          files: dist/*
