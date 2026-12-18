@@ -1,10 +1,11 @@
 {
-  "version": "1.1.0",
-  "title": "Refraction OS 1.1 — Tactile UI, 60 FPS Taskbar & Edge Fix",
+  "version": "1.2.0",
+  "title": "Refraction OS 1.2 — Full 8GB RAM, Radeon R5 iGPU & Taskbar Peek",
   "requires_reboot": true,
   "changelog": [
-    "Replaced Waybar dock with native 60 FPS Windows 11/macOS taskbar (unified icons, hover lift, press squish, launch bounce, animated indicator pills, right-click menu & smooth slide Intellihide)",
-    "Fixed Microsoft Edge cut-off sign-in & extension popups via XWayland + added Alt+Drag/Resize dialog rescue and Win+D Show Desktop",
-    "Added smooth slide-up Start Menu animation, precision top-island Intellihide, 175ms Wayfire animations, and OS-wide tactile button feedback"
+    "Unlocked full AMD Radeon R5 iGPU acceleration (GPU rasterization, OOP canvas, VA-API decode, threaded Mesa GL & 2 GB shader cache across Brave, Edge, Gemini & VLC)",
+    "Full 8 GB RAM utilization: RAM-backed browser disk caches (/dev/shm), 1.6 GB SysMain-style preloader, ZRAM zstd pool, MGLRU, earlyoom & Toshiba HDD anti-head-parking TLP tuning",
+    "Added Windows 11 Taskbar Peek hover cards with live Aero Peek, far-right Desktop Peek sliver, damped spring physics & 0 Hz zero-idle-CPU dock",
+    "Added click-through Volume & Brightness OSD HUD and prioritized Wayfire/Dock CPU scheduling"
   ]
 }
