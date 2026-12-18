@@ -1,11 +1,11 @@
 {
-  "version": "2.1.0",
-  "title": "Refraction OS 2.1 — Two-Window Peek Fix & Core Hardening",
+  "version": "2.2.0",
+  "title": "Refraction OS 2.2 — Native 60 FPS Top Island, Direct UEFI Boot & Instant Edge/Files",
   "requires_reboot": true,
   "changelog": [
-    "Permanently fixed Taskbar Peek hiding the dock by separating Peek into a dedicated Layer-Shell popup window + fixed Desktop Peek z-order restore",
-    "Upgraded Sign-In / Lock screen with Dark/Light sync, Caps Lock warning, Show Password toggle, Battery/Wi-Fi badge & synchronous before-sleep lock",
-    "Fixed systemd --user supervision (clean teardown, Studio widget toggles, native Nice=-5) and Start Menu CSS leak / focus-only launches",
-    "Silenced surprise Debian HDD timers, enabled 15-min Tab Sleeping in Brave/Edge, added PipeWire anti-crackle audio, crisp subpixel fonts & Low-Battery Guard"
+    "Replaced Waybar with Native 60 FPS Top Dynamic Island (smooth spring Intellihide, never vanishes on hover, Caffeine Keep-Awake toggle & inline Audio Output Switcher)",
+    "Fixed Edge & Files failing to launch (imported XWayland DISPLAY into systemd --user) and added Edge Startup Boost + Files RAM preloading",
+    "Fixed double-spinner shutdown flicker (180ms fade-to-black curtain + ShowDelay=0 instant Plymouth handoff)",
+    "Added Safe UEFI Direct Boot (EFISTUB) to bypass hidden GRUB delay while keeping GRUB as #2 fallback, plus full Dark/Light theme sync across Wi-Fi, Bluetooth & Power"
   ]
 }
