@@ -17,11 +17,15 @@ trap cleanup EXIT
 echo "=== [Refraction OS v2.2.3] Switching PDF Viewer to Native SumatraPDF ==="
 
 # ------------------------------------------------------------------------------
-# 1. Fetch & Install Official Native Linux SumatraPDF (.deb for Debian 13 Trixie)
+# 1. Fetch & Install Official Native Linux SumatraPDF (Skip Download If Present)
 # ------------------------------------------------------------------------------
-echo "==> [1/4] Resolving & downloading SumatraPDF (Debian 13 Trixie .deb)..."
+SUMATRA_BIN=$(command -v sumatrapdf || dpkg -L sumatrapdf 2>/dev/null | grep -E '^/usr/bin/' | head -n 1 || true)
 
-DEB_URL=$(python3 - << 'PYEOF'
+if [ -n "$SUMATRA_BIN" ] && [ -x "$SUMATRA_BIN" ]; then
+  echo "==> [1/4] SumatraPDF already installed at: $SUMATRA_BIN"
+else
+  echo "==> [1/4] Resolving & downloading SumatraPDF (Debian 13 Trixie .deb)..."
+  DEB_URL=$(python3 - << 'PYEOF'
 import re
 import sys
 import urllib.parse
@@ -72,7 +76,6 @@ def pick():
     for u, t in debs:
         if "debian" in u.lower() and "13" in u.lower():
             return u
-    # Fallback regex scan directly over raw HTML
     for m in re.finditer(r'href=["\']([^"\']+\.deb)["\']', html, flags=re.I):
         u = urllib.parse.urljoin(PAGE_URL, m.group(1))
         if any(k in u.lower() for k in ("trixie", "debian-13", "debian13", "deb13")):
@@ -85,32 +88,35 @@ if not url:
     sys.exit(1)
 print(url)
 PYEOF
-)
+  )
 
-echo "==> Downloading: $DEB_URL"
-curl -fL --retry 3 --connect-timeout 20 -o "$TMP_DEB" "$DEB_URL"
-dpkg-deb -I "$TMP_DEB" >/dev/null
+  echo "==> Downloading: $DEB_URL"
+  curl -fL --retry 3 --connect-timeout 20 -o "$TMP_DEB" "$DEB_URL"
+  dpkg-deb -I "$TMP_DEB" >/dev/null
 
-echo "==> Installing SumatraPDF package..."
-apt-get update -qq || true
-apt-get install -y "$TMP_DEB"
+  echo "==> Installing SumatraPDF package..."
+  apt-get update -qq || true
+  apt-get install -y "$TMP_DEB"
 
-SUMATRA_BIN=$(command -v sumatrapdf || dpkg -L sumatrapdf 2>/dev/null | grep -E '^/usr/bin/' | head -n 1 || true)
-if [ -z "$SUMATRA_BIN" ] || [ ! -x "$SUMATRA_BIN" ]; then
-  echo "Error: SumatraPDF binary not found after install; aborting before removing Evince."
-  exit 1
+  SUMATRA_BIN=$(command -v sumatrapdf || dpkg -L sumatrapdf 2>/dev/null | grep -E '^/usr/bin/' | head -n 1 || true)
+  if [ -z "$SUMATRA_BIN" ] || [ ! -x "$SUMATRA_BIN" ]; then
+    echo "Error: SumatraPDF binary not found after install; aborting before removing Evince."
+    exit 1
+  fi
+  echo "==> Verified SumatraPDF binary at: $SUMATRA_BIN"
 fi
-echo "==> Verified SumatraPDF binary at: $SUMATRA_BIN"
 
 # ------------------------------------------------------------------------------
 # 2. Completely Remove Evince (Old PDF Viewer)
 # ------------------------------------------------------------------------------
-echo "==> [2/4] Purging Evince completely..."
+echo "==> [2/4] Ensuring Evince is completely removed..."
 
 pkill -u "$USER_NAME" -x evince 2>/dev/null || true
-apt-get purge -y evince evince-common gir1.2-evince-3.0 libevdocument3-4t64 libevview3-3t64 2>/dev/null || \
-  apt-get purge -y evince evince-common 2>/dev/null || true
-apt-get autoremove -y 2>/dev/null || true
+if dpkg -s evince >/dev/null 2>&1; then
+  apt-get purge -y evince evince-common gir1.2-evince-3.0 libevdocument3-4t64 libevview3-3t64 2>/dev/null || \
+    apt-get purge -y evince evince-common 2>/dev/null || true
+  apt-get autoremove -y 2>/dev/null || true
+fi
 rm -f /usr/local/share/applications/org.gnome.Evince.desktop \
       /usr/local/share/applications/evince.desktop \
       "$USER_HOME/.local/share/applications/org.gnome.Evince.desktop" \
@@ -131,7 +137,6 @@ exec "$SUMATRA_BIN" "\$@"
 EOF
 chmod +x /usr/local/bin/refraction-pdf
 
-# Match the exact .desktop basename installed by the .deb so Start Menu has zero duplicates
 INSTALLED_DESKTOP=$(dpkg -L sumatrapdf 2>/dev/null | grep -E '\.desktop$' | head -n 1 || true)
 DESKTOP_ID="sumatrapdf.desktop"
 [ -n "$INSTALLED_DESKTOP" ] && DESKTOP_ID=$(basename "$INSTALLED_DESKTOP")
@@ -153,7 +158,6 @@ MimeType=application/pdf;application/x-pdf;application/epub+zip;image/vnd.djvu;i
 EOF
 update-desktop-database /usr/local/share/applications 2>/dev/null || true
 
-# Replace Evince with SumatraPDF in user & skel mimeapps.list (preserving all other defaults)
 python3 - "$DESKTOP_ID" "$USER_CFG/mimeapps.list" "$SKEL_CFG/mimeapps.list" << 'PYEOF'
 import configparser
 import os
@@ -183,7 +187,6 @@ for path in sys.argv[2:]:
             pass
     if not cp.has_section("Default Applications"):
         cp.add_section("Default Applications")
-    # Remove any lingering Evince references across all sections
     for sec in cp.sections():
         for k, v in list(cp.items(sec)):
             if "evince" in v.lower():
@@ -195,9 +198,9 @@ for path in sys.argv[2:]:
 PYEOF
 
 # ------------------------------------------------------------------------------
-# 4. Surgically Update Dock, Start Menu, Dock Switcher & Preloader (Zero Side Effects)
+# 4. Line-Safe Update of Dock, Start Menu, Dock Switcher & Preloader
 # ------------------------------------------------------------------------------
-echo "==> [4/4] Updating Dock, Start Menu, window matcher & RAM preloader..."
+echo "==> [4/4] Repairing & updating Dock, Start Menu, window matcher & RAM preloader..."
 
 python3 - "$SUMATRA_BIN" << 'PYEOF'
 import os
@@ -206,16 +209,21 @@ import sys
 
 sumatra_bin = sys.argv[1]
 
-# 1. refraction-dock.py: swap pinned slot & window matcher from evince -> sumatrapdf
+# 1. refraction-dock.py: line-safe replacement (fixes any broken line 60 from earlier regex)
 dock_p = "/usr/local/lib/refraction/refraction-dock.py"
 if os.path.exists(dock_p):
     with open(dock_p, "r", encoding="utf-8") as f:
-        src = f.read()
-    src = re.sub(
-        r'\{"key":\s*"evince"[^}]+\}',
-        '{"key": "sumatrapdf", "name": "SumatraPDF", "cmd": ["/usr/local/bin/refraction-pdf"], "icon": f"{ICON_DIR}/pdf.svg"}',
-        src,
-    )
+        lines = f.readlines()
+    new_lines = []
+    for line in lines:
+        if '"key": "evince"' in line or '"key": "sumatrapdf"' in line:
+            indent = line[:len(line) - len(line.lstrip())]
+            new_lines.append(
+                indent + '{"key": "sumatrapdf", "name": "SumatraPDF", "cmd": ["/usr/local/bin/refraction-pdf"], "icon": f"{ICON_DIR}/pdf.svg"},\n'
+            )
+        else:
+            new_lines.append(line)
+    src = "".join(new_lines)
     src = src.replace(
         'if "evince" in a or "document viewer" in t:\n        return "evince"',
         'if "sumatra" in a or "sumatra" in t:\n        return "sumatrapdf"',
@@ -223,22 +231,27 @@ if os.path.exists(dock_p):
     with open(dock_p, "w", encoding="utf-8") as f:
         f.write(src)
 
-# 2. refraction-launcher.py: swap Start Menu tile & skip duplicate All Apps entry
+# 2. refraction-launcher.py: line-safe Start Menu tile replacement
 launch_p = "/usr/local/lib/refraction/refraction-launcher.py"
 if os.path.exists(launch_p):
     with open(launch_p, "r", encoding="utf-8") as f:
-        src = f.read()
-    src = re.sub(
-        r'\("PDF Reader",\s*\[[^\]]+\],\s*f"\{ICON_DIR\}/pdf\.svg"\)',
-        '("SumatraPDF", ["/usr/local/bin/refraction-dock-app", "--focus-only", "sumatrapdf", "/usr/local/bin/refraction-pdf"], f"{ICON_DIR}/pdf.svg")',
-        src,
-    )
+        lines = f.readlines()
+    new_lines = []
+    for line in lines:
+        if '("PDF Reader",' in line or '("SumatraPDF",' in line:
+            indent = line[:len(line) - len(line.lstrip())]
+            new_lines.append(
+                indent + '("SumatraPDF", ["/usr/local/bin/refraction-dock-app", "--focus-only", "sumatrapdf", "/usr/local/bin/refraction-pdf"], f"{ICON_DIR}/pdf.svg"),\n'
+            )
+        else:
+            new_lines.append(line)
+    src = "".join(new_lines)
     if '"sumatrapdf"' not in src:
         src = src.replace('"document viewer",', '"document viewer", "sumatrapdf", "sumatra pdf",')
     with open(launch_p, "w", encoding="utf-8") as f:
         f.write(src)
 
-# 3. refraction-dock-app: explicit SumatraPDF WM_CLASS/title match
+# 3. refraction-dock-app: explicit SumatraPDF matcher
 dockapp_p = "/usr/local/bin/refraction-dock-app"
 if os.path.exists(dockapp_p):
     with open(dockapp_p, "r", encoding="utf-8") as f:
@@ -276,7 +289,7 @@ python3 -m py_compile \
   /usr/local/lib/refraction/refraction-preloader.py \
   /usr/local/bin/refraction-dock-app
 
-# Live-reload Dock & Start Menu immediately (no reboot needed)
-su - "$USER_NAME" -c "XDG_RUNTIME_DIR=/run/user/$USER_UID systemctl --user restart refraction-dock.service refraction-launcher.service" 2>/dev/null || true
+# Live-reload Dock & Start Menu immediately
+su - "$USER_NAME" -c "XDG_RUNTIME_DIR=/run/user/$USER_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$USER_UID/bus systemctl --user restart refraction-dock.service refraction-launcher.service" 2>/dev/null || true
 
 echo "=== [Refraction OS v2.2.3] SumatraPDF installed & Evince removed cleanly! ==="
