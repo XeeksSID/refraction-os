@@ -1,10 +1,10 @@
 {
-  "version": "1.0.4",
-  "title": "Intellihide Island, Seamless Shutdown & RAM Preloader",
+  "version": "1.1.0",
+  "title": "Refraction OS 1.1 — Tactile UI, 60 FPS Taskbar & Edge Fix",
   "requires_reboot": true,
   "changelog": [
-    "True Intellihide for floating windows + compact 500px top island so close/minimize buttons are never blocked",
-    "Seamless shutdown & restart with identical spinner/font assets and zero tty1 code flash",
-    "Added adaptive RAM preloader (refraction-preloader + tuned preload + Thunar daemon) so frequent apps open faster off HDD"
+    "Replaced Waybar dock with native 60 FPS Windows 11/macOS taskbar (unified icons, hover lift, press squish, launch bounce, animated indicator pills, right-click menu & smooth slide Intellihide)",
+    "Fixed Microsoft Edge cut-off sign-in & extension popups via XWayland + added Alt+Drag/Resize dialog rescue and Win+D Show Desktop",
+    "Added smooth slide-up Start Menu animation, precision top-island Intellihide, 175ms Wayfire animations, and OS-wide tactile button feedback"
   ]
 }
