@@ -1,8 +1,11 @@
 {
-  "version": "1.0.0",
-  "title": "Refraction OS Base Release",
-  "requires_reboot": false,
+  "version": "1.0.1",
+  "title": "Boot, Dock Taskbar & Instant Start Update",
+  "requires_reboot": true,
   "changelog": [
-    "Initial Refraction OS v1.0.0 release with full OTA Update Center."
+    "Instant Start Menu preloaded in RAM (zero HDD delay)",
+    "Hidden GRUB menu, silent boot with Lenovo logo, and auto-login straight to desktop",
+    "Enabled live dock taskbar with active/minimized app restore and smart single-click focus",
+    "Replaced shutdown progress bar with Windows 11-style dark spinner screen"
   ]
 }
