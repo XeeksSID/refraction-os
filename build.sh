@@ -16,7 +16,7 @@ lb config \
   --iso-application "Refraction OS" \
   --iso-publisher "Refraction Study OS Project" \
   --iso-volume "REFRACTION_OS" \
-  --bootappend-live "boot=live components quiet splash locales=en_IN.UTF-8 timezone=Asia/Kolkata username=refraction hostname=refraction-os"
+  --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata username=refraction hostname=refraction-os"
 
 echo "=== Building ISO ==="
 lb build
