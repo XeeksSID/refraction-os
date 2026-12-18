@@ -7,131 +7,359 @@ USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v2.1.0] Two-Window Peek Fix, Core Hardening & Hardware Polish ==="
+echo "=== [Refraction OS v2.2.0] Native 60 FPS Top Island, Edge/Files Fix, Seamless Shutdown & Direct UEFI Boot ==="
 
-mkdir -p "$USER_CFG/refraction" "$SKEL_CFG/refraction" \
-         /usr/local/lib/refraction /etc/systemd/user /etc/systemd/user.conf.d \
-         /etc/pipewire/pipewire.conf.d /etc/fonts /etc/tlp.d \
-         /etc/brave/policies/managed /etc/opt/edge/policies/managed
+mkdir -p "$USER_CFG/refraction" "$SKEL_CFG/refraction" /usr/local/lib/refraction \
+         /usr/local/sbin /etc/systemd/user /etc/plymouth \
+         /etc/opt/edge/policies/managed /etc/kernel/postinst.d /etc/initramfs/post-update.d
 
 # ------------------------------------------------------------------------------
-# 1. Stop Surprise Debian HDD Background Storms + Crisp Fonts + Anti-Crackle Audio
+# 1. Fix Edge & Files Launching + Windows-Style Startup Preload (Startup Boost)
 # ------------------------------------------------------------------------------
-echo "==> [1/6] Silencing background HDD timers, tuning audio, fonts & TLP amdgpu..."
+echo "==> [1/6] Fixing Edge & Files environment, Startup Boost & RAM preload..."
 
-# Disable automatic background APT/man-db disk storms (Refraction Update handles upgrades)
-for t in man-db.timer apt-daily-upgrade.timer; do
-  systemctl disable --now "$t" 2>/dev/null || true
-done
-
-# Throttle remaining periodic maintenance timers to idle I/O on AC power only
-for svc in apt-daily.service dpkg-db-backup.service e2scrub_all.service; do
-  if systemctl list-unit-files "$svc" 2>/dev/null | grep -q "$svc"; then
-    mkdir -p "/etc/systemd/system/${svc}.d"
-    cat << 'EOF' > "/etc/systemd/system/${svc}.d/99-refraction-idle.conf"
-[Unit]
-ConditionACPower=true
-
-[Service]
-Nice=19
-IOSchedulingClass=idle
+# Self-healing XWayland DISPLAY + RAM cache wrapper for Microsoft Edge
+cat << 'EOF' > /usr/local/bin/refraction-edge
+#!/bin/bash
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+CACHE_DIR="/dev/shm/refraction-cache-$USER/edge"
+mkdir -p "$CACHE_DIR" && chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
+/usr/bin/microsoft-edge-stable \
+  --ozone-platform=x11 \
+  --password-store=basic \
+  --ignore-gpu-blocklist \
+  --enable-gpu-rasterization \
+  --enable-oop-rasterization \
+  --enable-smooth-scrolling \
+  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
+  --disk-cache-dir="$CACHE_DIR" \
+  --disk-cache-size=134217728 \
+  "$@"
+RC=$?
+sleep 1
+if ! pgrep -u "$USER" -f "/opt/microsoft/msedge/msedge" >/dev/null 2>&1; then
+  rm -rf "$CACHE_DIR" 2>/dev/null || true
+fi
+exit $RC
 EOF
-  fi
-done
+chmod +x /usr/local/bin/refraction-edge
 
-# Clean TLP config compatible with amdgpu (Bristol Ridge / Radeon R5) + Toshiba HDD
-cat << 'EOF' > /etc/tlp.d/99-refraction-snappy.conf
-CPU_SCALING_GOVERNOR_ON_AC=schedutil
-CPU_SCALING_GOVERNOR_ON_BAT=schedutil
-CPU_BOOST_ON_AC=1
-CPU_BOOST_ON_BAT=1
-RADEON_DPM_PERF_LEVEL_ON_AC=auto
-RADEON_DPM_PERF_LEVEL_ON_BAT=auto
-SATA_LINKPWR_ON_AC=max_performance
-SATA_LINKPWR_ON_BAT=med_power_with_dipm
-DISK_APM_LEVEL_ON_AC="254 254"
-DISK_APM_LEVEL_ON_BAT="192 192"
-DISK_SPINDOWN_TIMEOUT_ON_AC="0 0"
-DISK_SPINDOWN_TIMEOUT_ON_BAT="120 120"
-RUNTIME_PM_ON_AC=on
-EOF
-systemctl restart tlp.service 2>/dev/null || true
-
-# PipeWire anti-crackle buffer for dual-core CPU during 1.5x/2x video lectures
-cat << 'EOF' > /etc/pipewire/pipewire.conf.d/99-refraction-audio.conf
-context.properties = {
-    default.clock.min-quantum = 1024
-}
-EOF
-
-# Crisp ClearType-like subpixel font rendering on laptop panels
-cat << 'EOF' > /etc/fonts/local.conf
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <match target="font">
-    <edit name="antialias" mode="assign"><bool>true</bool></edit>
-    <edit name="hinting" mode="assign"><bool>true</bool></edit>
-    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
-    <edit name="rgba" mode="assign"><const>rgb</const></edit>
-    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
-  </match>
-</fontconfig>
-EOF
-fc-cache -f >/dev/null 2>&1 || true
-
-# Enable automatic 15-minute Tab Sleeping (Memory Saver) on Brave & Edge (Rewards untouched)
+# Enable Edge Startup Boost & Background Mode via managed policy (keeps Rewards untouched)
 python3 - << 'PYEOF'
 import json
 import os
 
-brave_pol = "/etc/brave/policies/managed/refraction.json"
-data = {}
-if os.path.exists(brave_pol):
-    try:
-        with open(brave_pol, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        data = {}
-data["HighEfficiencyModeEnabled"] = True
-data["HighEfficiencyModeTimeBeforeDiscardInMinutes"] = 15
-with open(brave_pol, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2)
-
 edge_pol = "/etc/opt/edge/policies/managed/refraction.json"
-edata = {}
+data = {}
 if os.path.exists(edge_pol):
     try:
         with open(edge_pol, "r", encoding="utf-8") as f:
-            edata = json.load(f)
+            data = json.load(f)
     except Exception:
-        edata = {}
-edata["SleepingTabsEnabled"] = True
-edata["SleepingTabsTimeout"] = 900
-edata["HardwareAccelerationModeEnabled"] = True
+        data = {}
+data["StartupBoostEnabled"] = True
+data["BackgroundModeEnabled"] = True
+data["SleepingTabsEnabled"] = True
+data["SleepingTabsTimeout"] = 900
+data["HardwareAccelerationModeEnabled"] = True
 with open(edge_pol, "w", encoding="utf-8") as f:
-    json.dump(edata, f, indent=2)
+    json.dump(data, f, indent=2)
 PYEOF
 
-# Right-size RAM browser disk caches (128 MB Brave / 128 MB Edge / 80 MB Gemini)
-sed -i 's/--disk-cache-size=209715200/--disk-cache-size=134217728/g' /usr/local/bin/refraction-brave /usr/local/bin/refraction-edge 2>/dev/null || true
-sed -i 's/--disk-cache-size=157286400/--disk-cache-size=83886080/g' /usr/local/bin/refraction-gemini 2>/dev/null || true
+# Silent background Edge Startup Boost helper (runs at idle priority if >= 2.4 GB RAM free)
+cat << 'EOF' > /usr/local/bin/refraction-edge-boost
+#!/bin/bash
+sleep 10
+AVAIL_MB=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "$AVAIL_MB" -lt 2400 ]; then
+  exit 0
+fi
+if pgrep -u "$USER" -f "/opt/microsoft/msedge/msedge" >/dev/null 2>&1; then
+  exit 0
+fi
+exec ionice -c 3 nice -n 15 /usr/local/bin/refraction-edge --no-startup-window >/dev/null 2>&1
+EOF
+chmod +x /usr/local/bin/refraction-edge-boost
+
+# Resilient File Explorer (Thunar) wrapper: ensures Wayland/Display env & recovers if daemon hangs
+cat << 'EOF' > /usr/local/bin/refraction-files
+#!/bin/bash
+export GDK_BACKEND=wayland
+export NO_AT_BRIDGE=1
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+if ! timeout 2 /usr/bin/thunar "$@" >/dev/null 2>&1; then
+  pkill -u "$USER" -f "thunar --daemon" 2>/dev/null || true
+  sleep 0.15
+  nohup /usr/bin/thunar "$@" >/dev/null 2>&1 &
+fi
+EOF
+chmod +x /usr/local/bin/refraction-files
+
+# Wire Dock & Start Menu to use /usr/local/bin/refraction-files
+sed -i 's|"cmd": \["thunar"\]|"cmd": ["/usr/local/bin/refraction-files"]|g' /usr/local/lib/refraction/refraction-dock.py 2>/dev/null || true
+sed -i 's|"thunar", "thunar"|"thunar", "/usr/local/bin/refraction-files"|g' /usr/local/lib/refraction/refraction-launcher.py 2>/dev/null || true
+
+# Prioritize Thunar & Microsoft Edge first in the idle RAM preloader
+python3 - << 'PYEOF'
+import os
+p = "/usr/local/lib/refraction/refraction-preloader.py"
+if os.path.exists(p):
+    with open(p, "r", encoding="utf-8") as f:
+        src = f.read()
+    src = src.replace(
+        'DEFAULT_COUNTS = {"brave": 10, "edge": 8, "thunar": 7, "evince": 6, "vlc": 5}',
+        'DEFAULT_COUNTS = {"edge": 14, "thunar": 13, "brave": 10, "evince": 6, "vlc": 5}',
+    )
+    src = src.replace("time.sleep(25)", "time.sleep(14)")
+    src = src.replace("required_idle_sec=18", "required_idle_sec=8")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
+PYEOF
+
+# Ensure /media/Data NTFS automount has a fast 2s timeout so it can never stall Thunar
+python3 - << 'PYEOF'
+import os
+fstab = "/etc/fstab"
+if os.path.exists(fstab):
+    with open(fstab, "r", encoding="utf-8") as f:
+        txt = f.read()
+    if "/media/Data" in txt and "x-systemd.device-timeout=" not in txt:
+        txt = txt.replace(
+            "x-systemd.automount",
+            "x-systemd.automount,x-systemd.device-timeout=2s,x-systemd.mount-timeout=4s",
+        )
+        with open(fstab, "w", encoding="utf-8") as f:
+            f.write(txt)
+PYEOF
 
 # ------------------------------------------------------------------------------
-# 2. Permanent Two-Window Taskbar Peek Fix + Z-Order Desktop Peek (refraction-dock.py)
+# 2. Single-Stage Seamless Shutdown (No Disappear/Reappear Double Spinner)
 # ------------------------------------------------------------------------------
-echo "==> [2/6] Deploying two-window Taskbar Peek & z-order Desktop Peek..."
+echo "==> [2/6] Fixing shutdown flicker (instant Plymouth handoff + fade curtain)..."
 
-cat << 'EOF' > /usr/local/lib/refraction/refraction-dock.py
+cat << 'EOF' > /etc/plymouth/plymouthd.conf
+[Daemon]
+Theme=refraction-clean
+ShowDelay=0
+DeviceTimeout=4
+EOF
+
+# Replace Wayland duplicate spinner with a clean 180ms fade-to-black curtain before Plymouth takes over
+cat << 'EOF' > /usr/local/lib/refraction/refraction-shutdown-ui.py
 #!/usr/bin/env python3
-import configparser
+import subprocess
+import sys
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, GLib, GtkLayerShell
+
+
+class ShutdownCurtain(Gtk.Window):
+    def __init__(self, mode):
+        super().__init__()
+        self.mode = "reboot" if mode == "reboot" else "poweroff"
+        self.alpha = 0.0
+        self.triggered = False
+
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_anchor(self, edge, True)
+        GtkLayerShell.set_namespace(self, "refraction-shutdown")
+
+        self.connect("draw", self.on_draw)
+        GLib.timeout_add(16, self.on_tick)
+
+    def on_tick(self):
+        if self.alpha < 1.0:
+            self.alpha = min(1.0, self.alpha + 0.12)
+            self.queue_draw()
+            return True
+        if not self.triggered:
+            self.triggered = True
+            subprocess.Popen(
+                ["sudo", "/usr/local/bin/refraction-power-action", self.mode],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        return False
+
+    def on_draw(self, widget, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0.0, 0.0, 0.0, self.alpha)
+        cr.paint()
+        return False
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "poweroff"
+    win = ShutdownCurtain(mode)
+    win.show_all()
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-shutdown-ui.py
+
+# Clean power-action helper: hands DRM straight to Plymouth immediately
+cat << 'EOF' > /usr/local/bin/refraction-power-action
+#!/bin/bash
+set -euo pipefail
+MODE="${1:-poweroff}"
+dmesg -n 1 2>/dev/null || true
+if [ "$MODE" = "reboot" ]; then
+  exec systemctl reboot -i --no-block
+else
+  exec systemctl poweroff -i --no-block
+fi
+EOF
+chmod 755 /usr/local/bin/refraction-power-action
+
+# ------------------------------------------------------------------------------
+# 3. Safe UEFI Direct Boot (EFISTUB — Bypasses Hidden GRUB, Keeps Lenovo Logo)
+# ------------------------------------------------------------------------------
+echo "==> [3/6] Setting up Safe UEFI Direct Boot (EFISTUB with GRUB #2 fallback)..."
+
+if ! command -v efibootmgr >/dev/null 2>&1; then
+  apt-get update -qq || true
+  apt-get install -y efibootmgr || true
+fi
+
+cat << 'EOF' > /usr/local/sbin/refraction-sync-efistub
+#!/bin/bash
+set -euo pipefail
+
+if [ ! -d /sys/firmware/efi ] || ! command -v efibootmgr >/dev/null 2>&1; then
+  echo "==> Skipping EFISTUB: non-UEFI system or efibootmgr missing."
+  exit 0
+fi
+
+# Locate newest installed kernel & matching initramfs
+VMLINUZ=""
+if [ -f /boot/vmlinuz ]; then
+  VMLINUZ=$(readlink -f /boot/vmlinuz)
+else
+  VMLINUZ=$(ls -1v /boot/vmlinuz-* 2>/dev/null | tail -n 1 || true)
+fi
+
+if [ -z "$VMLINUZ" ] || [ ! -f "$VMLINUZ" ]; then
+  echo "==> Skipping EFISTUB: kernel image not found."
+  exit 0
+fi
+
+KVER="${VMLINUZ#/boot/vmlinuz-}"
+INITRD="/boot/initrd.img-${KVER}"
+[ ! -f "$INITRD" ] && [ -f /boot/initrd.img ] && INITRD=$(readlink -f /boot/initrd.img)
+if [ ! -f "$INITRD" ]; then
+  echo "==> Skipping EFISTUB: matching initrd not found for $KVER."
+  exit 0
+fi
+
+if [ -f "/boot/config-${KVER}" ] && ! grep -q "^CONFIG_EFI_STUB=y" "/boot/config-${KVER}"; then
+  echo "==> Skipping EFISTUB: kernel lacks CONFIG_EFI_STUB."
+  exit 0
+fi
+
+EFI_SRC=$(findmnt -no SOURCE /boot/efi 2>/dev/null || true)
+ROOT_UUID=$(findmnt -no UUID / 2>/dev/null || true)
+if [ -z "$EFI_SRC" ] || [ -z "$ROOT_UUID" ]; then
+  echo "==> Skipping EFISTUB: could not resolve /boot/efi or root UUID."
+  exit 0
+fi
+
+EFI_BASE=$(basename "$EFI_SRC")
+EFI_PARENT=$(lsblk -no PKNAME "$EFI_SRC" 2>/dev/null | head -n 1 || true)
+EFI_PART=$(cat "/sys/class/block/${EFI_BASE}/partition" 2>/dev/null || true)
+if [ -z "$EFI_PARENT" ] || [ -z "$EFI_PART" ]; then
+  echo "==> Skipping EFISTUB: could not determine EFI disk/partition for $EFI_SRC."
+  exit 0
+fi
+EFI_DISK="/dev/${EFI_PARENT}"
+
+DEST="/boot/efi/EFI/refraction-direct"
+EXISTING_KB=0
+[ -d "$DEST" ] && EXISTING_KB=$(du -sk "$DEST" | awk '{print $1}')
+AVAIL_KB=$(df -k --output=avail /boot/efi | tail -n 1 | tr -d ' ')
+NEED_KB=$(( ($(stat -c%s "$VMLINUZ") + $(stat -c%s "$INITRD")) / 1024 + 8192 ))
+TOTAL_FREE_KB=$(( AVAIL_KB + EXISTING_KB ))
+
+if [ "$TOTAL_FREE_KB" -lt "$NEED_KB" ]; then
+  echo "==> Skipping EFISTUB: /boot/efi needs ${NEED_KB} KB but has ${TOTAL_FREE_KB} KB free (GRUB remains active)."
+  exit 0
+fi
+
+mkdir -p "$DEST"
+rm -f "$DEST/vmlinuz" "$DEST/initrd.img"
+cp -f "$VMLINUZ" "$DEST/vmlinuz"
+cp -f "$INITRD" "$DEST/initrd.img"
+sync
+
+# Remove old Refraction OS Direct entries ONLY (GRUB & Windows Boot Manager stay untouched!)
+for bnum in $(efibootmgr | awk '/Refraction OS Direct/ {gsub(/^Boot|\*.*$/, "", $1); print $1}'); do
+  efibootmgr -b "$bnum" -B >/dev/null 2>&1 || true
+done
+
+CMDLINE="root=UUID=${ROOT_UUID} ro initrd=\\EFI\\refraction-direct\\initrd.img quiet splash loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
+efibootmgr --create \
+  --disk "$EFI_DISK" \
+  --part "$EFI_PART" \
+  --label "Refraction OS Direct" \
+  --loader '\EFI\refraction-direct\vmlinuz' \
+  --unicode "$CMDLINE" >/dev/null
+
+echo "==> UEFI Direct Boot synced cleanly ($KVER -> $DEST; GRUB kept as fallback)."
+EOF
+chmod 755 /usr/local/sbin/refraction-sync-efistub
+
+cat << 'EOF' > /etc/kernel/postinst.d/zz-refraction-efistub
+#!/bin/bash
+/usr/local/sbin/refraction-sync-efistub || true
+EOF
+chmod 755 /etc/kernel/postinst.d/zz-refraction-efistub
+
+cat << 'EOF' > /etc/initramfs/post-update.d/zz-refraction-efistub
+#!/bin/bash
+/usr/local/sbin/refraction-sync-efistub || true
+EOF
+chmod 755 /etc/initramfs/post-update.d/zz-refraction-efistub
+
+echo "==> Rebuilding initramfs with ShowDelay=0 & syncing UEFI Direct Boot..."
+update-initramfs -u
+/usr/local/sbin/refraction-sync-efistub || true
+
+# ------------------------------------------------------------------------------
+# 4. Native 60 FPS Top Dynamic Island (Retires Waybar + Audio Switcher + Caffeine)
+# ------------------------------------------------------------------------------
+echo "==> [4/6] Installing Native 60 FPS Top Dynamic Island (retiring Waybar)..."
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-topbar.py
+#!/usr/bin/env python3
 import fcntl
 import glob
 import json
 import math
 import os
 import re
-import shlex
 import signal
 import socket
 import struct
@@ -149,58 +377,22 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, GtkLayerShell, Pango, PangoCairo
+from gi.repository import Gtk, Gdk, GLib, GtkLayerShell, Pango, PangoCairo
 
-ICON_DIR = "/usr/share/refraction/icons"
-LOCK_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "refraction-dock.lock")
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+LOCK_FILE = os.path.join(RUNTIME_DIR, "refraction-topbar.lock")
+CAFFEINE_FLAG = os.path.join(RUNTIME_DIR, "refraction-caffeine.on")
 
-# Dock geometry (compact 96px surface; Peek uses its own dedicated Layer-Shell window)
-DOCK_WIN_H = 96
-PILL_H = 56
-MARGIN_BOTTOM = 10
-SLOT_W = 50
-PAD_X = 12
-SEP_W = 14
-DESK_PEEK_W = 18
-BASE_ICON = 34.0
-
-# Dedicated PeekWindow geometry (sits at margin_bottom = 66px, directly touching pill top)
-PEEK_BRIDGE_H = 10
-PEEK_CARD_W = 196
-PEEK_CARD_H = 88
-PEEK_CARD_GAP = 8
-PEEK_PAD = 8
-PEEK_PANEL_H = PEEK_CARD_H + PEEK_PAD * 2
-PEEK_WIN_H = PEEK_PANEL_H + PEEK_BRIDGE_H
-
-DWELL_OPEN_SEC = 0.22
-DWELL_DESKTOP_SEC = 0.30
-PEEK_GRACE_CLOSE_SEC = 0.35
-
-PINNED = [
-    {"key": "start", "name": "Start", "cmd": ["/usr/local/bin/refraction-launcher"], "icon": f"{ICON_DIR}/start.svg", "is_start": True},
-    {"key": "brave", "name": "Brave", "cmd": ["/usr/local/bin/refraction-brave"], "icon": f"{ICON_DIR}/brave.png"},
-    {"key": "edge", "name": "Microsoft Edge", "cmd": ["/usr/local/bin/refraction-edge"], "icon": f"{ICON_DIR}/edge.png"},
-    {"key": "gemini", "name": "Gemini", "cmd": ["/usr/local/bin/refraction-gemini"], "icon": f"{ICON_DIR}/gemini.svg"},
-    {"key": "evince", "name": "PDF Reader", "cmd": ["evince"], "icon": f"{ICON_DIR}/pdf.svg"},
-    {"key": "vlc", "name": "VLC Media Player", "cmd": ["vlc"], "icon": f"{ICON_DIR}/video.svg"},
-    {"key": "thunar", "name": "Files", "cmd": ["thunar"], "icon": f"{ICON_DIR}/files.svg"},
-    {"key": "refraction-studio", "name": "Refraction Studio", "cmd": ["/usr/local/bin/refraction-studio"], "icon": f"{ICON_DIR}/studio.svg"},
-]
-
-BUILTIN_ICON_MAP = {
-    "foot": "utilities-terminal",
-    "refraction-update": "system-software-update",
-    "refraction-wifi": "network-wireless",
-    "refraction-bluetooth": "bluetooth-active",
-    "pavucontrol": "audio-volume-high",
-}
+WIN_H = 54
+PILL_H = 34
+MARGIN_TOP = 8
+TOP_GUARD_PX = 50
 
 
 class Spring:
     __slots__ = ("val", "vel", "stiffness", "damping")
 
-    def __init__(self, initial=0.0, stiffness=360.0, damping=30.0):
+    def __init__(self, initial=0.0, stiffness=380.0, damping=32.0):
         self.val = float(initial)
         self.vel = 0.0
         self.stiffness = float(stiffness)
@@ -218,6 +410,16 @@ class Spring:
         self.vel += accel * dt
         self.val += self.vel * dt
         return True
+
+
+def rounded_rect(cr, x, y, w, h, r):
+    r = max(0.0, min(r, w / 2.0, h / 2.0))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
+    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
+    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
 
 
 def find_wayfire_socket():
@@ -243,30 +445,54 @@ def recv_exact(s, n):
     return b"".join(chunks)
 
 
-def wf_call(method, data=None, timeout=0.35):
+def query_top_blocked(sw, sh, half_w):
     sock_path = find_wayfire_socket()
     if not sock_path:
-        return None
+        return False
     s = None
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(timeout)
+        s.settimeout(0.3)
         s.connect(sock_path)
-        req = {"method": method}
-        if data is not None:
-            req["data"] = data
-        payload = json.dumps(req).encode("utf-8")
+        payload = json.dumps({"method": "window-rules/list-views"}).encode("utf-8")
         s.sendall(struct.pack("<I", len(payload)) + payload)
         hdr = recv_exact(s, 4)
         if not hdr:
-            return None
+            return False
         length = struct.unpack("<I", hdr)[0]
         raw = recv_exact(s, length)
         if not raw:
-            return None
-        return json.loads(raw.decode("utf-8"))
+            return False
+        views = json.loads(raw.decode("utf-8"))
+        if not isinstance(views, list):
+            return False
+
+        cl = (sw / 2.0) - half_w
+        cr = (sw / 2.0) + half_w
+        for v in views:
+            if not v.get("mapped") or v.get("minimized"):
+                continue
+            vtype = v.get("type", "")
+            vlayer = v.get("layer", "")
+            if vtype and vtype != "toplevel":
+                continue
+            if vlayer and vlayer not in ("workspace", ""):
+                continue
+            if v.get("fullscreen") or v.get("tiled-edges", 0) == 15:
+                return True
+            vg = v.get("geometry") or v.get("bbox") or {}
+            vx, vy = vg.get("x", 0), vg.get("y", 0)
+            vw, vh = vg.get("width", 0), vg.get("height", 0)
+            if vw <= 0 or vh <= 0:
+                continue
+            if vw >= int(sw * 0.90) and vh >= int(sh * 0.85):
+                return True
+            if vy < TOP_GUARD_PX and (vy + vh) > 0:
+                if (vx + vw) > cl and vx < cr:
+                    return True
+        return False
     except Exception:
-        return None
+        return False
     finally:
         if s is not None:
             try:
@@ -275,1552 +501,127 @@ def wf_call(method, data=None, timeout=0.35):
                 pass
 
 
-def match_pinned_key(app_id, title):
-    a = (app_id or "").lower()
-    t = (title or "").lower()
-    if "gemini" in a or ("brave" in a and "gemini" in t):
-        return "gemini"
-    if "brave" in a:
-        return "brave"
-    if "edge" in a or "msedge" in a:
-        return "edge"
-    if "evince" in a or "document viewer" in t:
-        return "evince"
-    if "vlc" in a:
-        return "vlc"
-    if "thunar" in a:
-        return "thunar"
-    if "refraction-studio" in a or "refraction studio" in t:
-        return "refraction-studio"
-    return None
-
-
-def normalize_app_key(app_id, title):
-    a = (app_id or "").strip().lower()
-    t = (title or "").strip().lower()
-    if "refraction-update" in a or "refraction update" in t:
-        return "refraction-update"
-    if "refraction-wifi" in a or t == "wi-fi":
-        return "refraction-wifi"
-    if "refraction-bluetooth" in a or t == "bluetooth":
-        return "refraction-bluetooth"
-    if a:
-        return a.split(".")[-1]
-    return (t or "app")[:24]
-
-
-def index_desktop_metadata():
-    meta = {}
-    for d in (
-        os.path.expanduser("~/.local/share/applications"),
-        "/usr/local/share/applications",
-        "/usr/share/applications",
-    ):
-        for fp in glob.glob(os.path.join(d, "*.desktop")):
-            cp = configparser.ConfigParser(interpolation=None)
-            try:
-                cp.read(fp, encoding="utf-8")
-            except Exception:
+def list_audio_sinks():
+    sinks = []
+    try:
+        out = subprocess.run(["wpctl", "status"], capture_output=True, text=True, timeout=2).stdout
+        in_audio = False
+        in_sinks = False
+        for raw_line in out.splitlines():
+            clean = raw_line.replace("│", " ").replace("├", " ").replace("─", " ").replace("└", " ")
+            s = clean.strip()
+            if s == "Audio":
+                in_audio = True
                 continue
-            if not cp.has_section("Desktop Entry"):
-                continue
-            sec = cp["Desktop Entry"]
-            name = sec.get("Name", "").strip()
-            icon = sec.get("Icon", "").strip()
-            exec_raw = sec.get("Exec", "").strip()
-            wm = sec.get("StartupWMClass", "").strip().lower()
-            stem = os.path.splitext(os.path.basename(fp))[0].lower()
-            cmd = None
-            if exec_raw:
-                cleaned = re.sub(r"%[fFuUdDnNickvm]", "", exec_raw).strip()
-                try:
-                    cmd = shlex.split(cleaned)
-                except Exception:
-                    cmd = None
-            info = {"name": name or stem.capitalize(), "icon": icon, "cmd": cmd}
-            for k in filter(None, (stem, stem.split(".")[-1], wm, name.lower())):
-                meta.setdefault(k, info)
-    return meta
-
-
-def rounded_rect(cr, x, y, w, h, r):
-    r = max(0.0, min(r, w / 2.0, h / 2.0))
-    cr.new_sub_path()
-    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
-    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
-    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
-    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
-    cr.close_path()
-
-
-class PeekWindow(Gtk.Window):
-    """Dedicated Layer-Shell surface for Taskbar Peek (zero input-mask bugs, zero gap)."""
-
-    def __init__(self, dock):
-        super().__init__()
-        self.dock = dock
-        self.item = None
-        self.cards = []
-        self.panel_w = PEEK_CARD_W + PEEK_PAD * 2
-        self.hover_card = -1
-        self.hover_close = -1
-        self.visible_flag = False
-        self.alpha = Spring(0.0, stiffness=460.0, damping=36.0)
-
-        self.set_title("refraction-dock-peek")
-        self.set_app_paintable(True)
-        self.set_decorated(False)
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
-            self.set_visual(visual)
-
-        GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_exclusive_zone(self, 0)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, MARGIN_BOTTOM + PILL_H)
-        GtkLayerShell.set_namespace(self, "refraction-dock-peek")
-
-        self.area = Gtk.DrawingArea()
-        self.area.add_events(
-            Gdk.EventMask.POINTER_MOTION_MASK
-            | Gdk.EventMask.ENTER_NOTIFY_MASK
-            | Gdk.EventMask.LEAVE_NOTIFY_MASK
-            | Gdk.EventMask.BUTTON_PRESS_MASK
-        )
-        self.area.connect("draw", self.on_draw)
-        self.area.connect("enter-notify-event", self.on_enter)
-        self.area.connect("motion-notify-event", self.on_motion)
-        self.area.connect("leave-notify-event", self.on_leave)
-        self.area.connect("button-press-event", self.on_press)
-        self.add(self.area)
-
-    def show_for_item(self, item, screen_x):
-        views = (item.get("views") or [])[:5]
-        if not views:
-            self.hide_now()
-            return
-
-        n = len(views)
-        panel_w = PEEK_PAD * 2 + n * PEEK_CARD_W + (n - 1) * PEEK_CARD_GAP
-        self.item = item
-        self.panel_w = panel_w
-        self.cards = []
-        cx = PEEK_PAD
-        cy = PEEK_PAD
-        for v in views:
-            close_r = (cx + PEEK_CARD_W - 24, cy + 6, 18, 18)
-            self.cards.append({"view": v, "rect": (cx, cy, PEEK_CARD_W, PEEK_CARD_H), "close_rect": close_r})
-            cx += PEEK_CARD_W + PEEK_CARD_GAP
-
-        clamped_x = max(12, min(self.dock.sw - panel_w - 12, int(round(screen_x))))
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, clamped_x)
-        self.set_size_request(panel_w, PEEK_WIN_H)
-        self.resize(panel_w, PEEK_WIN_H)
-
-        if not self.visible_flag:
-            self.visible_flag = True
-            self.hover_card = -1
-            self.hover_close = -1
-            self.alpha.val = 0.0
-            self.alpha.vel = 0.0
-            self.show_all()
-        self.area.queue_draw()
-
-    def hide_now(self):
-        if self.visible_flag:
-            self.visible_flag = False
-            self.dock.pointer_in_peek = False
-            self.hover_card = -1
-            self.hover_close = -1
-            self.item = None
-            self.cards = []
-            self.hide()
-
-    def hit_test(self, px, py):
-        for idx, card in enumerate(self.cards):
-            cx, cy, cw, ch = card["rect"]
-            if cx <= px <= cx + cw and cy <= py <= cy + ch:
-                clx, cly, clw, clh = card["close_rect"]
-                if clx - 2 <= px <= clx + clw + 2 and cly - 2 <= py <= cly + clh + 2:
-                    return (idx, idx)
-                return (idx, -1)
-        return (-1, -1)
-
-    def on_enter(self, widget, event):
-        now = time.monotonic()
-        self.dock.pointer_in_peek = True
-        self.dock.peek_close_at = 0.0
-        self.dock.peek_bar_until = now + 3.5
-        self.on_motion(widget, event)
-        return False
-
-    def on_motion(self, widget, event):
-        now = time.monotonic()
-        self.dock.pointer_in_peek = True
-        self.dock.peek_close_at = 0.0
-        self.dock.peek_bar_until = now + 3.5
-        c_idx, cl_idx = self.hit_test(event.x, event.y)
-        if c_idx != self.hover_card or cl_idx != self.hover_close:
-            self.hover_card = c_idx
-            self.hover_close = cl_idx
-            self.area.queue_draw()
-        self.dock.wake_anim()
-        return False
-
-    def on_leave(self, widget, event):
-        if event.detail == Gdk.NotifyType.INFERIOR:
-            return False
-        self.dock.pointer_in_peek = False
-        self.hover_card = -1
-        self.hover_close = -1
-        self.area.queue_draw()
-        if not self.dock.pointer_in_dock and self.dock.peek_key is not None:
-            self.dock.peek_close_at = time.monotonic() + PEEK_GRACE_CLOSE_SEC
-        self.dock.wake_anim()
-        return False
-
-    def on_press(self, widget, event):
-        c_idx, cl_idx = self.hit_test(event.x, event.y)
-        if c_idx < 0 or c_idx >= len(self.cards):
-            return True
-        v = self.cards[c_idx]["view"]
-        vid = v.get("id")
-        if event.button == 2 or (event.button == 1 and cl_idx >= 0):
-            threading.Thread(
-                target=lambda: wf_call("window-rules/close-view", {"id": vid}),
-                daemon=True,
-            ).start()
-        elif event.button == 1:
-            self.dock.close_peek()
-            def focus_win():
-                if v.get("minimized"):
-                    wf_call("wm-actions/set-minimized", {"view_id": vid, "state": False})
-                wf_call("window-rules/focus-view", {"id": vid})
-            threading.Thread(target=focus_win, daemon=True).start()
-        return True
-
-    def on_draw(self, widget, cr):
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.set_source_rgba(0, 0, 0, 0)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-
-        if not self.visible_flag or self.item is None:
-            return False
-
-        pa = max(0.0, min(1.0, self.alpha.val))
-        if pa <= 0.01:
-            return False
-
-        p = self.dock.pal
-        is_light = p["is_light"]
-        ar, ag, ab = p["accent_rgb"]
-        gr, gg, gb = p["glass_rgb"]
-        br, bg, bb = p["border_rgb"]
-        fr, fg, fb = p["fg_rgb"]
-
-        pw = float(self.panel_w)
-        ph = float(PEEK_PANEL_H)
-        y_off = (1.0 - pa) * 7.0
-
-        # Elevated glass Peek container (bottom 10px below ph is transparent hover bridge)
-        rounded_rect(cr, 1, 2 + y_off, pw - 2, ph - 2, 14.0)
-        cr.set_source_rgba(0.0, 0.0, 0.0, (0.20 if is_light else 0.42) * pa)
-        cr.fill()
-
-        rounded_rect(cr, 1, y_off, pw - 2, ph - 2, 14.0)
-        cr.set_source_rgba(gr, gg, gb, 0.96 * pa)
-        cr.fill_preserve()
-        cr.set_line_width(1.0)
-        cr.set_source_rgba(br, bg, bb, 0.16 * pa)
-        cr.stroke()
-
-        pit = self.item
-        pb_small = self.dock.get_pixbuf(pit.get("icon", ""), pit.get("app_key", pit["key"]))
-
-        for cidx, card in enumerate(self.cards):
-            cx, cy, cw, ch = card["rect"]
-            cy += y_off
-            v = card["view"]
-            is_chover = (cidx == self.hover_card)
-            is_clhover = (cidx == self.hover_close)
-            is_vact = bool(v.get("activated") and not v.get("minimized"))
-            is_vmin = bool(v.get("minimized"))
-
-            rounded_rect(cr, cx, cy, cw, ch, 10.0)
-            if is_chover:
-                cr.set_source_rgba(ar, ag, ab, 0.18 * pa)
-            else:
-                cr.set_source_rgba(br, bg, bb, 0.06 * pa)
-            cr.fill_preserve()
-            cr.set_line_width(1.0)
-            if is_chover or is_vact:
-                cr.set_source_rgba(ar, ag, ab, (0.72 if is_chover else 0.36) * pa)
-            else:
-                cr.set_source_rgba(br, bg, bb, 0.11 * pa)
-            cr.stroke()
-
-            if pb_small is not None:
-                cr.save()
-                cr.translate(cx + 15, cy + 15)
-                iw, ih = pb_small.get_width(), pb_small.get_height()
-                s = 14.0 / float(max(iw, ih, 1))
-                cr.scale(s, s)
-                Gdk.cairo_set_source_pixbuf(cr, pb_small, -iw / 2.0, -ih / 2.0)
-                cr.paint_with_alpha(pa)
-                cr.restore()
-
-            title_txt = (v.get("title") or pit["name"]).strip()
-            if len(title_txt) > 21:
-                title_txt = title_txt[:20] + "…"
-            layout = PangoCairo.create_layout(cr)
-            layout.set_font_description(Pango.FontDescription("Inter Medium 8.8"))
-            layout.set_text(title_txt, -1)
-            cr.move_to(cx + 27, cy + 8)
-            cr.set_source_rgba(fr, fg, fb, 0.94 * pa)
-            PangoCairo.show_layout(cr, layout)
-
-            clx, cly, clw, clh = card["close_rect"]
-            cly += y_off
-            if is_clhover:
-                rounded_rect(cr, clx, cly, clw, clh, 6.0)
-                cr.set_source_rgba(0.88, 0.24, 0.26, 0.90 * pa)
-                cr.fill()
-            cr.set_line_width(1.4)
-            if is_clhover:
-                cr.set_source_rgba(1.0, 1.0, 1.0, 0.98 * pa)
-            else:
-                cr.set_source_rgba(fr, fg, fb, 0.56 * pa)
-            cr.move_to(clx + 5.5, cly + 5.5)
-            cr.line_to(clx + clw - 5.5, cly + clh - 5.5)
-            cr.move_to(clx + clw - 5.5, cly + 5.5)
-            cr.line_to(clx + 5.5, cly + clh - 5.5)
-            cr.stroke()
-
-            mx, my, mw, mh = cx + 10, cy + 30, cw - 20, ch - 38
-            rounded_rect(cr, mx, my, mw, mh, 6.0)
-            if is_light:
-                cr.set_source_rgba(0.12, 0.16, 0.22, 0.08 * pa)
-            else:
-                cr.set_source_rgba(0.03, 0.045, 0.068, 0.65 * pa)
-            cr.fill_preserve()
-            cr.set_line_width(1.0)
-            cr.set_source_rgba(br, bg, bb, 0.10 * pa)
-            cr.stroke()
-
-            rounded_rect(cr, mx + 1, my + 1, mw - 2, 10, 5.0)
-            cr.set_source_rgba(ar, ag, ab, (0.30 if is_vact else 0.14) * pa)
-            cr.fill()
-
-            status = "Active" if is_vact else ("Minimized" if is_vmin else "Open")
-            if is_chover:
-                status = "Click to restore" if is_vmin else "Click to switch"
-            slay = PangoCairo.create_layout(cr)
-            slay.set_font_description(Pango.FontDescription("Inter 8"))
-            slay.set_text(status, -1)
-            stw, sth = slay.get_pixel_size()
-            cr.move_to(mx + (mw - stw) / 2.0, my + 15 + (mh - 15 - sth) / 2.0)
-            cr.set_source_rgba(fr, fg, fb, (0.95 if is_chover else 0.65) * pa)
-            PangoCairo.show_layout(cr, slay)
-
-        return False
-
-
-class RefractionDock(Gtk.Window):
-    def __init__(self):
-        super().__init__()
-        self.pal = refraction_theme.get_palette()
-        self.icon_theme = Gtk.IconTheme.get_default()
-        self.pixbuf_cache = {}
-        self.desktop_meta = {}
-        threading.Thread(target=self.load_desktop_meta, daemon=True).start()
-
-        display = Gdk.Display.get_default()
-        mon = display.get_primary_monitor() or display.get_monitor(0)
-        geo = mon.get_geometry()
-        self.sw, self.sh = geo.width, geo.height
-
-        self.set_title("refraction-dock")
-        self.set_app_paintable(True)
-        self.set_decorated(False)
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
-            self.set_visual(visual)
-
-        GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
-        GtkLayerShell.set_exclusive_zone(self, 0)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
-        GtkLayerShell.set_namespace(self, "refraction-dock")
-
-        self.area = Gtk.DrawingArea()
-        self.area.add_events(
-            Gdk.EventMask.POINTER_MOTION_MASK
-            | Gdk.EventMask.ENTER_NOTIFY_MASK
-            | Gdk.EventMask.LEAVE_NOTIFY_MASK
-            | Gdk.EventMask.BUTTON_PRESS_MASK
-            | Gdk.EventMask.BUTTON_RELEASE_MASK
-        )
-        self.area.connect("draw", self.on_draw)
-        self.area.connect("motion-notify-event", self.on_motion)
-        self.area.connect("enter-notify-event", self.on_enter)
-        self.area.connect("leave-notify-event", self.on_leave)
-        self.area.connect("button-press-event", self.on_press)
-        self.area.connect("button-release-event", self.on_release)
-        self.add(self.area)
-
-        self.menu_css_provider = Gtk.CssProvider()
-        self.apply_menu_css()
-
-        self.items = []
-        self.anim = {}
-        self.hover_idx = -1
-        self.hover_start_t = 0.0
-        self.hover_desktop_sliver = False
-        self.desktop_sliver_start_t = 0.0
-        self.pressed_idx = -1
-        self.pointer_in_dock = False
-        self.pointer_in_peek = False
-        self.dock_blocked = False
-        self.manual_force_show = False
-        self.peek_bar_until = 0.0
-        self.hide_spring = Spring(0.0, stiffness=290.0, damping=29.0)
-        self.menu_open = False
-        self.cur_win_w = 0
-        self.last_input_hidden = None
-
-        # Dedicated Peek popup surface
-        self.peek_key = None
-        self.peek_close_at = 0.0
-        self.peek_win = PeekWindow(self)
-
-        # Desktop Peek state with saved active-window z-order restoration
-        self.desktop_peek_vids = []
-        self.desktop_peek_active = None
-        self.desktop_locked_vids = []
-        self.desktop_locked_active = None
-
-        self.anim_timer_id = None
-        self.last_frame_t = time.monotonic()
-        self.views_lock = threading.Lock()
-        self.raw_views = []
-
-        self.rebuild_items()
-        self.show_all()
-        GLib.idle_add(self.update_input_region)
-
-        signal.signal(signal.SIGUSR1, lambda s, f: GLib.idle_add(self.on_manual_toggle))
-        signal.signal(signal.SIGHUP, lambda s, f: GLib.idle_add(self.reload_theme))
-
-        threading.Thread(target=self.event_watch_loop, daemon=True).start()
-        threading.Thread(target=self.poll_loop, daemon=True).start()
-
-    def wake_anim(self):
-        if self.anim_timer_id is None:
-            self.last_frame_t = time.monotonic()
-            self.anim_timer_id = GLib.timeout_add(16, self.on_frame)
-
-    def load_desktop_meta(self):
-        self.desktop_meta = index_desktop_metadata()
-
-    def apply_menu_css(self):
-        p = self.pal
-        css = f"""
-        menu {{
-            background-color: {p['glass_css']};
-            border: 1px solid {p['border_css']};
-            border-radius: 12px;
-            padding: 6px;
-            color: {p['fg']};
-            font-family: "Inter", sans-serif;
-            font-size: 12.5px;
-        }}
-        menuitem {{ border-radius: 8px; padding: 7px 14px; color: {p['fg']}; }}
-        menuitem:hover {{ background-color: {p['card_hover_css']}; }}
-        """
-        self.menu_css_provider.load_from_data(css.encode("utf-8"))
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), self.menu_css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-
-    def reload_theme(self):
-        self.pal = refraction_theme.get_palette()
-        self.apply_menu_css()
-        self.area.queue_draw()
-        self.peek_win.area.queue_draw()
-        return False
-
-    def on_manual_toggle(self):
-        self.manual_force_show = not self.manual_force_show
-        self.wake_anim()
-        return False
-
-    def get_anim(self, key):
-        st = self.anim.get(key)
-        if st is None:
-            st = {
-                "scale": Spring(1.0, stiffness=480.0, damping=30.0),
-                "lift": Spring(0.0, stiffness=420.0, damping=28.0),
-                "hover": Spring(0.0, stiffness=380.0, damping=32.0),
-                "pill": Spring(0.0, stiffness=340.0, damping=28.0),
-                "ripple": 0.0,
-                "launch_t": 0.0,
-            }
-            self.anim[key] = st
-        return st
-
-    def get_pixbuf(self, icon_ref, app_key=""):
-        cache_key = icon_ref or app_key
-        if cache_key in self.pixbuf_cache:
-            return self.pixbuf_cache[cache_key]
-
-        pb = None
-        if icon_ref and os.path.isabs(icon_ref) and os.path.exists(icon_ref):
-            try:
-                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_ref, 64, 64, True)
-            except Exception:
-                pb = None
-
-        candidates = []
-        if icon_ref and not os.path.isabs(icon_ref):
-            candidates.append(icon_ref)
-        if app_key in BUILTIN_ICON_MAP:
-            candidates.append(BUILTIN_ICON_MAP[app_key])
-        if app_key in self.desktop_meta and self.desktop_meta[app_key].get("icon"):
-            candidates.append(self.desktop_meta[app_key]["icon"])
-        if app_key:
-            candidates.extend([app_key, app_key.lower()])
-        candidates.append("application-x-executable")
-
-        for name in candidates:
-            if pb is not None:
+            if in_audio and s in ("Video", "Settings"):
                 break
-            if os.path.isabs(name) and os.path.exists(name):
-                try:
-                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(name, 64, 64, True)
-                    break
-                except Exception:
+            if in_audio and s.startswith("Sinks:"):
+                in_sinks = True
+                continue
+            if in_sinks:
+                if not s or s.endswith(":"):
+                    in_sinks = False
                     continue
-            try:
-                pb = self.icon_theme.load_icon(name, 64, Gtk.IconLookupFlags.FORCE_SIZE)
-            except Exception:
-                pb = None
-
-        self.pixbuf_cache[cache_key] = pb
-        return pb
-
-    def sync_views_now(self):
-        views = wf_call("window-rules/list-views")
-        if not isinstance(views, list):
-            return
-        with self.views_lock:
-            self.raw_views = views
-        GLib.idle_add(self.rebuild_items)
-
-    def event_watch_loop(self):
-        while True:
-            sock_path = find_wayfire_socket()
-            if not sock_path:
-                time.sleep(0.8)
-                continue
-            s = None
-            try:
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                s.connect(sock_path)
-                payload = json.dumps({"method": "window-rules/events/watch"}).encode("utf-8")
-                s.sendall(struct.pack("<I", len(payload)) + payload)
-                self.sync_views_now()
-                while True:
-                    hdr = recv_exact(s, 4)
-                    if not hdr:
-                        break
-                    length = struct.unpack("<I", hdr)[0]
-                    if not recv_exact(s, length):
-                        break
-                    self.sync_views_now()
-            except Exception:
-                time.sleep(0.8)
-            finally:
-                if s is not None:
-                    try:
-                        s.close()
-                    except Exception:
-                        pass
-
-    def poll_loop(self):
-        while True:
-            time.sleep(3.0)
-            self.sync_views_now()
-
-    def rebuild_items(self):
-        with self.views_lock:
-            views = list(self.raw_views)
-
-        pinned_views = {p["key"]: [] for p in PINNED}
-        unpinned_groups = {}
-        unpinned_order = []
-        dock_blocked = False
-        dock_guard_y = self.sh - (PILL_H + MARGIN_BOTTOM + 6)
-
-        for v in views:
-            if not v.get("mapped"):
-                continue
-            vtype = v.get("type", "")
-            vlayer = v.get("layer", "")
-            if vtype and vtype != "toplevel":
-                continue
-            if vlayer and vlayer not in ("workspace", ""):
-                continue
-
-            if not v.get("minimized"):
-                vg = v.get("geometry") or v.get("bbox") or {}
-                vy, vw, vh = vg.get("y", 0), vg.get("width", 0), vg.get("height", 0)
-                if v.get("fullscreen") or v.get("tiled-edges", 0) == 15:
-                    dock_blocked = True
-                elif vw >= int(self.sw * 0.90) and vh >= int(self.sh * 0.85):
-                    dock_blocked = True
-                elif vw > 0 and vh > 0 and (vy + vh) > dock_guard_y and vy < self.sh:
-                    dock_blocked = True
-
-            pkey = match_pinned_key(v.get("app-id", ""), v.get("title", ""))
-            if pkey is not None:
-                pinned_views[pkey].append(v)
-            else:
-                ukey = normalize_app_key(v.get("app-id", ""), v.get("title", ""))
-                if ukey not in unpinned_groups:
-                    unpinned_groups[ukey] = []
-                    unpinned_order.append(ukey)
-                unpinned_groups[ukey].append(v)
-
-        self.dock_blocked = dock_blocked
-
-        new_items = []
-        for p in PINNED:
-            vs = pinned_views[p["key"]]
-            is_open = len(vs) > 0
-            is_active = any(v.get("activated") and not v.get("minimized") for v in vs)
-            is_min = is_open and all(v.get("minimized") for v in vs)
-            tip = p["name"]
-            if is_open:
-                active_v = next((v for v in vs if v.get("activated")), vs[0])
-                t = (active_v.get("title") or "").strip()
-                if t and len(t) <= 34:
-                    tip = t
-                elif len(vs) > 1:
-                    tip = f"{p['name']} ({len(vs)})"
-            new_items.append({
-                "key": p["key"], "name": p["name"], "tip": tip, "cmd": p["cmd"],
-                "icon": p["icon"], "pinned": True, "is_start": p.get("is_start", False),
-                "views": vs, "open": is_open, "active": is_active, "minimized": is_min,
-            })
-
-        for ukey in unpinned_order:
-            vs = unpinned_groups[ukey]
-            meta = self.desktop_meta.get(ukey, {})
-            first_v = vs[0]
-            app_name = meta.get("name") or (first_v.get("title") or ukey.capitalize())[:24]
-            active_v = next((v for v in vs if v.get("activated")), first_v)
-            tip = (active_v.get("title") or app_name).strip()
-            if len(tip) > 34:
-                tip = tip[:33] + "…"
-            new_items.append({
-                "key": f"dyn:{ukey}", "app_key": ukey, "name": app_name, "tip": tip,
-                "cmd": meta.get("cmd"), "icon": meta.get("icon", ""), "pinned": False,
-                "is_start": False, "views": vs, "open": True,
-                "active": any(v.get("activated") and not v.get("minimized") for v in vs),
-                "minimized": all(v.get("minimized") for v in vs),
-            })
-
-        for it in new_items:
-            st = self.get_anim(it["key"])
-            if it["open"] and st["launch_t"] > 0.0:
-                st["launch_t"] = 0.0
-
-        self.items = new_items
-        self.ensure_window_size()
-
-        # Keep open PeekWindow synced live if a window closes or changes title
-        if self.peek_key is not None:
-            idx = next((i for i, it in enumerate(self.items) if it["key"] == self.peek_key), -1)
-            if idx < 0 or not self.items[idx]["views"]:
-                self.close_peek()
-            else:
-                self.open_peek_for_idx(idx)
-
-        self.wake_anim()
-        self.area.queue_draw()
-        return False
-
-    def compute_layout(self):
-        n_pinned = sum(1 for it in self.items if it["pinned"])
-        n_dyn = len(self.items) - n_pinned
-        has_sep = n_dyn > 0
-        pill_w = PAD_X * 2 + len(self.items) * SLOT_W + (SEP_W if has_sep else 0) + DESK_PEEK_W
-        win_w = max(self.cur_win_w or 480, int(pill_w) + 32)
-        pill_x = (win_w - pill_w) / 2.0
-        base_y = DOCK_WIN_H - MARGIN_BOTTOM - PILL_H
-        hp = max(0.0, min(1.0, self.hide_spring.val))
-        pill_y = base_y + (PILL_H + MARGIN_BOTTOM + 6) * (hp ** 1.45)
-
-        rects = []
-        x = pill_x + PAD_X
-        sep_x = None
-        for idx, it in enumerate(self.items):
-            if has_sep and idx == n_pinned:
-                sep_x = x + SEP_W / 2.0
-                x += SEP_W
-            rects.append((x, pill_y, SLOT_W, PILL_H))
-            x += SLOT_W
-
-        desk_rect = (pill_x + pill_w - DESK_PEEK_W - 4, pill_y + 6, DESK_PEEK_W, PILL_H - 12)
-        return pill_x, pill_y, pill_w, PILL_H, sep_x, rects, desk_rect
-
-    def ensure_window_size(self):
-        n_dyn = sum(1 for it in self.items if not it["pinned"])
-        pill_w = PAD_X * 2 + len(self.items) * SLOT_W + (SEP_W if n_dyn > 0 else 0) + DESK_PEEK_W
-        want_w = max(480, int(pill_w) + 32)
-        if want_w != self.cur_win_w:
-            self.cur_win_w = want_w
-            self.set_size_request(want_w, DOCK_WIN_H)
-            self.resize(want_w, DOCK_WIN_H)
-            self.last_input_hidden = None
-            GLib.idle_add(self.update_input_region)
-
-    def update_input_region(self):
-        """Uses Gtk.Widget.input_shape_combine_region (proper GTK3+LayerShell API) with 2 states only."""
-        if not self.get_realized():
-            return False
-        is_hidden = (self.hide_spring.val >= 0.88) and (self.peek_key is None)
-        if is_hidden == self.last_input_hidden:
-            return False
-        self.last_input_hidden = is_hidden
-
-        pill_x, _, pill_w, _, _, _, _ = self.compute_layout()
-        if is_hidden:
-            reg = cairo.Region(cairo.RectangleInt(int(pill_x), DOCK_WIN_H - 4, max(1, int(pill_w)), 4))
-            self.input_shape_combine_region(reg)
-        else:
-            # None restores full compact 96px dock surface cleanly with zero region bugs
-            self.input_shape_combine_region(None)
-        self.area.queue_draw()
-        return False
-
-    def open_peek_for_idx(self, idx):
-        if idx < 0 or idx >= len(self.items):
-            return
-        it = self.items[idx]
-        if it.get("is_start") or not it["views"]:
-            return
-        pill_x, _, pill_w, _, _, rects, _ = self.compute_layout()
-        rx, _, rw, _ = rects[idx]
-        pill_screen_x = (self.sw - pill_w) / 2.0
-        icon_screen_cx = pill_screen_x + (rx - pill_x) + (rw / 2.0)
-        n = min(5, len(it["views"]))
-        panel_w = PEEK_PAD * 2 + n * PEEK_CARD_W + (n - 1) * PEEK_CARD_GAP
-        screen_x = icon_screen_cx - (panel_w / 2.0)
-
-        self.peek_key = it["key"]
-        self.peek_close_at = 0.0
-        self.peek_win.show_for_item(it, screen_x)
-        self.wake_anim()
-
-    def close_peek(self):
-        self.peek_key = None
-        self.peek_close_at = 0.0
-        self.peek_win.hide_now()
-        self.wake_anim()
-
-    def snapshot_visible_windows(self):
-        with self.views_lock:
-            vids, active_vid = [], None
-            for v in self.raw_views:
-                if (
-                    v.get("mapped") and not v.get("minimized")
-                    and (not v.get("type") or v.get("type") == "toplevel")
-                    and (not v.get("layer") or v.get("layer") == "workspace")
-                    and v.get("id") is not None
-                ):
-                    vid = v.get("id")
-                    vids.append(vid)
-                    if v.get("activated"):
-                        active_vid = vid
-        return vids, active_vid
-
-    def restore_windows_with_zorder(self, vids, active_vid):
-        def worker():
-            for vid in vids:
-                if vid != active_vid:
-                    wf_call("wm-actions/set-minimized", {"view_id": vid, "state": False})
-            if active_vid is not None:
-                wf_call("wm-actions/set-minimized", {"view_id": active_vid, "state": False})
-                wf_call("window-rules/focus-view", {"id": active_vid})
-        threading.Thread(target=worker, daemon=True).start()
-
-    def start_desktop_peek(self):
-        if self.desktop_peek_vids or self.desktop_locked_vids:
-            return
-        vids, active_vid = self.snapshot_visible_windows()
-        if not vids:
-            return
-        self.desktop_peek_vids = vids
-        self.desktop_peek_active = active_vid
-        threading.Thread(
-            target=lambda: [wf_call("wm-actions/set-minimized", {"view_id": vid, "state": True}) for vid in vids],
-            daemon=True,
-        ).start()
-
-    def end_desktop_peek(self):
-        if not self.desktop_peek_vids:
-            return
-        vids, active_vid = self.desktop_peek_vids, self.desktop_peek_active
-        self.desktop_peek_vids = []
-        self.desktop_peek_active = None
-        self.restore_windows_with_zorder(vids, active_vid)
-
-    def toggle_show_desktop(self):
-        if self.desktop_peek_vids:
-            self.desktop_locked_vids = list(self.desktop_peek_vids)
-            self.desktop_locked_active = self.desktop_peek_active
-            self.desktop_peek_vids = []
-            self.desktop_peek_active = None
-            return
-        if self.desktop_locked_vids:
-            vids, active_vid = list(self.desktop_locked_vids), self.desktop_locked_active
-            self.desktop_locked_vids = []
-            self.desktop_locked_active = None
-            self.restore_windows_with_zorder(vids, active_vid)
-            return
-        vids, active_vid = self.snapshot_visible_windows()
-        if not vids:
-            return
-        self.desktop_locked_vids = vids
-        self.desktop_locked_active = active_vid
-        threading.Thread(
-            target=lambda: [wf_call("wm-actions/set-minimized", {"view_id": vid, "state": True}) for vid in vids],
-            daemon=True,
-        ).start()
-
-    def hit_test_dock(self, px, py):
-        pill_x, pill_y, pill_w, pill_h, _, rects, desk_rect = self.compute_layout()
-        if py < pill_y - 6 or py > pill_y + pill_h + 10:
-            return (-1, False)
-        dx, dy, dw, dh = desk_rect
-        if dx - 2 <= px <= dx + dw + 6:
-            return (-1, True)
-        for idx, (rx, ry, rw, rh) in enumerate(rects):
-            if rx <= px <= rx + rw:
-                return (idx, False)
-        return (-1, False)
-
-    def on_enter(self, widget, event):
-        self.pointer_in_dock = True
-        self.peek_close_at = 0.0
-        self.peek_bar_until = time.monotonic() + 3.5
-        self.on_motion(widget, event)
-        return False
-
-    def on_motion(self, widget, event):
-        now = time.monotonic()
-        self.pointer_in_dock = True
-        if self.dock_blocked:
-            self.peek_bar_until = now + 3.5
-
-        idx, on_desk = self.hit_test_dock(event.x, event.y)
-        if on_desk != self.hover_desktop_sliver:
-            self.hover_desktop_sliver = on_desk
-            self.desktop_sliver_start_t = now if on_desk else 0.0
-            if not on_desk:
-                self.end_desktop_peek()
-            if on_desk and self.peek_key is not None:
-                self.close_peek()
-            self.area.queue_draw()
-
-        if idx != self.hover_idx:
-            self.hover_idx = idx
-            self.hover_start_t = now if idx >= 0 else 0.0
-            if idx >= 0 and idx < len(self.items):
-                it = self.items[idx]
-                if self.peek_key is not None:
-                    if not it.get("is_start") and it["views"]:
-                        self.open_peek_for_idx(idx)
-                    else:
-                        self.peek_close_at = now + PEEK_GRACE_CLOSE_SEC
-            elif self.peek_key is not None and not self.pointer_in_peek and self.peek_close_at == 0.0:
-                self.peek_close_at = now + PEEK_GRACE_CLOSE_SEC
-            self.area.queue_draw()
-        elif idx >= 0 and self.peek_key is not None and self.items[idx]["key"] == self.peek_key:
-            self.peek_close_at = 0.0
-
-        self.wake_anim()
-        return False
-
-    def on_leave(self, widget, event):
-        if event.detail == Gdk.NotifyType.INFERIOR:
-            return False
-        self.pointer_in_dock = False
-        self.hover_idx = -1
-        self.hover_start_t = 0.0
-        self.hover_desktop_sliver = False
-        self.desktop_sliver_start_t = 0.0
-        self.pressed_idx = -1
-        self.end_desktop_peek()
-        if self.peek_key is not None and not self.pointer_in_peek:
-            self.peek_close_at = time.monotonic() + PEEK_GRACE_CLOSE_SEC
-        self.wake_anim()
-        self.area.queue_draw()
-        return False
-
-    def on_press(self, widget, event):
-        idx, on_desk = self.hit_test_dock(event.x, event.y)
-        if on_desk and event.button == 1:
-            self.toggle_show_desktop()
-            self.wake_anim()
-            return True
-
-        if idx < 0 or idx >= len(self.items):
-            return False
-        if event.button == 1:
-            self.pressed_idx = idx
-            self.get_anim(self.items[idx]["key"])["ripple"] = 1.0
-            self.wake_anim()
-            self.area.queue_draw()
-        elif event.button == 2:
-            self.close_peek()
-            self.launch_new_window(self.items[idx])
-        elif event.button == 3:
-            self.close_peek()
-            self.show_context_menu(self.items[idx], event)
-        return True
-
-    def on_release(self, widget, event):
-        if event.button != 1:
-            return False
-        p_idx = self.pressed_idx
-        self.pressed_idx = -1
-        idx, _ = self.hit_test_dock(event.x, event.y)
-        if p_idx >= 0 and p_idx == idx and idx < len(self.items):
-            self.close_peek()
-            self.activate_item(self.items[idx])
-        self.wake_anim()
-        self.area.queue_draw()
-        return True
-
-    def launch_new_window(self, item):
-        cmd = item.get("cmd")
-        if not cmd:
-            return
-        st = self.get_anim(item["key"])
-        if not item.get("is_start"):
-            st["launch_t"] = time.monotonic()
-            subprocess.Popen(
-                ["/usr/local/lib/refraction/refraction-preloader.py", "--record", item["key"].replace("dyn:", "")],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.wake_anim()
-
-    def activate_item(self, item):
-        if item.get("is_start"):
-            subprocess.Popen(item["cmd"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            return
-        views = item.get("views") or []
-        if not views:
-            self.launch_new_window(item)
-            return
-
-        def worker():
-            active = next((v for v in views if v.get("activated") and not v.get("minimized")), None)
-            if active is not None:
-                if len(views) > 1:
-                    nxt = next((v for v in views if v.get("id") != active.get("id")), active)
-                    vid = nxt.get("id")
-                    if nxt.get("minimized"):
-                        wf_call("wm-actions/set-minimized", {"view_id": vid, "state": False})
-                    wf_call("window-rules/focus-view", {"id": vid})
-                else:
-                    wf_call("wm-actions/set-minimized", {"view_id": active.get("id"), "state": True})
-            else:
-                target = next((v for v in views if not v.get("minimized")), views[0])
-                vid = target.get("id")
-                if target.get("minimized"):
-                    wf_call("wm-actions/set-minimized", {"view_id": vid, "state": False})
-                wf_call("window-rules/focus-view", {"id": vid})
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def show_context_menu(self, item, event):
-        if item.get("is_start"):
-            return
-        menu = Gtk.Menu()
-        views = item.get("views") or []
-
-        if item.get("cmd"):
-            mi_new = Gtk.MenuItem(label="Open New Window" if views else f"Open {item['name']}")
-            mi_new.connect("activate", lambda m: self.launch_new_window(item))
-            menu.append(mi_new)
-
-        if views:
-            all_min = all(v.get("minimized") for v in views)
-            mi_min = Gtk.MenuItem(label="Restore Window" if all_min else "Minimize")
-            def do_min(_):
-                def w():
-                    for v in views:
-                        vid = v.get("id")
-                        wf_call("wm-actions/set-minimized", {"view_id": vid, "state": not all_min})
-                        if all_min:
-                            wf_call("window-rules/focus-view", {"id": vid})
-                threading.Thread(target=w, daemon=True).start()
-            mi_min.connect("activate", do_min)
-            menu.append(mi_min)
-
-            mi_close = Gtk.MenuItem(label="Close All Windows" if len(views) > 1 else "Close Window")
-            def do_close(_):
-                threading.Thread(
-                    target=lambda: [wf_call("window-rules/close-view", {"id": v.get("id")}) for v in views],
-                    daemon=True,
-                ).start()
-            mi_close.connect("activate", do_close)
-            menu.append(mi_close)
-
-        if not menu.get_children():
-            return
-        self.menu_open = True
-        menu.connect("deactivate", lambda m: (setattr(self, "menu_open", False), self.wake_anim()))
-        menu.show_all()
-        menu.popup_at_pointer(event)
-
-    def on_frame(self):
-        now = time.monotonic()
-        dt = min(0.032, max(0.004, now - self.last_frame_t))
-        self.last_frame_t = now
-
-        keep_alive = False
-        changed = False
-        peek_changed = False
-
-        if self.hover_idx >= 0 and self.hover_idx < len(self.items) and self.peek_key is None:
-            it = self.items[self.hover_idx]
-            if not it.get("is_start") and it["views"]:
-                if (now - self.hover_start_t) >= DWELL_OPEN_SEC:
-                    self.open_peek_for_idx(self.hover_idx)
-                    peek_changed = True
-                else:
-                    keep_alive = True
-
-        if self.peek_key is not None and self.peek_close_at > 0.0:
-            if self.pointer_in_peek:
-                self.peek_close_at = 0.0
-            elif now >= self.peek_close_at:
-                self.close_peek()
-                peek_changed = True
-            else:
-                keep_alive = True
-
-        if self.hover_desktop_sliver and not self.desktop_peek_vids and not self.desktop_locked_vids:
-            if (now - self.desktop_sliver_start_t) >= DWELL_DESKTOP_SEC:
-                self.start_desktop_peek()
-            else:
-                keep_alive = True
-
-        want_show = (
-            (not self.dock_blocked)
-            or self.manual_force_show
-            or self.pointer_in_dock
-            or self.pointer_in_peek
-            or self.menu_open
-            or (self.peek_key is not None)
-            or (now < self.peek_bar_until)
-        )
-        if self.dock_blocked and (now < self.peek_bar_until):
-            keep_alive = True
-
-        was_hidden = self.hide_spring.val >= 0.88
-        self.hide_spring.stiffness = 380.0 if want_show else 240.0
-        if self.hide_spring.step(0.0 if want_show else 1.0, dt):
-            changed = True
-        now_hidden = self.hide_spring.val >= 0.88
-        if was_hidden != now_hidden:
-            self.update_input_region()
-
-        if self.peek_win.visible_flag:
-            if self.peek_win.alpha.step(1.0, dt):
-                peek_changed = True
-
-        for idx, it in enumerate(self.items):
-            st = self.get_anim(it["key"])
-            is_hover = (idx == self.hover_idx)
-            is_press = (idx == self.pressed_idx)
-
-            bounce_lift = 0.0
-            launching = st["launch_t"] > 0.0 and (now - st["launch_t"]) < 6.0
-            if launching:
-                phase = (now - st["launch_t"]) * 5.6
-                bounce_lift = -abs(math.sin(phase)) * 6.5
-                keep_alive = True
-                changed = True
-            elif st["launch_t"] > 0.0:
-                st["launch_t"] = 0.0
-
-            if st["ripple"] > 0.005:
-                st["ripple"] = max(0.0, st["ripple"] - dt * 4.2)
-                changed = True
-
-            t_scale = 0.85 if is_press else (1.14 if is_hover else 1.0)
-            t_lift = 1.8 if is_press else ((-4.5 if is_hover else 0.0) + bounce_lift)
-            t_hover = 1.0 if (is_hover or is_press) else 0.0
-            t_pill = 18.0 if it["active"] else (7.0 if (it["open"] or launching) else 0.0)
-
-            for field, target in (("scale", t_scale), ("lift", t_lift), ("hover", t_hover), ("pill", t_pill)):
-                if st[field].step(target, dt):
-                    changed = True
-
-        if changed:
-            self.area.queue_draw()
-        if peek_changed and self.peek_win.visible_flag:
-            self.peek_win.area.queue_draw()
-
-        if not changed and not peek_changed and not keep_alive:
-            self.anim_timer_id = None
-            return False
-        return True
-
-    def on_draw(self, widget, cr):
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.set_source_rgba(0, 0, 0, 0)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-
-        hp = max(0.0, min(1.0, self.hide_spring.val))
-        if hp >= 0.995:
-            return False
-
-        pill_x, pill_y, pill_w, pill_h, sep_x, rects, desk_rect = self.compute_layout()
-        vis_alpha = max(0.0, 1.0 - hp)
-        p = self.pal
-        is_light = p["is_light"]
-        op = p["opacity"]
-        rad = float(p["radius"])
-        ar, ag, ab = p["accent_rgb"]
-        gr, gg, gb = p["glass_rgb"]
-        br, bg, bb = p["border_rgb"]
-        fr, fg, fb = p["fg_rgb"]
-        now = time.monotonic()
-
-        rounded_rect(cr, pill_x, pill_y + 3, pill_w, pill_h, rad)
-        cr.set_source_rgba(0.0, 0.0, 0.0, (0.20 if is_light else 0.38) * vis_alpha)
-        cr.fill()
-
-        rounded_rect(cr, pill_x, pill_y, pill_w, pill_h, rad)
-        cr.set_source_rgba(gr, gg, gb, op * vis_alpha)
-        cr.fill_preserve()
-
-        cr.set_line_width(1.0)
-        cr.set_source_rgba(br, bg, bb, 0.14 * vis_alpha)
-        cr.stroke()
-
-        if sep_x is not None:
-            cr.set_line_width(1.0)
-            cr.set_source_rgba(br, bg, bb, 0.16 * vis_alpha)
-            cr.move_to(sep_x, pill_y + 14)
-            cr.line_to(sep_x, pill_y + pill_h - 14)
-            cr.stroke()
-
-        for idx, it in enumerate(self.items):
-            rx, ry, rw, rh = rects[idx]
-            st = self.get_anim(it["key"])
-            cx = rx + rw / 2.0
-            cy = ry + rh / 2.0 - 2.0
-
-            tile_a = max(st["hover"].val * 0.16, 0.11 if it["active"] else 0.0)
-            if tile_a > 0.005:
-                rounded_rect(cr, rx + 4, ry + 6, rw - 8, rh - 12, 11.0)
-                if it["active"]:
-                    cr.set_source_rgba(ar, ag, ab, (tile_a + 0.06) * vis_alpha)
-                else:
-                    cr.set_source_rgba(br, bg, bb, tile_a * vis_alpha)
-                cr.fill()
-
-            if st["ripple"] > 0.01:
-                rp = 1.0 - st["ripple"]
-                cr.set_line_width(1.5)
-                cr.set_source_rgba(ar, ag, ab, st["ripple"] * 0.55 * vis_alpha)
-                cr.arc(cx, cy, 10.0 + rp * 16.0, 0, 2 * math.pi)
-                cr.stroke()
-
-            pb = self.get_pixbuf(it.get("icon", ""), it.get("app_key", it["key"]))
-            if pb is not None:
-                cr.save()
-                cr.translate(cx, cy + st["lift"].val)
-                sc = max(0.5, st["scale"].val)
-                cr.scale(sc, sc)
-                iw, ih = pb.get_width(), pb.get_height()
-                s = BASE_ICON / float(max(iw, ih, 1))
-                cr.scale(s, s)
-                Gdk.cairo_set_source_pixbuf(cr, pb, -iw / 2.0, -ih / 2.0)
-                cr.get_source().set_filter(cairo.FILTER_BEST)
-                cr.paint_with_alpha((0.70 if it["minimized"] else 1.0) * vis_alpha)
-                cr.restore()
-
-            pw = st["pill"].val
-            if pw > 1.2:
-                launching = st["launch_t"] > 0.0 and (now - st["launch_t"]) < 6.0
-                pulse = (0.55 + 0.45 * math.sin((now - st["launch_t"]) * 9.0)) if launching else 1.0
-                px = cx - pw / 2.0
-                py = ry + rh - 6.5
-                rounded_rect(cr, px, py, pw, 3.0, 1.5)
-                if it["active"] or launching:
-                    cr.set_source_rgba(ar, ag, ab, 0.96 * pulse * vis_alpha)
-                else:
-                    cr.set_source_rgba(fr, fg, fb, 0.48 * vis_alpha)
-                cr.fill()
-
-        dx, dy, dw, dh = desk_rect
-        cr.set_line_width(1.0)
-        cr.set_source_rgba(br, bg, bb, 0.14 * vis_alpha)
-        cr.move_to(dx - 1, pill_y + 15)
-        cr.line_to(dx - 1, pill_y + pill_h - 15)
-        cr.stroke()
-
-        rounded_rect(cr, dx + 4, dy + 8, 5, dh - 16, 2.5)
-        if self.hover_desktop_sliver or self.desktop_locked_vids:
-            cr.set_source_rgba(ar, ag, ab, 0.90 * vis_alpha)
-        else:
-            cr.set_source_rgba(br, bg, bb, 0.24 * vis_alpha)
-        cr.fill()
-
-        # Compact tooltip only when PeekWindow is NOT open
-        if not self.peek_win.visible_flag and hp < 0.2 and (self.hover_desktop_sliver or (0 <= self.hover_idx < len(self.items))):
-            if self.hover_desktop_sliver:
-                tip_txt = "Show Desktop (Hover to Peek)"
-                cx = dx + dw / 2.0
-                ry = pill_y
-            else:
-                it = self.items[self.hover_idx]
-                rx, ry, rw, _ = rects[self.hover_idx]
-                cx = rx + rw / 2.0
-                tip_txt = it["tip"]
-
-            layout = PangoCairo.create_layout(cr)
-            layout.set_font_description(Pango.FontDescription("Inter 9.5"))
-            layout.set_text(tip_txt, -1)
-            tw, th = layout.get_pixel_size()
-            box_w, box_h = tw + 18, th + 10
-            win_w = widget.get_allocated_width()
-            tx = max(6.0, min(win_w - box_w - 6.0, cx - box_w / 2.0))
-            ty = max(2.0, ry - box_h - 6.0)
-
-            rounded_rect(cr, tx, ty, box_w, box_h, 8.0)
-            cr.set_source_rgba(gr, gg, gb, 0.95 * vis_alpha)
-            cr.fill_preserve()
-            cr.set_line_width(1.0)
-            cr.set_source_rgba(br, bg, bb, 0.15 * vis_alpha)
-            cr.stroke()
-
-            cr.move_to(tx + 9.0, ty + 5.0)
-            cr.set_source_rgba(fr, fg, fb, 0.95 * vis_alpha)
-            PangoCairo.show_layout(cr, layout)
-
-        return False
-
-
-if __name__ == "__main__":
-    lf = open(LOCK_FILE, "w", encoding="utf-8")
-    try:
-        fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except IOError:
-        sys.exit(0)
-    win = RefractionDock()
-    Gtk.main()
-EOF
-chmod +x /usr/local/lib/refraction/refraction-dock.py
-
-# ------------------------------------------------------------------------------
-# 3. Fix Start Menu CSS Leak, Focus-Only Launches & Keyboard Navigation
-# ------------------------------------------------------------------------------
-echo "==> [3/6] Hardening Start Menu & refraction-dock-app..."
-
-cat << 'EOF' > /usr/local/bin/refraction-dock-app
-#!/usr/bin/env python3
-import glob
-import json
-import os
-import socket
-import struct
-import subprocess
-import sys
-
-
-def find_socket():
-    sock = os.environ.get("WAYFIRE_SOCKET", "")
-    if sock and os.path.exists(sock):
-        return sock
-    uid = os.getuid()
-    for pat in (f"/run/user/{uid}/wayfire-wayland-*.socket", "/tmp/wayfire-wayland-*.socket"):
-        m = sorted(glob.glob(pat))
-        if m:
-            return m[-1]
-    return ""
-
-
-def wf_call(sock_path, method, data=None):
-    try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(0.35)
-        s.connect(sock_path)
-        req = {"method": method}
-        if data is not None:
-            req["data"] = data
-        payload = json.dumps(req).encode("utf-8")
-        s.sendall(struct.pack("<I", len(payload)) + payload)
-        hdr = s.recv(4)
-        if len(hdr) < 4:
-            s.close()
-            return None
-        length = struct.unpack("<I", hdr)[0]
-        chunks, got = [], 0
-        while got < length:
-            c = s.recv(min(65536, length - got))
-            if not c:
-                break
-            chunks.append(c)
-            got += len(c)
-        s.close()
-        return json.loads(b"".join(chunks).decode("utf-8"))
+                m = re.match(r"^(\*?)\s*(\d+)\.\s+(.+?)(?:\s+\[.*\])?$", s)
+                if m:
+                    sinks.append({"id": m.group(2), "name": m.group(3).strip(), "active": m.group(1) == "*"})
     except Exception:
-        return None
+        pass
+    return sinks
 
 
-def matches_app(key, app_id, title):
-    a = (app_id or "").lower()
-    t = (title or "").lower()
-    if key == "gemini":
-        return "gemini" in a or "gemini" in t
-    if key == "brave":
-        return "brave" in a and "gemini" not in a and "gemini" not in t
-    if key == "edge":
-        return "edge" in a or "msedge" in a
-    return key in a or key in t
-
-
-def main():
-    args = sys.argv[1:]
-    focus_only = False
-    if args and args[0] == "--focus-only":
-        focus_only = True
-        args = args[1:]
-    if len(args) < 2:
-        sys.exit(1)
-
-    key = args[0].lower()
-    cmd = args[1:]
-    subprocess.Popen(
-        ["/usr/local/lib/refraction/refraction-preloader.py", "--record", key],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-
-    sock = find_socket()
-    if sock:
-        views = wf_call(sock, "window-rules/list-views")
-        if isinstance(views, list):
-            for v in views:
-                if not v.get("mapped"):
-                    continue
-                if v.get("type") and v.get("type") != "toplevel":
-                    continue
-                if matches_app(key, v.get("app-id", ""), v.get("title", "")):
-                    vid = v.get("id")
-                    if vid is not None:
-                        if v.get("minimized"):
-                            wf_call(sock, "wm-actions/set-minimized", {"view_id": vid, "state": False})
-                            wf_call(sock, "window-rules/focus-view", {"id": vid})
-                        elif v.get("activated") and not focus_only:
-                            wf_call(sock, "wm-actions/set-minimized", {"view_id": vid, "state": True})
-                        else:
-                            wf_call(sock, "window-rules/focus-view", {"id": vid})
-                        sys.exit(0)
-
-    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-
-
-if __name__ == "__main__":
-    main()
-EOF
-chmod +x /usr/local/bin/refraction-dock-app
-
-# Patch refraction-launcher.py: single reusable CssProvider (no leak), --focus-only & Down-arrow grid jump
-python3 - << 'PYEOF'
-import os
-
-p = "/usr/local/lib/refraction/refraction-launcher.py"
-if os.path.exists(p):
-    with open(p, "r", encoding="utf-8") as f:
-        src = f.read()
-
-    # Use --focus-only so launching an active app from Start never minimizes it
-    src = src.replace(
-        '["/usr/local/bin/refraction-dock-app", "',
-        '["/usr/local/bin/refraction-dock-app", "--focus-only", "',
-    )
-    src = src.replace('"--focus-only", "--focus-only", ', '"--focus-only", ')
-
-    # Reuse one global CssProvider instead of leaking a new stylesheet on every Start open
-    old_prov = """    provider = Gtk.CssProvider()"""
-    new_prov = """    global _LAUNCHER_CSS_PROVIDER
-    if "_LAUNCHER_CSS_PROVIDER" not in globals() or _LAUNCHER_CSS_PROVIDER is None:
-        _LAUNCHER_CSS_PROVIDER = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_screen(
-            screen, _LAUNCHER_CSS_PROVIDER, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-    provider = _LAUNCHER_CSS_PROVIDER"""
-    if "_LAUNCHER_CSS_PROVIDER" not in src and old_prov in src:
-        src = src.replace(old_prov, new_prov, 1)
-        src = src.replace(
-            """    Gtk.StyleContext.add_provider_for_screen(
-        screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-    )""",
-            "    pass",
-            1,
-        )
-
-    # Allow Down arrow from search box to focus first app tile
-    old_key = """    def on_key(self, widget, event):
-        if event.keyval == Gdk.KEY_Escape:
-            self.start_close()
-            return True
-        return False"""
-    new_key = """    def on_key(self, widget, event):
-        if event.keyval == Gdk.KEY_Escape:
-            self.start_close()
-            return True
-        if event.keyval == Gdk.KEY_Down and self.search.has_focus():
-            children = self.flow.get_children()
-            if children:
-                child = children[0].get_child()
-                if child:
-                    child.grab_focus()
-                    return True
-        return False"""
-    if old_key in src:
-        src = src.replace(old_key, new_key, 1)
-
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(src)
-PYEOF
-
-# ------------------------------------------------------------------------------
-# 4. Upgraded Sign-In / Lock Screen (Caps Lock, Eye Toggle, Battery/Wi-Fi, --sync)
-# ------------------------------------------------------------------------------
-echo "==> [4/6] Upgrading Sign-In & Lock Screen (Caps Lock, Eye toggle, Battery/Wi-Fi & sync lock)..."
-
-cat << 'EOF' > /usr/local/lib/refraction/refraction-signin.py
-#!/usr/bin/env python3
-import fcntl
-import glob
-import json
-import os
-import pwd
-import shutil
-import subprocess
-import sys
-import threading
-import time
-import gi
-
-sys.path.insert(0, "/usr/local/lib/refraction")
-import refraction_theme
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, GtkLayerShell
-
-RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-LOCK_FILE = os.path.join(RUNTIME_DIR, "refraction-signin.lock")
-READY_FILE = os.path.join(RUNTIME_DIR, "refraction-signin.ready")
-
-
-def find_chkpwd():
-    for path in ("/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", shutil.which("unix_chkpwd")):
-        if path and os.path.exists(path):
-            return path
-    return None
-
-
-def verify_linux_password(username, password):
-    chkpwd = find_chkpwd()
-    if not chkpwd:
-        return True
+def get_volume_state():
     try:
-        res = subprocess.run(
-            [chkpwd, username, "nullok"],
-            input=(password + "\x00").encode("utf-8"),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-        return res.returncode == 0
+        out = subprocess.run(
+            ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+            capture_output=True, text=True, timeout=1.5,
+        ).stdout
+        m = re.search(r"([0-9]+\.[0-9]+)", out)
+        pct = int(round(float(m.group(1)) * 100)) if m else 50
+        muted = "MUTED" in out
+        return max(0, min(100, pct)), muted
     except Exception:
-        return False
+        return 50, False
 
 
-def get_blurred_wallpaper(pal):
-    t = pal.get("raw", {})
-    candidates = [os.path.expanduser(t[k]) for k in ("wallpaper_blur", "blurred_wallpaper", "wallpaper") if t.get(k)]
-    candidates += [
-        os.path.expanduser("~/.config/refraction/wallpaper-blur.png"),
-        os.path.expanduser("~/.config/refraction/wallpaper-blur.jpg"),
-        "/usr/share/refraction/wallpapers/misty-forest-blur.png",
-        "/usr/share/refraction/wallpapers/misty-forest.png",
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            return p
-    return None
+def read_system_telemetry():
+    # Clock
+    clock_str = time.strftime("%H:%M")
 
+    # Volume
+    vol_pct, vol_muted = get_volume_state()
 
-def read_status_summary():
-    parts = []
-    # Wi-Fi summary
+    # Battery
+    bat_pct, bat_charging = None, False
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        try:
+            bat_pct = int(open(os.path.join(bat, "capacity"), encoding="utf-8").read().strip())
+            st = open(os.path.join(bat, "status"), encoding="utf-8").read().strip()
+            bat_charging = st in ("Charging", "Full")
+            break
+        except Exception:
+            continue
+
+    # Wi-Fi
+    wifi_on = False
+    wifi_ssid = ""
     try:
         out = subprocess.run(
             ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
             capture_output=True, text=True, timeout=1.5,
         ).stdout
-        ssid = next((line.split(":", 1)[1] for line in out.splitlines() if line.startswith("yes:")), "")
-        parts.append(f"Wi-Fi: {ssid[:16]}" if ssid else "Wi-Fi: Off")
+        for line in out.splitlines():
+            if line.startswith("yes:"):
+                wifi_on = True
+                wifi_ssid = line.split(":", 1)[1].strip()
+                break
     except Exception:
         pass
-    # Battery summary
-    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
-        try:
-            cap = open(os.path.join(bat, "capacity"), encoding="utf-8").read().strip()
-            st = open(os.path.join(bat, "status"), encoding="utf-8").read().strip()
-            bolt = "⚡" if st in ("Charging", "Full") else ""
-            parts.append(f"{bolt}{cap}%")
-            break
-        except Exception:
-            pass
-    return "   •   ".join(parts)
+
+    # MPRIS Media
+    media_txt = ""
+    media_playing = False
+    try:
+        st = subprocess.run(["playerctl", "status"], capture_output=True, text=True, timeout=1.0).stdout.strip()
+        if st in ("Playing", "Paused"):
+            media_playing = (st == "Playing")
+            title = subprocess.run(
+                ["playerctl", "metadata", "--format", "{{title}}"],
+                capture_output=True, text=True, timeout=1.0,
+            ).stdout.strip()
+            if title:
+                media_txt = title[:20] + ("…" if len(title) > 20 else "")
+    except Exception:
+        pass
+
+    caffeine_on = os.path.exists(CAFFEINE_FLAG)
+    return {
+        "clock": clock_str,
+        "vol_pct": vol_pct,
+        "vol_muted": vol_muted,
+        "bat_pct": bat_pct,
+        "bat_charging": bat_charging,
+        "wifi_on": wifi_on,
+        "wifi_ssid": wifi_ssid,
+        "media_txt": media_txt,
+        "media_playing": media_playing,
+        "caffeine": caffeine_on,
+    }
 
 
-class SignInWindow(Gtk.Window):
-    def __init__(self):
+class AudioFlyout(Gtk.Window):
+    """Frosted inline Volume + PipeWire Output Device Switcher."""
+
+    def __init__(self, topbar):
         super().__init__()
+        self.topbar = topbar
         self.pal = refraction_theme.get_palette()
-        pw = pwd.getpwuid(os.getuid())
-        self.username = pw.pw_name
-        gecos = (pw.pw_gecos or "").split(",")[0].strip()
-        self.display_name = gecos if gecos else self.username.capitalize()
-        self.checking = False
-        self.unlocking = False
-        self.fade_alpha = 1.0
-        self.painted_once = False
-        self.pw_shown = False
+        self.updating_slider = False
 
-        self.set_title("refraction-signin")
+        self.set_title("refraction-audio-flyout")
         self.set_app_paintable(True)
         self.set_decorated(False)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         visual = self.get_screen().get_rgba_visual()
         if visual:
             self.set_visual(visual)
@@ -1835,7 +636,683 @@ class SignInWindow(Gtk.Window):
             GtkLayerShell.Edge.RIGHT,
         ):
             GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_namespace(self, "refraction-signin")
+        GtkLayerShell.set_namespace(self, "refraction-audio-flyout")
+        try:
+            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        except Exception:
+            GtkLayerShell.set_keyboard_interactivity(self, True)
+
+        self.css_provider = Gtk.CssProvider()
+        self.apply_css()
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.START)
+        outer.set_margin_top(MARGIN_TOP + PILL_H + 8)
+        self.add(outer)
+
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.card.set_size_request(310, -1)
+        self.card.get_style_context().add_class("af-card")
+        outer.pack_start(self.card, False, False, 0)
+
+        # Header + Mute toggle
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label(label="Sound & Output")
+        title.set_xalign(0)
+        title.get_style_context().add_class("af-title")
+        hdr.pack_start(title, True, True, 0)
+
+        self.mute_btn = Gtk.Button(label="Mute")
+        self.mute_btn.get_style_context().add_class("af-pill")
+        self.mute_btn.connect("clicked", self.on_mute)
+        hdr.pack_end(self.mute_btn, False, False, 0)
+        self.card.pack_start(hdr, False, False, 0)
+
+        # Live Volume Slider
+        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
+        self.scale.set_draw_value(False)
+        self.scale.connect("value-changed", self.on_slider)
+        vol_row.pack_start(self.scale, True, True, 0)
+        self.pct_lbl = Gtk.Label(label="50%")
+        self.pct_lbl.set_width_chars(4)
+        self.pct_lbl.get_style_context().add_class("af-sub")
+        vol_row.pack_end(self.pct_lbl, False, False, 0)
+        self.card.pack_start(vol_row, False, False, 0)
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        sep.get_style_context().add_class("af-sep")
+        self.card.pack_start(sep, False, False, 0)
+
+        dev_hdr = Gtk.Label(label="Output Device")
+        dev_hdr.set_xalign(0)
+        dev_hdr.get_style_context().add_class("af-sub")
+        self.card.pack_start(dev_hdr, False, False, 0)
+
+        self.sink_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.card.pack_start(self.sink_box, False, False, 0)
+
+        mixer_btn = Gtk.Button(label="App Volume Mixer…")
+        mixer_btn.get_style_context().add_class("af-pill")
+        mixer_btn.connect("clicked", self.on_open_mixer)
+        self.card.pack_end(mixer_btn, False, False, 2)
+
+        self.connect("button-press-event", self.on_bg_click)
+        self.connect("key-press-event", self.on_key)
+        self.refresh_state()
+        self.show_all()
+
+    def apply_css(self):
+        p = self.pal
+        css = f"""
+        window {{ background-color: rgba(0, 0, 0, 0.01); }}
+        .af-card {{
+            background-color: {p['glass_css']};
+            border: 1px solid {p['border_css']};
+            border-radius: 15px;
+            padding: 14px 16px;
+            box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+        }}
+        .af-title {{ font-family: "Inter", sans-serif; font-size: 13.5px; font-weight: 600; color: {p['fg']}; }}
+        .af-sub {{ font-family: "Inter", sans-serif; font-size: 11.5px; color: {p['sub']}; }}
+        .af-sep {{ background: {p['border_css']}; min-height: 1px; }}
+        .af-pill {{
+            background: {p['input_bg']};
+            color: {p['fg']};
+            border: 1px solid {p['border_css']};
+            border-radius: 9px;
+            padding: 5px 10px;
+            font-family: "Inter", sans-serif;
+            font-size: 11.5px;
+            box-shadow: none;
+        }}
+        .af-pill:hover {{ background: {p['card_hover_css']}; border-color: {p['accent']}; }}
+        .af-sink {{
+            background: {p['card_css']};
+            color: {p['fg']};
+            border: 1px solid {p['border_css']};
+            border-radius: 10px;
+            padding: 7px 10px;
+            font-family: "Inter", sans-serif;
+            font-size: 12px;
+            box-shadow: none;
+        }}
+        .af-sink:hover {{ background: {p['card_hover_css']}; }}
+        .af-sink-active {{ border-color: {p['accent']}; background: {p['card_hover_css']}; font-weight: 600; }}
+        scale trough {{ background: {p['input_bg']}; border-radius: 4px; min-height: 6px; }}
+        scale highlight {{ background: {p['accent']}; border-radius: 4px; }}
+        scale slider {{ background: {p['fg']}; border-radius: 8px; min-width: 14px; min-height: 14px; }}
+        """
+        self.css_provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def refresh_state(self):
+        pct, muted = get_volume_state()
+        self.updating_slider = True
+        self.scale.set_value(pct)
+        self.updating_slider = False
+        self.pct_lbl.set_text("Mute" if muted else f"{pct}%")
+        self.mute_btn.set_label("Unmute" if muted else "Mute")
+
+        for c in self.sink_box.get_children():
+            self.sink_box.remove(c)
+        sinks = list_audio_sinks()
+        if not sinks:
+            lbl = Gtk.Label(label="Default Audio Output")
+            lbl.get_style_context().add_class("af-sub")
+            self.sink_box.pack_start(lbl, False, False, 0)
+        else:
+            for sk in sinks:
+                prefix = "●  " if sk["active"] else "○  "
+                name = sk["name"][:32] + ("…" if len(sk["name"]) > 32 else "")
+                btn = Gtk.Button(label=prefix + name)
+                btn.set_halign(Gtk.Align.FILL)
+                btn.get_style_context().add_class("af-sink")
+                if sk["active"]:
+                    btn.get_style_context().add_class("af-sink-active")
+                btn.connect("clicked", self.on_select_sink, sk["id"])
+                self.sink_box.pack_start(btn, False, False, 0)
+        self.sink_box.show_all()
+
+    def on_slider(self, scale):
+        if self.updating_slider:
+            return
+        pct = int(round(scale.get_value()))
+        self.pct_lbl.set_text(f"{pct}%")
+        subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{pct}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.topbar.trigger_telemetry_refresh()
+
+    def on_mute(self, btn):
+        subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.refresh_state()
+        self.topbar.trigger_telemetry_refresh()
+
+    def on_select_sink(self, btn, sink_id):
+        subprocess.run(["wpctl", "set-default", str(sink_id)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.refresh_state()
+        self.topbar.trigger_telemetry_refresh()
+
+    def on_open_mixer(self, btn):
+        subprocess.Popen(["pavucontrol"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.close_self()
+
+    def close_self(self):
+        self.topbar.on_flyout_closed()
+        self.destroy()
+
+    def on_bg_click(self, widget, event):
+        coords = self.card.translate_coordinates(self, 0, 0)
+        if coords is not None:
+            cx, cy = coords
+            alloc = self.card.get_allocation()
+            if not (cx <= event.x <= cx + alloc.width and cy <= event.y <= cy + alloc.height):
+                self.close_self()
+                return True
+        return False
+
+    def on_key(self, widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.close_self()
+            return True
+        return False
+
+
+class TopDynamicIsland(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        # Retire any legacy Waybar processes
+        subprocess.run(["pkill", "-x", "waybar"], stderr=subprocess.DEVNULL)
+
+        self.pal = refraction_theme.get_palette()
+        display = Gdk.Display.get_default()
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        geo = mon.get_geometry()
+        self.sw, self.sh = geo.width, geo.height
+
+        self.set_title("refraction-topbar")
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
+        GtkLayerShell.set_exclusive_zone(self, 0)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+        GtkLayerShell.set_namespace(self, "refraction-topbar")
+
+        self.area = Gtk.DrawingArea()
+        self.area.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.SCROLL_MASK
+        )
+        self.area.connect("draw", self.on_draw)
+        self.area.connect("enter-notify-event", self.on_enter)
+        self.area.connect("motion-notify-event", self.on_motion)
+        self.area.connect("leave-notify-event", self.on_leave)
+        self.area.connect("button-press-event", self.on_press)
+        self.area.connect("scroll-event", self.on_scroll)
+        self.add(self.area)
+
+        self.telemetry = read_system_telemetry()
+        self.segments = []  # list of {id, text, rect, accent_flag, warn_color}
+        self.pill_w = 340.0
+        self.cur_win_w = 0
+        self.hover_seg = None
+        self.pointer_inside = False
+        self.flyout = None
+        self.blocked = False
+        self.pending_blocked = False
+        self.pending_since = 0.0
+        self.manual_force_show = False
+        self.peek_until = 0.0
+        self.hide_spring = Spring(0.0, stiffness=320.0, damping=30.0)
+        self.last_input_hidden = None
+
+        self.anim_timer_id = None
+        self.last_frame_t = time.monotonic()
+
+        self.rebuild_segments()
+        self.show_all()
+        GLib.idle_add(self.update_input_region)
+
+        signal.signal(signal.SIGUSR1, lambda s, f: GLib.idle_add(self.on_manual_toggle))
+        signal.signal(signal.SIGHUP, lambda s, f: GLib.idle_add(self.reload_theme))
+
+        threading.Thread(target=self.event_watch_loop, daemon=True).start()
+        threading.Thread(target=self.telemetry_loop, daemon=True).start()
+
+    def wake_anim(self):
+        if self.anim_timer_id is None:
+            self.last_frame_t = time.monotonic()
+            self.anim_timer_id = GLib.timeout_add(16, self.on_frame)
+
+    def reload_theme(self):
+        self.pal = refraction_theme.get_palette()
+        self.area.queue_draw()
+        return False
+
+    def on_manual_toggle(self):
+        self.manual_force_show = not self.manual_force_show
+        self.wake_anim()
+        return False
+
+    def on_flyout_closed(self):
+        self.flyout = None
+        self.wake_anim()
+
+    def trigger_telemetry_refresh(self):
+        def w():
+            t = read_system_telemetry()
+            GLib.idle_add(self.apply_telemetry, t)
+        threading.Thread(target=w, daemon=True).start()
+
+    def telemetry_loop(self):
+        while True:
+            time.sleep(2.5)
+            t = read_system_telemetry()
+            GLib.idle_add(self.apply_telemetry, t)
+
+    def apply_telemetry(self, t):
+        self.telemetry = t
+        self.rebuild_segments()
+        self.area.queue_draw()
+        return False
+
+    def refresh_overlap_now(self):
+        b = query_top_blocked(self.sw, self.sh, (self.pill_w / 2.0) + 18.0)
+        now = time.monotonic()
+        if b != self.pending_blocked:
+            self.pending_blocked = b
+            self.pending_since = now
+            GLib.idle_add(self.wake_anim)
+
+    def event_watch_loop(self):
+        while True:
+            sock_path = find_wayfire_socket()
+            if not sock_path:
+                time.sleep(1.0)
+                continue
+            s = None
+            try:
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.connect(sock_path)
+                payload = json.dumps({"method": "window-rules/events/watch"}).encode("utf-8")
+                s.sendall(struct.pack("<I", len(payload)) + payload)
+                self.refresh_overlap_now()
+                while True:
+                    hdr = recv_exact(s, 4)
+                    if not hdr:
+                        break
+                    length = struct.unpack("<I", hdr)[0]
+                    if not recv_exact(s, length):
+                        break
+                    self.refresh_overlap_now()
+            except Exception:
+                time.sleep(1.0)
+            finally:
+                if s is not None:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+
+    def measure_text(self, text, font_str="Inter Medium 9.5"):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
+        cr = cairo.Context(surf)
+        lay = PangoCairo.create_layout(cr)
+        lay.set_font_description(Pango.FontDescription(font_str))
+        lay.set_text(text, -1)
+        tw, th = lay.get_pixel_size()
+        return float(tw), float(th)
+
+    def rebuild_segments(self):
+        t = self.telemetry
+        items = []
+
+        if t["media_txt"]:
+            icon = "⏸" if t["media_playing"] else "▶"
+            items.append({"id": "media", "text": f"{icon} {t['media_txt']}", "warn": None, "active": t["media_playing"]})
+
+        # Caffeine / Study Keep-Awake pill
+        items.append({"id": "caffeine", "text": "☕", "warn": (0.96, 0.72, 0.22) if t["caffeine"] else None, "active": t["caffeine"]})
+
+        # Wi-Fi
+        wifi_lbl = f"📶 {t['wifi_ssid'][:10]}" if (t["wifi_on"] and t["wifi_ssid"]) else ("📶" if t["wifi_on"] else "⚠ Wi-Fi")
+        items.append({"id": "wifi", "text": wifi_lbl, "warn": None, "active": False})
+
+        # Volume + Output Switcher
+        v_icon = "🔇" if (t["vol_muted"] or t["vol_pct"] <= 0) else "🔊"
+        v_txt = f"{v_icon} {t['vol_pct']}%" if not t["vol_muted"] else "🔇 Mute"
+        items.append({"id": "volume", "text": v_txt, "warn": None, "active": self.flyout is not None})
+
+        # Battery
+        if t["bat_pct"] is not None:
+            bolt = "⚡" if t["bat_charging"] else ""
+            warn = None
+            if not t["bat_charging"]:
+                if t["bat_pct"] <= 10:
+                    warn = (0.95, 0.32, 0.32)
+                elif t["bat_pct"] <= 20:
+                    warn = (0.96, 0.72, 0.22)
+            items.append({"id": "battery", "text": f"{bolt}{t['bat_pct']}%", "warn": warn, "active": False})
+
+        # Clock + Control Center
+        items.append({"id": "clock", "text": f"{t['clock']}  ☰", "warn": None, "active": False})
+
+        pad_x = 8.0
+        gap = 4.0
+        widths = [self.measure_text(it["text"])[0] + 16.0 for it in items]
+        total_w = pad_x * 2 + sum(widths) + gap * max(0, len(items) - 1)
+        self.pill_w = max(240.0, total_w)
+
+        want_w = int(self.pill_w) + 32
+        if want_w != self.cur_win_w:
+            self.cur_win_w = want_w
+            self.set_size_request(want_w, WIN_H)
+            self.resize(want_w, WIN_H)
+            self.last_input_hidden = None
+            GLib.idle_add(self.update_input_region)
+
+        pill_x = (self.cur_win_w - self.pill_w) / 2.0
+        x = pill_x + pad_x
+        segs = []
+        for it, w in zip(items, widths):
+            segs.append({**it, "x": x, "w": w})
+            x += w + gap
+        self.segments = segs
+
+    def update_input_region(self):
+        if not self.get_realized():
+            return False
+        is_hidden = (self.hide_spring.val >= 0.88) and (self.flyout is None)
+        if is_hidden == self.last_input_hidden:
+            return False
+        self.last_input_hidden = is_hidden
+        if is_hidden:
+            # Narrow 4px top-center trigger strip so floating/maximized corner buttons are 100% clear
+            tw = min(self.cur_win_w, 260)
+            tx = max(0, (self.cur_win_w - tw) // 2)
+            self.input_shape_combine_region(cairo.Region(cairo.RectangleInt(tx, 0, tw, 4)))
+        else:
+            self.input_shape_combine_region(None)
+        return False
+
+    def hit_test(self, px, py):
+        hp = max(0.0, min(1.0, self.hide_spring.val))
+        pill_y = MARGIN_TOP - (PILL_H + MARGIN_TOP + 6) * (hp ** 1.45)
+        if py < pill_y - 4 or py > pill_y + PILL_H + 6:
+            return None
+        for seg in self.segments:
+            if seg["x"] <= px <= seg["x"] + seg["w"]:
+                return seg["id"]
+        return None
+
+    def on_enter(self, widget, event):
+        self.pointer_inside = True
+        self.peek_until = time.monotonic() + 2.5
+        self.on_motion(widget, event)
+        return False
+
+    def on_motion(self, widget, event):
+        self.pointer_inside = True
+        if self.blocked:
+            self.peek_until = time.monotonic() + 2.5
+        sid = self.hit_test(event.x, event.y)
+        if sid != self.hover_seg:
+            self.hover_seg = sid
+            self.area.queue_draw()
+        self.wake_anim()
+        return False
+
+    def on_leave(self, widget, event):
+        if event.detail == Gdk.NotifyType.INFERIOR:
+            return False
+        self.pointer_inside = False
+        self.hover_seg = None
+        self.wake_anim()
+        self.area.queue_draw()
+        return False
+
+    def toggle_caffeine(self):
+        if os.path.exists(CAFFEINE_FLAG):
+            try:
+                os.unlink(CAFFEINE_FLAG)
+            except Exception:
+                pass
+            subprocess.Popen(["systemctl", "--user", "start", "refraction-idle.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["notify-send", "-t", "2200", "Keep-Awake Off", "Auto-lock resumed."], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            try:
+                open(CAFFEINE_FLAG, "w", encoding="utf-8").write("on\n")
+            except Exception:
+                pass
+            subprocess.Popen(["systemctl", "--user", "stop", "refraction-idle.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["notify-send", "-t", "2200", "Keep-Awake On", "Screen will stay awake during study."], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.trigger_telemetry_refresh()
+
+    def on_press(self, widget, event):
+        sid = self.hit_test(event.x, event.y)
+        if sid is None:
+            return False
+        if sid == "media":
+            cmd = ["playerctl", "next"] if event.button == 3 else ["playerctl", "play-pause"]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            GLib.timeout_add(180, lambda: (self.trigger_telemetry_refresh(), False)[1])
+        elif sid == "caffeine" and event.button == 1:
+            self.toggle_caffeine()
+        elif sid == "wifi" and event.button == 1:
+            subprocess.Popen(["/usr/local/bin/refraction-wifi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        elif sid == "volume":
+            if event.button == 3:
+                subprocess.Popen(["/usr/local/bin/refraction-volume", "mute"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                GLib.timeout_add(140, lambda: (self.trigger_telemetry_refresh(), False)[1])
+            elif event.button == 1:
+                if self.flyout is not None:
+                    self.flyout.close_self()
+                else:
+                    self.flyout = AudioFlyout(self)
+                    self.wake_anim()
+        elif sid in ("clock", "battery") and event.button == 1:
+            subprocess.Popen(["swaync-client", "-t", "-sw"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+
+    def on_scroll(self, widget, event):
+        sid = self.hit_test(event.x, event.y)
+        if sid == "volume":
+            if event.direction == Gdk.ScrollDirection.UP:
+                subprocess.Popen(["/usr/local/bin/refraction-volume", "up"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif event.direction == Gdk.ScrollDirection.DOWN:
+                subprocess.Popen(["/usr/local/bin/refraction-volume", "down"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            GLib.timeout_add(140, lambda: (self.trigger_telemetry_refresh(), False)[1])
+            return True
+        return False
+
+    def on_frame(self):
+        now = time.monotonic()
+        dt = min(0.032, max(0.004, now - self.last_frame_t))
+        self.last_frame_t = now
+        keep_alive = False
+        changed = False
+
+        if self.pending_blocked != self.blocked:
+            if (now - self.pending_since) >= 0.14:
+                self.blocked = self.pending_blocked
+            else:
+                keep_alive = True
+
+        # NEVER hides while pointer is inside the island or Audio flyout is open!
+        want_show = (
+            (not self.blocked)
+            or self.manual_force_show
+            or self.pointer_inside
+            or (self.flyout is not None)
+            or (now < self.peek_until)
+        )
+        if self.blocked and not self.pointer_inside and (now < self.peek_until):
+            keep_alive = True
+
+        was_hidden = self.hide_spring.val >= 0.88
+        self.hide_spring.stiffness = 400.0 if want_show else 250.0
+        if self.hide_spring.step(0.0 if want_show else 1.0, dt):
+            changed = True
+        now_hidden = self.hide_spring.val >= 0.88
+        if was_hidden != now_hidden:
+            self.update_input_region()
+
+        if changed:
+            self.area.queue_draw()
+        if not changed and not keep_alive:
+            self.anim_timer_id = None
+            return False
+        return True
+
+    def on_draw(self, widget, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+
+        hp = max(0.0, min(1.0, self.hide_spring.val))
+        if hp >= 0.995:
+            return False
+
+        vis_alpha = max(0.0, 1.0 - hp)
+        pill_x = (self.cur_win_w - self.pill_w) / 2.0
+        pill_y = MARGIN_TOP - (PILL_H + MARGIN_TOP + 6) * (hp ** 1.45)
+
+        p = self.pal
+        is_light = p["is_light"]
+        op = p["opacity"]
+        gr, gg, gb = p["glass_rgb"]
+        br, bg, bb = p["border_rgb"]
+        fr, fg, fb = p["fg_rgb"]
+        ar, ag, ab = p["accent_rgb"]
+
+        # Drop shadow + Frosted pill
+        rounded_rect(cr, pill_x, pill_y + 2, self.pill_w, PILL_H, PILL_H / 2.0)
+        cr.set_source_rgba(0.0, 0.0, 0.0, (0.18 if is_light else 0.36) * vis_alpha)
+        cr.fill()
+
+        rounded_rect(cr, pill_x, pill_y, self.pill_w, PILL_H, PILL_H / 2.0)
+        cr.set_source_rgba(gr, gg, gb, min(0.95, op + 0.06) * vis_alpha)
+        cr.fill_preserve()
+
+        cr.set_line_width(1.0)
+        cr.set_source_rgba(br, bg, bb, 0.14 * vis_alpha)
+        cr.stroke()
+
+        for seg in self.segments:
+            sx, sw = seg["x"], seg["w"]
+            is_hov = (seg["id"] == self.hover_seg)
+            if is_hov or seg["active"]:
+                rounded_rect(cr, sx, pill_y + 4, sw, PILL_H - 8, 12.0)
+                if seg["warn"] is not None:
+                    wr, wg, wb = seg["warn"]
+                    cr.set_source_rgba(wr, wg, wb, (0.26 if is_hov else 0.18) * vis_alpha)
+                elif seg["active"]:
+                    cr.set_source_rgba(ar, ag, ab, (0.28 if is_hov else 0.18) * vis_alpha)
+                else:
+                    cr.set_source_rgba(br, bg, bb, 0.12 * vis_alpha)
+                cr.fill()
+
+            lay = PangoCairo.create_layout(cr)
+            lay.set_font_description(Pango.FontDescription("Inter Medium 9.5"))
+            lay.set_text(seg["text"], -1)
+            tw, th = lay.get_pixel_size()
+            cr.move_to(sx + (sw - tw) / 2.0, pill_y + (PILL_H - th) / 2.0)
+            if seg["warn"] is not None:
+                wr, wg, wb = seg["warn"]
+                cr.set_source_rgba(wr, wg, wb, 0.96 * vis_alpha)
+            else:
+                cr.set_source_rgba(fr, fg, fb, 0.94 * vis_alpha)
+            PangoCairo.show_layout(cr, lay)
+
+        return False
+
+
+if __name__ == "__main__":
+    lf = open(LOCK_FILE, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except IOError:
+        sys.exit(0)
+    win = TopDynamicIsland()
+    Gtk.main()
+EOF
+chmod +x /usr/local/lib/refraction/refraction-topbar.py
+
+# Auto-disable Caffeine if battery drops <= 20% while discharging
+python3 - << 'PYEOF'
+import os
+p = "/usr/local/lib/refraction/refraction-battery-guard.py"
+if os.path.exists(p):
+    with open(p, "r", encoding="utf-8") as f:
+        src = f.read()
+    if "refraction-caffeine.on" not in src:
+        hook = '''                    warned_20 = True
+                    cflag = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "refraction-caffeine.on")
+                    if os.path.exists(cflag):
+                        try:
+                            os.unlink(cflag)
+                        except Exception:
+                            pass
+                        subprocess.Popen(["systemctl", "--user", "start", "refraction-idle.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'''
+        src = src.replace("                    warned_20 = True", hook, 1)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(src)
+PYEOF
+
+# ------------------------------------------------------------------------------
+# 5. Full Dark/Light Theme Unification (Wi-Fi, Bluetooth, Power & Studio Apply)
+# ------------------------------------------------------------------------------
+echo "==> [5/6] Unifying Dark & Light theme across Wi-Fi, Bluetooth, Power & Studio..."
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-power.py
+#!/usr/bin/env python3
+import subprocess
+import sys
+import gi
+
+sys.path.insert(0, "/usr/local/lib/refraction")
+import refraction_theme
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, Gdk, GtkLayerShell
+
+
+class PowerOverlay(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.pal = refraction_theme.get_palette()
+        self.set_title("refraction-power")
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_anchor(self, edge, True)
+        GtkLayerShell.set_namespace(self, "refraction-power")
         try:
             GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         except Exception:
@@ -1843,509 +1320,278 @@ class SignInWindow(Gtk.Window):
 
         self.apply_css()
 
-        overlay = Gtk.Overlay()
-        self.add(overlay)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.CENTER)
+        self.add(outer)
 
-        bg_box = Gtk.Box()
-        bg_box.get_style_context().add_class("signin-bg")
-        wp = get_blurred_wallpaper(self.pal)
-        if wp:
-            try:
-                display = Gdk.Display.get_default()
-                mon = display.get_primary_monitor() or display.get_monitor(0)
-                geo = mon.get_geometry()
-                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(wp, geo.width, geo.height, False)
-                bg_box.pack_start(Gtk.Image.new_from_pixbuf(pb), True, True, 0)
-            except Exception:
-                pass
-        overlay.add(bg_box)
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.card.set_size_request(380, -1)
+        self.card.get_style_context().add_class("pw-card")
+        outer.pack_start(self.card, False, False, 0)
 
-        scrim = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        scrim.get_style_context().add_class("signin-scrim")
-        overlay.add_overlay(scrim)
+        title = Gtk.Label(label="Power")
+        title.get_style_context().add_class("pw-title")
+        self.card.pack_start(title, False, False, 0)
 
-        # Top status pill (Wi-Fi + Battery %)
-        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        top_bar.set_margin_top(18)
-        top_bar.set_margin_end(24)
-        self.status_lbl = Gtk.Label(label="")
-        self.status_lbl.get_style_context().add_class("signin-pill")
-        top_bar.pack_end(self.status_lbl, False, False, 0)
-        scrim.pack_start(top_bar, False, False, 0)
-
-        # Clock & Date
-        clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        clock_box.set_halign(Gtk.Align.CENTER)
-        clock_box.set_margin_top(26)
-        self.time_lbl = Gtk.Label()
-        self.time_lbl.get_style_context().add_class("signin-time")
-        self.date_lbl = Gtk.Label()
-        self.date_lbl.get_style_context().add_class("signin-date")
-        clock_box.pack_start(self.time_lbl, False, False, 0)
-        clock_box.pack_start(self.date_lbl, False, False, 0)
-        scrim.pack_start(clock_box, False, False, 0)
-
-        # Center User Card
-        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        center.set_halign(Gtk.Align.CENTER)
-        center.set_valign(Gtk.Align.CENTER)
-
-        avatar = Gtk.Label(label=self.display_name[:1].upper())
-        avatar.set_size_request(86, 86)
-        avatar.set_halign(Gtk.Align.CENTER)
-        avatar.get_style_context().add_class("signin-avatar")
-        center.pack_start(avatar, False, False, 0)
-
-        name_lbl = Gtk.Label(label=self.display_name)
-        name_lbl.get_style_context().add_class("signin-name")
-        center.pack_start(name_lbl, False, False, 0)
-
-        entry_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        entry_row.set_halign(Gtk.Align.CENTER)
-        self.pw_entry = Gtk.Entry()
-        self.pw_entry.set_visibility(False)
-        self.pw_entry.set_width_chars(22)
-        self.pw_entry.set_placeholder_text("Password")
-        self.pw_entry.get_style_context().add_class("signin-entry")
-        self.pw_entry.connect("activate", self.on_submit)
-        entry_row.pack_start(self.pw_entry, False, False, 0)
-
-        self.eye_btn = Gtk.Button(label="👁")
-        self.eye_btn.set_tooltip_text("Show / Hide Password")
-        self.eye_btn.get_style_context().add_class("signin-eye")
-        self.eye_btn.connect("clicked", self.on_toggle_eye)
-        entry_row.pack_start(self.eye_btn, False, False, 0)
-
-        go_btn = Gtk.Button(label="→")
-        go_btn.get_style_context().add_class("signin-go")
-        go_btn.connect("clicked", self.on_submit)
-        entry_row.pack_start(go_btn, False, False, 0)
-        center.pack_start(entry_row, False, False, 4)
-
-        self.caps_lbl = Gtk.Label(label="")
-        self.caps_lbl.get_style_context().add_class("signin-caps")
-        center.pack_start(self.caps_lbl, False, False, 0)
-
-        self.err_lbl = Gtk.Label(label="")
-        self.err_lbl.get_style_context().add_class("signin-err")
-        center.pack_start(self.err_lbl, False, False, 0)
-        scrim.pack_start(center, True, True, 0)
-
-        # Bottom-right power controls
-        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        bottom.set_halign(Gtk.Align.END)
-        bottom.set_margin_end(28)
-        bottom.set_margin_bottom(24)
-        for label, cmd in (
-            ("Sleep", ["systemctl", "suspend"]),
-            ("Restart", ["/usr/local/bin/refraction-shutdown-ui", "reboot"]),
-            ("Shut Down", ["/usr/local/bin/refraction-shutdown-ui", "poweroff"]),
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row.set_homogeneous(True)
+        for label, cmd, danger in (
+            ("Lock", ["/usr/local/bin/refraction-lock"], False),
+            ("Sleep", ["systemctl", "suspend"], False),
+            ("Restart", ["/usr/local/bin/refraction-shutdown-ui", "reboot"], False),
+            ("Shut Down", ["/usr/local/bin/refraction-shutdown-ui", "poweroff"], True),
         ):
             btn = Gtk.Button(label=label)
-            btn.get_style_context().add_class("signin-power")
-            btn.connect("clicked", lambda b, c=cmd: subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-            bottom.pack_start(btn, False, False, 0)
-        scrim.pack_end(bottom, False, False, 0)
+            btn.get_style_context().add_class("pw-btn")
+            if danger:
+                btn.get_style_context().add_class("pw-danger")
+            btn.connect("clicked", self.on_run, cmd)
+            row.pack_start(btn, True, True, 0)
+        self.card.pack_start(row, False, False, 0)
 
-        self.connect("draw", self.on_first_draw)
-        self.connect("key-press-event", self.on_key_press)
-        km = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
-        if km is not None:
-            km.connect("state-changed", lambda k: self.update_caps_lock())
+        cancel = Gtk.Button(label="Cancel")
+        cancel.get_style_context().add_class("pw-cancel")
+        cancel.connect("clicked", lambda b: Gtk.main_quit())
+        self.card.pack_end(cancel, False, False, 0)
 
-        self.update_clock()
-        self.update_caps_lock()
-        self.refresh_status_async()
-        GLib.timeout_add_seconds(5, self.update_clock)
-        GLib.timeout_add_seconds(15, self.refresh_status_async)
+        self.connect("button-press-event", self.on_bg_click)
+        self.connect("key-press-event", self.on_key)
         self.show_all()
-        GLib.idle_add(self.pw_entry.grab_focus)
 
     def apply_css(self):
         p = self.pal
-        ar, ag, ab = [int(c * 255) for c in p["accent_rgb"]]
         provider = Gtk.CssProvider()
         css = f"""
-        window, .signin-bg {{ background-color: {p['win_bg']}; }}
-        .signin-scrim {{ background-color: {p['scrim_css']}; }}
-        .signin-pill {{
-            background: {p['glass_css']};
+        window {{ background-color: rgba(8, 12, 18, 0.36); }}
+        .pw-card {{
+            background-color: {p['glass_css']};
             border: 1px solid {p['border_css']};
-            border-radius: 12px;
-            padding: 5px 12px;
-            font-family: "Inter", sans-serif;
-            font-size: 12px;
-            color: {p['fg']};
+            border-radius: {p['radius']}px;
+            padding: 20px;
+            box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
         }}
-        .signin-time {{ font-family: "Inter", sans-serif; font-size: 62px; font-weight: 300; color: {p['fg']}; }}
-        .signin-date {{ font-family: "Inter", sans-serif; font-size: 15px; color: {p['sub']}; }}
-        .signin-avatar {{
-            background: rgba({ar},{ag},{ab},0.26);
-            border: 1px solid {p['border_css']};
-            border-radius: 43px;
-            font-family: "Inter", sans-serif;
-            font-size: 34px;
-            font-weight: 500;
-            color: {p['fg']};
-        }}
-        .signin-name {{ font-family: "Inter", sans-serif; font-size: 22px; font-weight: 500; color: {p['fg']}; margin-bottom: 4px; }}
-        .signin-entry {{
-            background: {p['glass_css']};
+        .pw-title {{ font-family: "Inter", sans-serif; font-size: 16px; font-weight: 600; color: {p['fg']}; }}
+        .pw-btn {{
+            background: {p['card_css']};
             color: {p['fg']};
             border: 1px solid {p['border_css']};
-            border-radius: 10px;
-            padding: 9px 14px;
-            font-family: "Inter", sans-serif;
-            font-size: 14px;
-        }}
-        .signin-entry:focus {{ border-color: {p['accent']}; }}
-        .signin-eye {{
-            background: {p['glass_css']};
-            color: {p['sub']};
-            border: 1px solid {p['border_css']};
-            border-radius: 10px;
-            padding: 8px 11px;
-            box-shadow: none;
-        }}
-        .signin-eye:hover {{ color: {p['fg']}; border-color: {p['accent']}; }}
-        .signin-go {{
-            background: {p['accent']};
-            color: {p['accent_fg']};
-            border: none;
-            border-radius: 10px;
-            padding: 8px 15px;
-            font-size: 15px;
-            font-weight: 700;
-            box-shadow: none;
-        }}
-        .signin-caps {{ font-family: "Inter", sans-serif; font-size: 12px; color: #fbbf24; min-height: 16px; }}
-        .signin-err {{ font-family: "Inter", sans-serif; font-size: 12.5px; color: #f87171; min-height: 18px; }}
-        .signin-power {{
-            background: {p['glass_css']};
-            color: {p['fg']};
-            border: 1px solid {p['border_css']};
-            border-radius: 10px;
-            padding: 6px 14px;
+            border-radius: 11px;
+            padding: 12px 6px;
             font-family: "Inter", sans-serif;
             font-size: 12.5px;
+            font-weight: 500;
+            box-shadow: none;
+            transition: all 110ms ease;
+        }}
+        .pw-btn:hover {{ background: {p['card_hover_css']}; border-color: {p['accent']}; }}
+        .pw-danger:hover {{ background: rgba(220, 38, 38, 0.28); border-color: rgba(239, 68, 68, 0.65); }}
+        .pw-cancel {{
+            background: transparent;
+            color: {p['sub']};
+            border: 1px solid {p['border_css']};
+            border-radius: 9px;
+            padding: 6px;
+            font-family: "Inter", sans-serif;
+            font-size: 12px;
             box-shadow: none;
         }}
-        .signin-power:hover {{ background: {p['card_hover_css']}; border-color: {p['accent']}; }}
+        .pw-cancel:hover {{ color: {p['fg']}; background: {p['card_css']}; }}
         """
         provider.load_from_data(css.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-    def on_first_draw(self, widget, cr):
-        if not self.painted_once:
-            self.painted_once = True
-            try:
-                with open(READY_FILE, "w", encoding="utf-8") as f:
-                    f.write("ready\n")
-            except Exception:
-                pass
+    def on_run(self, btn, cmd):
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        Gtk.main_quit()
+
+    def on_bg_click(self, widget, event):
+        coords = self.card.translate_coordinates(self, 0, 0)
+        if coords is not None:
+            cx, cy = coords
+            alloc = self.card.get_allocation()
+            if not (cx <= event.x <= cx + alloc.width and cy <= event.y <= cy + alloc.height):
+                Gtk.main_quit()
+                return True
         return False
 
-    def on_key_press(self, widget, event):
-        GLib.idle_add(self.update_caps_lock)
-        # Swallow shell shortcuts while locked
-        if event.state & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD1_MASK):
-            return True
-        if event.keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Print, Gdk.KEY_Sys_Req):
-            return True
-        return False
-
-    def on_toggle_eye(self, btn):
-        self.pw_shown = not self.pw_shown
-        self.pw_entry.set_visibility(self.pw_shown)
-        self.pw_entry.grab_focus()
-
-    def update_caps_lock(self):
-        try:
-            km = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
-            on = km.get_caps_lock_state() if km is not None else False
-            self.caps_lbl.set_text("Caps Lock is ON" if on else "")
-        except Exception:
-            pass
-        return False
-
-    def refresh_status_async(self):
-        if self.unlocking:
-            return False
-        def worker():
-            txt = read_status_summary()
-            GLib.idle_add(self.status_lbl.set_text, txt)
-        threading.Thread(target=worker, daemon=True).start()
-        return True
-
-    def update_clock(self):
-        if self.unlocking:
-            return False
-        self.time_lbl.set_text(time.strftime("%H:%M"))
-        self.date_lbl.set_text(time.strftime("%A, %d %B"))
-        return True
-
-    def on_submit(self, widget):
-        if self.checking or self.unlocking:
-            return
-        pw = self.pw_entry.get_text()
-        self.checking = True
-        self.pw_entry.set_sensitive(False)
-        self.err_lbl.set_text("")
-
-        def worker():
-            ok = verify_linux_password(self.username, pw)
-            GLib.idle_add(self.on_auth_done, ok)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def on_auth_done(self, ok):
-        self.checking = False
-        if ok:
-            self.unlocking = True
-            GLib.timeout_add(16, self.fade_out_step)
-        else:
-            self.pw_entry.set_sensitive(True)
-            self.pw_entry.set_text("")
-            self.err_lbl.set_text("Incorrect password. Please try again.")
-            self.pw_entry.grab_focus()
-        return False
-
-    def fade_out_step(self):
-        self.fade_alpha -= 0.09
-        if self.fade_alpha <= 0.0:
+    def on_key(self, widget, event):
+        if event.keyval == Gdk.KEY_Escape:
             Gtk.main_quit()
-            return False
-        self.set_opacity(max(0.0, self.fade_alpha))
-        return True
+            return True
+        return False
 
 
 if __name__ == "__main__":
-    try:
-        if os.path.exists(READY_FILE):
-            os.unlink(READY_FILE)
-    except Exception:
-        pass
-    lf = open(LOCK_FILE, "w", encoding="utf-8")
-    try:
-        fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except IOError:
-        sys.exit(0)
-    win = SignInWindow()
+    win = PowerOverlay()
     Gtk.main()
 EOF
-chmod +x /usr/local/lib/refraction/refraction-signin.py
+chmod +x /usr/local/lib/refraction/refraction-power.py
 
-# Lock wrapper with --sync mode for swayidle before-sleep (prevents lid-wake desktop flash)
-cat << 'EOF' > /usr/local/bin/refraction-lock
-#!/bin/bash
-READY="${XDG_RUNTIME_DIR:-/tmp}/refraction-signin.ready"
-if [ "${1:-}" = "--sync" ]; then
-  rm -f "$READY"
-  /usr/local/lib/refraction/refraction-signin.py >/dev/null 2>&1 &
-  for _ in $(seq 1 30); do
-    [ -f "$READY" ] && break
-    sleep 0.05
-  done
-  exit 0
-fi
-exec /usr/local/lib/refraction/refraction-signin.py "$@"
-EOF
-chmod +x /usr/local/bin/refraction-lock
-
-# ------------------------------------------------------------------------------
-# 5. Low-Battery Guard Daemon (20% / 10% Alerts + Safe 5% Auto-Suspend)
-# ------------------------------------------------------------------------------
-echo "==> [5/6] Installing Low-Battery Guard daemon..."
-
-cat << 'EOF' > /usr/local/lib/refraction/refraction-battery-guard.py
-#!/usr/bin/env python3
-import glob
+# Theme Wi-Fi, Bluetooth & Refraction Studio dynamically from refraction_theme.py
+python3 - << 'PYEOF'
 import os
-import subprocess
-import time
+import re
 
+def inject_theme_header(path, css_builder):
+    if not os.path.exists(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        src = f.read()
+    if "refraction_theme" not in src:
+        src = src.replace("import gi", 'import sys\nsys.path.insert(0, "/usr/local/lib/refraction")\nimport refraction_theme\nimport gi', 1)
+    if re.search(r"    def apply_css\(self\):", src):
+        src = re.sub(r"    def apply_css\(self\):[\s\S]*?(?=\n    def |\nclass |\nif __name__)", css_builder, src, count=1)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(src)
 
-def read_battery():
-    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
-        try:
-            cap = int(open(os.path.join(bat, "capacity"), encoding="utf-8").read().strip())
-            status = open(os.path.join(bat, "status"), encoding="utf-8").read().strip()
-            return cap, status
-        except Exception:
-            continue
-    return None, None
+wifi_bt_css = '''    def apply_css(self):
+        p = refraction_theme.get_palette()
+        provider = Gtk.CssProvider()
+        css = f"""
+        window {{ background-color: {p['win_bg']}; color: {p['fg']}; font-family: "Inter", sans-serif; }}
+        headerbar {{ background: {p['header_bg']}; color: {p['fg']}; border-bottom: 1px solid {p['border_css']}; box-shadow: none; }}
+        list, listbox, row {{ background: transparent; color: {p['fg']}; }}
+        row {{ border-radius: 10px; padding: 6px; margin: 2px 0; }}
+        row:hover {{ background: {p['card_hover_css']}; }}
+        entry {{ background: {p['input_bg']}; color: {p['fg']}; border: 1px solid {p['border_css']}; border-radius: 9px; padding: 6px 10px; }}
+        entry:focus {{ border-color: {p['accent']}; }}
+        button {{ background: {p['input_bg']}; color: {p['fg']}; border: 1px solid {p['border_css']}; border-radius: 9px; padding: 6px 12px; box-shadow: none; transition: all 110ms ease; }}
+        button:hover {{ background: {p['card_hover_css']}; border-color: {p['accent']}; }}
+        button:active {{ opacity: 0.82; }}
+        label {{ color: {p['fg']}; }}
+        """
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+'''
 
+inject_theme_header("/usr/local/lib/refraction/refraction-wifi.py", wifi_bt_css)
+inject_theme_header("/usr/local/lib/refraction/refraction-bluetooth.py", wifi_bt_css)
+PYEOF
 
-def notify(urgency, title, body):
-    subprocess.Popen(
-        ["notify-send", "-u", urgency, "-t", "6000", title, body],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+# Cleanly update refraction-apply-theme to signal all v2.2 native services & sync Studio widget toggles
+python3 - << 'PYEOF'
+import os
 
-
-def main():
-    warned_20 = False
-    warned_10 = False
-    while True:
-        cap, status = read_battery()
-        if cap is not None:
-            if status != "Discharging":
-                warned_20 = False
-                warned_10 = False
-            else:
-                if cap <= 5:
-                    notify("critical", "Battery Critical (5%)", "Suspending laptop to protect your open work...")
-                    time.sleep(3)
-                    subprocess.Popen(["systemctl", "suspend"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    time.sleep(60)
-                elif cap <= 10 and not warned_10:
-                    warned_10 = True
-                    warned_20 = True
-                    notify("critical", f"Battery Very Low ({cap}%)", "Plug in your charger soon.")
-                elif cap <= 20 and not warned_20:
-                    warned_20 = True
-                    notify("normal", f"Battery Low ({cap}%)", "Consider connecting power.")
-        time.sleep(45)
-
-
-if __name__ == "__main__":
-    main()
-EOF
-chmod +x /usr/local/lib/refraction/refraction-battery-guard.py
+p = "/usr/local/bin/refraction-apply-theme"
+if os.path.exists(p):
+    with open(p, "r", encoding="utf-8") as f:
+        src = f.read()
+    src = src.replace("refraction-autohide.py", "refraction-topbar.py")
+    if "refraction-start-nightlight" not in src:
+        src = src.rstrip() + '\n\n# v2.2.0 live signal sync\nimport subprocess as _sp\nfor _p in ("refraction-dock.py", "refraction-topbar.py", "refraction-osd.py", "refraction-desktop-menu.py"):\n    _sp.run(["pkill", "-SIGHUP", "-f", _p], stderr=_sp.DEVNULL)\n_sp.Popen(["/usr/local/bin/refraction-start-nightlight"], stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)\n'
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
+PYEOF
 
 # ------------------------------------------------------------------------------
-# 6. Fix systemd --user Supervision, Nice=-5 Limits, Studio Toggles & Teardown
+# 6. Wire Native Top Island, DISPLAY Import & Edge/Thunar Preload Into Session
 # ------------------------------------------------------------------------------
-echo "==> [6/6] Fixing systemd --user supervision, Nice=-5 & clean session teardown..."
+echo "==> [6/6] Updating systemd --user units, session boot & Win+B shortcut..."
 
-cat << 'EOF' > /etc/systemd/user.conf.d/99-refraction-nice.conf
-[Manager]
-DefaultLimitNICE=-10
-EOF
-
-cat << 'EOF' > /etc/systemd/user/refraction-session.target
+cat << 'EOF' > /etc/systemd/user/refraction-topbar.service
 [Unit]
-Description=Refraction OS Desktop Shell Target
-Wants=refraction-dock.service refraction-topbar.service refraction-launcher.service refraction-osd.service refraction-swaync.service refraction-clock.service refraction-focus.service refraction-desktop-menu.service refraction-thunar.service refraction-polkit.service refraction-idle.service refraction-battery.service
-EOF
-
-cat << 'EOF' > /etc/systemd/user/refraction-dock.service
-[Unit]
-Description=Refraction OS 60 FPS Taskbar & Dock
+Description=Refraction OS Native 60 FPS Top Dynamic Island
 PartOf=refraction-session.target
 After=refraction-session.target
 
 [Service]
 Nice=-5
-ExecStart=/usr/local/lib/refraction/refraction-dock.py
+ExecStart=/usr/local/lib/refraction/refraction-topbar.py
 Restart=on-failure
 RestartSec=1
 EOF
 
-cat << 'EOF' > /etc/systemd/user/refraction-launcher.service
+cat << 'EOF' > /etc/systemd/user/refraction-thunar.service
 [Unit]
-Description=Refraction OS Start Menu Daemon
+Description=Thunar Fast-Open File Manager Daemon
 PartOf=refraction-session.target
 After=refraction-session.target
 
 [Service]
-Nice=-5
-ExecStart=/usr/local/lib/refraction/refraction-launcher.py --daemon
-Restart=on-failure
-RestartSec=1
-EOF
-
-# Allow Refraction Studio pkill (SIGTERM=143) to toggle Clock/Focus off cleanly without respawn
-cat << 'EOF' > /etc/systemd/user/refraction-clock.service
-[Unit]
-Description=Refraction OS Desktop Clock Widget
-PartOf=refraction-session.target
-After=refraction-session.target
-
-[Service]
-ExecStart=/usr/local/lib/refraction/clock-widget.py
-SuccessExitStatus=143
+Environment=GDK_BACKEND=wayland
+Environment=NO_AT_BRIDGE=1
+ExecStart=/usr/bin/thunar --daemon
 Restart=on-failure
 RestartSec=2
 EOF
 
-cat << 'EOF' > /etc/systemd/user/refraction-focus.service
-[Unit]
-Description=Refraction OS Focus Card Widget
-PartOf=refraction-session.target
-After=refraction-session.target
+# Ordered session boot: imports DISPLAY + WAYLAND_DISPLAY into systemd --user, launches Edge Startup Boost
+cat << 'EOF' > /usr/local/bin/refraction-session-start
+#!/bin/bash
+# 1. Open fullscreen Sign-In screen immediately on Frame 0
+/usr/local/lib/refraction/refraction-signin.py &
+sleep 0.2
 
-[Service]
-ExecStart=/usr/local/lib/refraction/focus-widget.py
-SuccessExitStatus=143
-Restart=on-failure
-RestartSec=2
-EOF
-
-cat << 'EOF' > /etc/systemd/user/refraction-idle.service
-[Unit]
-Description=Swayidle Auto-Lock & Synchronous Sleep Lock
-PartOf=refraction-session.target
-After=refraction-session.target
-
-[Service]
-ExecStart=/usr/bin/swayidle -w timeout 600 '/usr/local/bin/refraction-lock' before-sleep '/usr/local/bin/refraction-lock --sync'
-Restart=on-failure
-RestartSec=2
-EOF
-
-cat << 'EOF' > /etc/systemd/user/refraction-battery.service
-[Unit]
-Description=Refraction OS Low-Battery Guard
-PartOf=refraction-session.target
-After=refraction-session.target
-
-[Service]
-ExecStart=/usr/local/lib/refraction/refraction-battery-guard.py
-Restart=on-failure
-RestartSec=5
-EOF
-
-# Clean session teardown in .bash_profile (stops user services immediately when Wayfire exits)
-cat << 'EOF' > /etc/skel/.bash_profile
-[ -f ~/.profile ] && . ~/.profile
-[ -f ~/.bashrc ] && . ~/.bashrc
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
-  export XDG_CURRENT_DESKTOP=wayfire
-  export XDG_SESSION_TYPE=wayland
-  export GDK_BACKEND=wayland
-  export MOZ_ENABLE_WAYLAND=1
-  export NO_AT_BRIDGE=1
-  export LIBVA_DRIVER_NAME=radeonsi
-  export VDPAU_DRIVER=radeonsi
-  export AMD_VULKAN_ICD=RADV
-  export MESA_SHADER_CACHE_MAX_SIZE=2G
-  export mesa_glthread=true
-  export XCURSOR_SIZE=24
-  clear
-  if nice -n -5 true 2>/dev/null; then
-    nice -n -5 wayfire >/dev/null 2>&1
-  else
-    wayfire >/dev/null 2>&1
-  fi
-  systemctl --user stop refraction-session.target >/dev/null 2>&1 || true
-  exit 0
+# 2. Ensure WAYFIRE_SOCKET & XWayland DISPLAY are resolved and exported into systemd --user
+if [ -z "${WAYFIRE_SOCKET:-}" ]; then
+  WAYFIRE_SOCKET=$(ls -1 /run/user/"$(id -u)"/wayfire-wayland-*.socket /tmp/wayfire-wayland-*.socket 2>/dev/null | tail -n 1 || true)
+  export WAYFIRE_SOCKET
 fi
-EOF
-cp /etc/skel/.bash_profile "$USER_HOME/.bash_profile"
-chown "$USER_NAME:$USER_NAME" "$USER_HOME/.bash_profile"
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
+  export DISPLAY="${XDISP:-:0}"
+fi
 
-systemctl daemon-reload
+systemctl --user import-environment \
+  WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE \
+  DBUS_SESSION_BUS_ADDRESS LIBVA_DRIVER_NAME VDPAU_DRIVER AMD_VULKAN_ICD \
+  MESA_SHADER_CACHE_MAX_SIZE mesa_glthread XCURSOR_SIZE 2>/dev/null || true
+
+dbus-update-activation-environment --systemd \
+  WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE >/dev/null 2>&1 || true
+
+# 3. Wallpaper & GTK/gsettings sync
+/usr/local/bin/refraction-init-session &
+WP=$(python3 - << 'PYEOF'
+import json, os
+p = os.path.expanduser("~/.config/refraction/theme.json")
+wp = "/usr/share/refraction/wallpapers/misty-forest.png"
+if os.path.exists(p):
+    try:
+        wp = os.path.expanduser(json.load(open(p, encoding="utf-8")).get("wallpaper", wp))
+    except Exception:
+        pass
+print(wp if os.path.exists(wp) else "/usr/share/refraction/wallpapers/misty-forest.png")
+PYEOF
+)
+pkill -x swaybg 2>/dev/null || true
+swaybg -i "$WP" -m fill >/dev/null 2>&1 &
+sleep 0.15
+
+# 4. Start all self-healing shell services
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user restart refraction-session.target 2>/dev/null || true
+
+# 5. Restore Night Light, warm Files/Edge in RAM, and activate Edge Startup Boost
+/usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
+ionice -c 3 nice -n 19 /usr/local/lib/refraction/refraction-preloader.py >/dev/null 2>&1 &
+/usr/local/bin/refraction-edge-boost >/dev/null 2>&1 &
+EOF
+chmod +x /usr/local/bin/refraction-session-start
+
+# Update Win+B bars toggle in wayfire.ini to signal refraction-topbar.py + refraction-dock.py
+for wf in "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini"; do
+  if [ -f "$wf" ]; then
+    sed -i 's|refraction-autohide.py|refraction-topbar.py|g' "$wf"
+  fi
+done
+
 chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
 
-# Syntax-check every updated Python file before completing
+# Syntax-check every updated Python script before finishing
 python3 -m py_compile \
+  /usr/local/lib/refraction/refraction-topbar.py \
   /usr/local/lib/refraction/refraction-dock.py \
-  /usr/local/lib/refraction/refraction-launcher.py \
-  /usr/local/lib/refraction/refraction-signin.py \
+  /usr/local/lib/refraction/refraction-shutdown-ui.py \
+  /usr/local/lib/refraction/refraction-power.py \
+  /usr/local/lib/refraction/refraction-wifi.py \
+  /usr/local/lib/refraction/refraction-bluetooth.py \
   /usr/local/lib/refraction/refraction-battery-guard.py \
-  /usr/local/bin/refraction-dock-app
+  /usr/local/lib/refraction/refraction-preloader.py
 
-echo "=== [Refraction OS v2.1.0] Installed cleanly — click Restart Now to apply all hardening & Peek fixes! ==="
+echo "=== [Refraction OS v2.2.0] Installed cleanly — click Restart Now to boot into v2.2! ==="
