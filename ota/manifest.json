@@ -1,10 +1,9 @@
 {
-  "version": "2.2.1",
-  "title": "Refraction OS 2.2.1 — Ribbon Removal & Seamless AMD Boot",
-  "requires_reboot": true,
+  "version": "2.2.3",
+  "title": "Refraction OS 2.2.3 — Native SumatraPDF Viewer",
+  "requires_reboot": false,
   "changelog": [
-    "Removed Wayfire's oversized ribbon from Microsoft Edge, Brave, Gemini & Terminal and enabled native tab-bar controls across profiles",
-    "Slimmed remaining legacy app titlebars (Files, VLC) to a sleek 22px matching dark strip",
-    "Enabled early amdgpu KMS and amdgpu.seamless=1 to reduce pre-boot black flicker and printed UEFI Direct Boot diagnostics"
+    "Installed official native Linux SumatraPDF (Debian 13 Trixie .deb) and completely purged Evince",
+    "Updated Dock, Start Menu, RAM preloader, and default PDF/EPUB/DjVu/XPS file associations to SumatraPDF"
   ]
 }
