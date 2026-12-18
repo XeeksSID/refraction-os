@@ -1,11 +1,11 @@
 {
-  "version": "1.2.0",
-  "title": "Refraction OS 1.2 — Full 8GB RAM, Radeon R5 iGPU & Taskbar Peek",
+  "version": "2.0.0",
+  "title": "Refraction OS 2.0 — Solid Shell, Fixed Peek & HDD Protection",
   "requires_reboot": true,
   "changelog": [
-    "Unlocked full AMD Radeon R5 iGPU acceleration (GPU rasterization, OOP canvas, VA-API decode, threaded Mesa GL & 2 GB shader cache across Brave, Edge, Gemini & VLC)",
-    "Full 8 GB RAM utilization: RAM-backed browser disk caches (/dev/shm), 1.6 GB SysMain-style preloader, ZRAM zstd pool, MGLRU, earlyoom & Toshiba HDD anti-head-parking TLP tuning",
-    "Added Windows 11 Taskbar Peek hover cards with live Aero Peek, far-right Desktop Peek sliver, damped spring physics & 0 Hz zero-idle-CPU dock",
-    "Added click-through Volume & Brightness OSD HUD and prioritized Wayfire/Dock CPU scheduling"
+    "Fixed Taskbar Peek hiding the dock (3 discrete static Wayland input regions, protected hover bridge & calm non-flickering Peek cards)",
+    "Protected 5400 RPM HDD: removed duplicate preload, switched to idle-only 450 MB once-per-boot warmer, LZ4 ZRAM, RAM-only journald, ext4 commit=60, post-sleep APM hook & auto browser RAM-cache cleanup",
+    "Migrated all shell daemons to self-healing systemd --user services and restored swayidle auto-lock, lxpolkit & Night Light persistence",
+    "Added shared Dark/Light theme engine, desktop right-click menu, frosted Win+Tab Window Overview, touchpad palm rejection & Start double-toggle fix"
   ]
 }
