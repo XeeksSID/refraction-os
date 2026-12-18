@@ -1,11 +1,11 @@
 {
-  "version": "2.0.0",
-  "title": "Refraction OS 2.0 — Solid Shell, Fixed Peek & HDD Protection",
+  "version": "2.1.0",
+  "title": "Refraction OS 2.1 — Two-Window Peek Fix & Core Hardening",
   "requires_reboot": true,
   "changelog": [
-    "Fixed Taskbar Peek hiding the dock (3 discrete static Wayland input regions, protected hover bridge & calm non-flickering Peek cards)",
-    "Protected 5400 RPM HDD: removed duplicate preload, switched to idle-only 450 MB once-per-boot warmer, LZ4 ZRAM, RAM-only journald, ext4 commit=60, post-sleep APM hook & auto browser RAM-cache cleanup",
-    "Migrated all shell daemons to self-healing systemd --user services and restored swayidle auto-lock, lxpolkit & Night Light persistence",
-    "Added shared Dark/Light theme engine, desktop right-click menu, frosted Win+Tab Window Overview, touchpad palm rejection & Start double-toggle fix"
+    "Permanently fixed Taskbar Peek hiding the dock by separating Peek into a dedicated Layer-Shell popup window + fixed Desktop Peek z-order restore",
+    "Upgraded Sign-In / Lock screen with Dark/Light sync, Caps Lock warning, Show Password toggle, Battery/Wi-Fi badge & synchronous before-sleep lock",
+    "Fixed systemd --user supervision (clean teardown, Studio widget toggles, native Nice=-5) and Start Menu CSS leak / focus-only launches",
+    "Silenced surprise Debian HDD timers, enabled 15-min Tab Sleeping in Brave/Edge, added PipeWire anti-crackle audio, crisp subpixel fonts & Low-Battery Guard"
   ]
 }
