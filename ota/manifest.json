@@ -1,11 +1,10 @@
 {
-  "version": "1.0.3",
-  "title": "Windows-Grade Boot, Sign-In & Instant Dock",
+  "version": "1.0.4",
+  "title": "Intellihide Island, Seamless Shutdown & RAM Preloader",
   "requires_reboot": true,
   "changelog": [
-    "Added Windows-11-style Sign-In & Lock screen with smooth dissolve onto a preloaded desktop (fixes double desktop flash)",
-    "Lenovo logo now appears ONLY on boot with fast initramfs; shutdown/restart shows only the clean dark spinner",
-    "Switched dock & top island to real-time Wayfire IPC events (<5ms reappear when closing maximized apps)",
-    "Switched Update Center to uncached GitHub API, added D: drive auto-mount (~/Data), brightness 5% floor, and removed leftover installer"
+    "True Intellihide for floating windows + compact 500px top island so close/minimize buttons are never blocked",
+    "Seamless shutdown & restart with identical spinner/font assets and zero tty1 code flash",
+    "Added adaptive RAM preloader (refraction-preloader + tuned preload + Thunar daemon) so frequent apps open faster off HDD"
   ]
 }
