@@ -1,213 +1,43 @@
 #!/bin/bash
 set -euo pipefail
 
-export DEBIAN_FRONTEND=noninteractive
 USER_NAME="${REFRACTION_USER:-$(ls -1 /home | head -n 1)}"
 USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
-USER_CFG="$USER_HOME/.config"
-SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v1.0.1] Applying Boot, Dock, Instant Start & Shutdown Fixes ==="
+echo "=== [Refraction OS v1.0.2] Fixing Start Menu Daemon & GTK/Autohide Lag ==="
 
 # ------------------------------------------------------------------------------
-# 1. Hide GRUB Menu, Silence Boot/Shutdown Code & Keep Lenovo Logo (Plymouth bgrt)
-# ------------------------------------------------------------------------------
-mkdir -p /etc/default/grub.d
-cat << 'EOF' > /etc/default/grub.d/99-refraction-boot.cfg
-GRUB_DEFAULT=0
-GRUB_TIMEOUT=0
-GRUB_TIMEOUT_STYLE=hidden
-GRUB_RECORDFAIL_TIMEOUT=0
-GRUB_DISABLE_OS_PROBER=true
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
-EOF
-
-# Suppress "Loading Linux..." and "Loading initial ramdisk..." GRUB lines
-if [ -f /etc/grub.d/10_linux ]; then
-  sed -i 's/quiet_boot="0"/quiet_boot="1"/g' /etc/grub.d/10_linux || true
-fi
-
-# Silence systemd shutdown broadcast & console spam
-if [ -f /etc/systemd/logind.conf ]; then
-  sed -i 's/^#*WallMessages=.*/WallMessages=no/' /etc/systemd/logind.conf
-  grep -q '^WallMessages=no' /etc/systemd/logind.conf || echo 'WallMessages=no' >> /etc/systemd/logind.conf
-fi
-if [ -f /etc/systemd/system.conf ]; then
-  sed -i 's/^#*LogLevel=.*/LogLevel=err/' /etc/systemd/system.conf
-  grep -q '^LogLevel=err' /etc/systemd/system.conf || echo 'LogLevel=err' >> /etc/systemd/system.conf
-fi
-
-# Switch Plymouth from old progress-bar theme to Lenovo BGRT logo + clean spinner
-if [ ! -d /usr/share/plymouth/themes/bgrt ]; then
-  apt-get update
-  apt-get install -y plymouth-themes
-fi
-
-# Remove Debian watermark underneath the Lenovo logo so boot/shutdown stays clean
-if [ -f /usr/share/plymouth/themes/spinner/watermark.png ]; then
-  python3 - << 'PYEOF'
-from PIL import Image
-Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save("/usr/share/plymouth/themes/spinner/watermark.png")
-PYEOF
-fi
-
-echo "==> Updating GRUB and initramfs (takes ~20 seconds)..."
-update-grub
-plymouth-set-default-theme -R bgrt
-
-# ------------------------------------------------------------------------------
-# 2. Silent Auto-Login Straight Into Wayfire (Eliminates CUI login: Prompt)
-# ------------------------------------------------------------------------------
-mkdir -p /etc/systemd/system/getty@tty1.service.d
-cat << EOF > /etc/systemd/system/getty@tty1.service.d/override.conf
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin $USER_NAME --noclear --skip-login --nonewline --noissue %I \$TERM
-Type=idle
-EOF
-
-touch "$USER_HOME/.hushlogin"
-chown "$USER_NAME:$USER_NAME" "$USER_HOME/.hushlogin"
-
-cat << 'EOF' > /etc/skel/.bash_profile
-[ -f ~/.profile ] && . ~/.profile
-[ -f ~/.bashrc ] && . ~/.bashrc
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
-  export XDG_CURRENT_DESKTOP=wayfire
-  export XDG_SESSION_TYPE=wayland
-  export GDK_BACKEND=wayland
-  export MOZ_ENABLE_WAYLAND=1
-  export XCURSOR_SIZE=24
-  clear
-  exec wayfire >/dev/null 2>&1
-fi
-EOF
-cp /etc/skel/.bash_profile "$USER_HOME/.bash_profile"
-chown "$USER_NAME:$USER_NAME" "$USER_HOME/.bash_profile"
-systemctl daemon-reload
-
-# ------------------------------------------------------------------------------
-# 3. Windows 11-Style Dark Shutdown / Restart Screen
-# ------------------------------------------------------------------------------
-cat << 'EOF' > /usr/local/lib/refraction/refraction-shutdown-ui.py
-#!/usr/bin/env python3
-import math
-import subprocess
-import sys
-import cairo
-import gi
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("GtkLayerShell", "0.1")
-gi.require_version("Pango", "1.0")
-gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gtk, GLib, GtkLayerShell, Pango, PangoCairo
-
-
-class ShutdownScreen(Gtk.Window):
-    def __init__(self, mode):
-        super().__init__()
-        self.mode = mode
-        self.label_text = "Restarting" if mode == "reboot" else "Shutting down"
-        self.angle = 0.0
-        self.alpha = 0.0
-
-        self.set_app_paintable(True)
-        self.set_decorated(False)
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
-            self.set_visual(visual)
-
-        GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_exclusive_zone(self, -1)
-        for edge in (
-            GtkLayerShell.Edge.TOP,
-            GtkLayerShell.Edge.BOTTOM,
-            GtkLayerShell.Edge.LEFT,
-            GtkLayerShell.Edge.RIGHT,
-        ):
-            GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_namespace(self, "refraction-shutdown")
-
-        self.connect("draw", self.on_draw)
-        GLib.timeout_add(16, self.on_tick)
-        GLib.timeout_add(550, self.trigger_power)
-
-    def on_tick(self):
-        self.angle = (self.angle + 0.11) % (2 * math.pi)
-        if self.alpha < 1.0:
-            self.alpha = min(1.0, self.alpha + 0.09)
-        self.queue_draw()
-        return True
-
-    def trigger_power(self):
-        cmd = ["systemctl", "reboot", "-i"] if self.mode == "reboot" else ["systemctl", "poweroff", "-i"]
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return False
-
-    def on_draw(self, widget, cr):
-        w = widget.get_allocated_width()
-        h = widget.get_allocated_height()
-
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.set_source_rgba(0.04, 0.05, 0.07, self.alpha)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-
-        cx, cy = w / 2.0, h / 2.0 - 18.0
-        radius = 18.0
-
-        # Subtle spinner track
-        cr.set_line_width(3.0)
-        cr.set_source_rgba(1, 1, 1, 0.14 * self.alpha)
-        cr.arc(cx, cy, radius, 0, 2 * math.pi)
-        cr.stroke()
-
-        # Smooth rotating Win11-style arc
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_source_rgba(0.92, 0.95, 0.98, 0.95 * self.alpha)
-        cr.arc(cx, cy, radius, self.angle, self.angle + 1.55)
-        cr.stroke()
-
-        # Centered status text
-        layout = PangoCairo.create_layout(cr)
-        layout.set_font_description(Pango.FontDescription("Inter 15"))
-        layout.set_text(self.label_text, -1)
-        tw, th = layout.get_pixel_size()
-        cr.move_to(cx - tw / 2.0, cy + 36.0)
-        cr.set_source_rgba(0.92, 0.95, 0.98, 0.92 * self.alpha)
-        PangoCairo.show_layout(cr, layout)
-        return False
-
-
-if __name__ == "__main__":
-    mode = sys.argv[1] if len(sys.argv) > 1 else "poweroff"
-    win = ShutdownScreen(mode)
-    win.show_all()
-    Gtk.main()
-EOF
-chmod +x /usr/local/lib/refraction/refraction-shutdown-ui.py
-
-cat << 'EOF' > /usr/local/bin/refraction-shutdown-ui
-#!/bin/bash
-exec /usr/local/lib/refraction/refraction-shutdown-ui.py "${1:-poweroff}"
-EOF
-chmod +x /usr/local/bin/refraction-shutdown-ui
-
-# Wire Power Overlay to the new Windows 11-style shutdown/restart screen
-sed -i 's|\["systemctl", "poweroff", "-i"\]|["/usr/local/bin/refraction-shutdown-ui", "poweroff"]|g' /usr/local/lib/refraction/refraction-power.py
-sed -i 's|\["systemctl", "reboot", "-i"\]|["/usr/local/bin/refraction-shutdown-ui", "reboot"]|g' /usr/local/lib/refraction/refraction-power.py
-
-# ------------------------------------------------------------------------------
-# 4. Instant-Open Start Menu Daemon (Preloads Icons in RAM — Zero HDD Lag)
+# 1. Fixed Instant Start Menu (Unix Socket Daemon — Replaces Broken Signal Handler)
 # ------------------------------------------------------------------------------
 cat << 'EOF' > /usr/local/lib/refraction/refraction-launcher.py
 #!/usr/bin/env python3
 import os
-import signal
+import socket
 import subprocess
 import sys
+import threading
+
+SOCK_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "refraction-launcher.sock")
+
+# Fast toggle path BEFORE importing GTK (~10ms)
+if "--toggle" in sys.argv:
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.3)
+        s.connect(SOCK_PATH)
+        s.sendall(b"toggle")
+        s.close()
+        sys.exit(0)
+    except Exception:
+        with open("/tmp/refraction-launcher.log", "a", encoding="utf-8") as logf:
+            subprocess.Popen(
+                [sys.executable, os.path.abspath(__file__), "--daemon", "--show"],
+                stdout=subprocess.DEVNULL,
+                stderr=logf,
+                start_new_session=True,
+            )
+        sys.exit(0)
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -237,6 +67,9 @@ if os.path.exists("/run/live/medium"):
 
 
 def apply_launcher_css():
+    screen = Gdk.Screen.get_default()
+    if screen is None:
+        return
     provider = Gtk.CssProvider()
     css = """
     window.refraction-launcher-win { background-color: rgba(8, 12, 18, 0.28); }
@@ -287,7 +120,7 @@ def apply_launcher_css():
     """
     provider.load_from_data(css.encode("utf-8"))
     Gtk.StyleContext.add_provider_for_screen(
-        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
 
 
@@ -450,28 +283,58 @@ class LauncherDaemon:
                 except Exception:
                     pass
         self.win = None
-        GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, self.on_toggle_signal)
+        self.start_socket_server()
         if show_immediately:
             GLib.idle_add(self.open_window)
 
+    def start_socket_server(self):
+        try:
+            if os.path.exists(SOCK_PATH):
+                os.unlink(SOCK_PATH)
+        except Exception:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(SOCK_PATH)
+        srv.listen(5)
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                    try:
+                        conn.recv(32)
+                    finally:
+                        conn.close()
+                    GLib.idle_add(self.toggle)
+                except Exception:
+                    pass
+
+        threading.Thread(target=serve, daemon=True).start()
+
+    def on_win_destroyed(self, widget):
+        if self.win is widget:
+            self.win = None
+
     def close_window(self):
         if self.win is not None:
-            self.win.destroy()
+            w = self.win
             self.win = None
+            w.destroy()
 
     def open_window(self):
         if self.win is None:
             self.win = LauncherWindow(self.pixbuf_cache, self.close_window)
+            self.win.connect("destroy", self.on_win_destroyed)
             self.win.show_all()
             self.win.search.grab_focus()
         return False
 
-    def on_toggle_signal(self):
+    def toggle(self):
         if self.win is not None:
             self.close_window()
         else:
             self.open_window()
-        return True
+        return False
 
 
 if __name__ == "__main__":
@@ -483,54 +346,90 @@ chmod +x /usr/local/lib/refraction/refraction-launcher.py
 
 cat << 'EOF' > /usr/local/bin/refraction-launcher
 #!/bin/bash
-if pgrep -f "refraction-launcher.py --daemon" >/dev/null; then
-  pkill -SIGUSR1 -f "refraction-launcher.py --daemon"
-  exit 0
-fi
-nohup /usr/local/lib/refraction/refraction-launcher.py --daemon --show >/dev/null 2>&1 &
+exec python3 /usr/local/lib/refraction/refraction-launcher.py --toggle
 EOF
 chmod +x /usr/local/bin/refraction-launcher
 
+# Clear any crashed/old launcher processes and stale sockets
+pkill -f "refraction-launcher.py" 2>/dev/null || true
+rm -f /run/user/*/refraction-launcher.sock /tmp/refraction-launcher.sock
+
 # ------------------------------------------------------------------------------
-# 5. Smart Dock App Focus/Restore + Enable Wayfire foreign-toplevel Taskbar
+# 2. Eliminate Phase 5 GTK / D-Bus Delay & Fix Autohide Threading
 # ------------------------------------------------------------------------------
-cat << 'EOF' > /usr/local/bin/refraction-dock-app
+grep -q '^NO_AT_BRIDGE=1' /etc/environment 2>/dev/null || echo 'NO_AT_BRIDGE=1' >> /etc/environment
+grep -q 'NO_AT_BRIDGE=1' /etc/skel/.bash_profile 2>/dev/null || \
+  sed -i '/^  export XDG_SESSION_TYPE=wayland$/a \  export NO_AT_BRIDGE=1' /etc/skel/.bash_profile
+cp /etc/skel/.bash_profile "$USER_HOME/.bash_profile"
+chown "$USER_NAME:$USER_NAME" "$USER_HOME/.bash_profile"
+
+cat << 'EOF' > /usr/local/bin/refraction-init-session
+#!/bin/bash
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 || true
+sleep 0.4
+gsettings set org.gnome.desktop.wm.preferences button-layout ':minimize,maximize,close' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' >/dev/null 2>&1 || true
+EOF
+chmod +x /usr/local/bin/refraction-init-session
+
+mkdir -p /usr/share/xdg-desktop-portal
+cat << 'EOF' > /usr/share/xdg-desktop-portal/wayfire-portals.conf
+[preferred]
+default=gtk;wlr
+org.freedesktop.impl.portal.Screencast=wlr
+org.freedesktop.impl.portal.Screenshot=wlr
+EOF
+
+gtk-update-icon-cache -f -t /usr/share/icons/Papirus-Dark 2>/dev/null || true
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-autohide.py
 #!/usr/bin/env python3
 import glob
 import json
 import os
+import signal
 import socket
 import struct
 import subprocess
-import sys
+import threading
+import time
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+
+CFG = os.path.expanduser("~/.config/waybar")
 
 
-def find_socket():
+def find_wayfire_socket():
     sock = os.environ.get("WAYFIRE_SOCKET", "")
     if sock and os.path.exists(sock):
         return sock
     uid = os.getuid()
     for pat in (f"/run/user/{uid}/wayfire-wayland-*.socket", "/tmp/wayfire-wayland-*.socket"):
-        m = sorted(glob.glob(pat))
-        if m:
-            return m[-1]
+        matches = sorted(glob.glob(pat))
+        if matches:
+            return matches[-1]
     return ""
 
 
-def wf_call(sock_path, method, data=None):
+def query_wayfire_maximized(sw, sh):
+    sock_path = find_wayfire_socket()
+    if not sock_path:
+        return False
+    s = None
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(0.35)
+        s.settimeout(0.25)
         s.connect(sock_path)
-        req = {"method": method}
-        if data is not None:
-            req["data"] = data
-        payload = json.dumps(req).encode("utf-8")
+        payload = json.dumps({"method": "window-rules/list-views"}).encode("utf-8")
         s.sendall(struct.pack("<I", len(payload)) + payload)
         hdr = s.recv(4)
         if len(hdr) < 4:
-            s.close()
-            return None
+            return False
         length = struct.unpack("<I", hdr)[0]
         chunks, got = [], 0
         while got < length:
@@ -539,166 +438,144 @@ def wf_call(sock_path, method, data=None):
                 break
             chunks.append(c)
             got += len(c)
-        s.close()
-        return json.loads(b"".join(chunks).decode("utf-8"))
+        views = json.loads(b"".join(chunks).decode("utf-8"))
+        if not isinstance(views, list):
+            return False
+
+        for v in views:
+            if not v.get("mapped") or v.get("minimized"):
+                continue
+            vtype = v.get("type", "")
+            vlayer = v.get("layer", "")
+            if vtype and vtype != "toplevel":
+                continue
+            if vlayer and vlayer not in ("workspace", ""):
+                continue
+            if v.get("fullscreen") or v.get("tiled-edges", 0) == 15:
+                return True
+            vg = v.get("geometry") or v.get("bbox") or {}
+            if vg.get("width", 0) >= int(sw * 0.90) and vg.get("height", 0) >= int(sh * 0.85):
+                return True
+        return False
     except Exception:
-        return None
+        return False
+    finally:
+        if s is not None:
+            try:
+                s.close()
+            except Exception:
+                pass
 
 
-def matches_app(key, app_id, title):
-    a = (app_id or "").lower()
-    t = (title or "").lower()
-    if key == "gemini":
-        return "gemini" in a or "gemini" in t
-    if key == "brave":
-        return "brave" in a and "gemini" not in a and "gemini" not in t
-    if key == "edge":
-        return "edge" in a or "msedge" in a
-    return key in a or key in t
+class EdgeSensor(Gtk.Window):
+    def __init__(self, edge, width_px, callback):
+        super().__init__()
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        self.set_size_request(width_px, 3)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
+
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
+        GtkLayerShell.set_exclusive_zone(self, 0)
+        GtkLayerShell.set_anchor(self, edge, True)
+        GtkLayerShell.set_namespace(self, "refraction-edge")
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(b"window { background-color: rgba(0, 0, 0, 0.01); }")
+        self.get_style_context().add_provider(provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.connect("enter-notify-event", lambda w, e: (callback(), False)[1])
+        self.show_all()
 
 
-def main():
-    if len(sys.argv) < 3:
-        sys.exit(1)
-    key = sys.argv[1].lower()
-    cmd = sys.argv[2:]
+class BarController:
+    def __init__(self):
+        subprocess.run(["pkill", "-x", "waybar"], stderr=subprocess.DEVNULL)
+        time.sleep(0.1)
+        self.top_proc = subprocess.Popen(
+            ["waybar", "-c", os.path.join(CFG, "top-config.jsonc"), "-s", os.path.join(CFG, "top-style.css")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.dock_proc = subprocess.Popen(
+            ["waybar", "-c", os.path.join(CFG, "dock-config.jsonc"), "-s", os.path.join(CFG, "dock-style.css")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        display = Gdk.Display.get_default()
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        geo = mon.get_geometry()
+        self.sw, self.sh = geo.width, geo.height
 
-    sock = find_socket()
-    if sock:
-        views = wf_call(sock, "window-rules/list-views")
-        if isinstance(views, list):
-            for v in views:
-                if not v.get("mapped"):
-                    continue
-                if v.get("type") and v.get("type") != "toplevel":
-                    continue
-                if matches_app(key, v.get("app-id", ""), v.get("title", "")):
-                    vid = v.get("id")
-                    if vid is not None:
-                        if v.get("minimized"):
-                            wf_call(sock, "wm-actions/set-minimized", {"view_id": vid, "state": False})
-                        wf_call(sock, "window-rules/focus-view", {"id": vid})
-                        sys.exit(0)
+        self.top_visible = True
+        self.dock_visible = True
+        self.top_peek_until = 0.0
+        self.dock_peek_until = 0.0
+        self.manual_force_show = False
+        self.is_max = False
 
-    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.top_sensor = EdgeSensor(GtkLayerShell.Edge.TOP, 320, self.peek_top)
+        self.bot_sensor = EdgeSensor(GtkLayerShell.Edge.BOTTOM, 520, self.peek_dock)
+
+        signal.signal(signal.SIGUSR1, lambda s, f: GLib.idle_add(self.on_manual_toggle))
+        threading.Thread(target=self.ipc_loop, daemon=True).start()
+        GLib.timeout_add(350, self.apply_visibility)
+
+    def ipc_loop(self):
+        while True:
+            self.is_max = query_wayfire_maximized(self.sw, self.sh)
+            time.sleep(0.5)
+
+    def set_bar(self, which, show):
+        proc = self.top_proc if which == "top" else self.dock_proc
+        cur = self.top_visible if which == "top" else self.dock_visible
+        if proc.poll() is not None or cur == show:
+            return
+        try:
+            os.kill(proc.pid, signal.SIGUSR1)
+            if which == "top":
+                self.top_visible = show
+            else:
+                self.dock_visible = show
+        except Exception:
+            pass
+
+    def peek_top(self):
+        self.top_peek_until = time.monotonic() + 2.5
+        self.set_bar("top", True)
+
+    def peek_dock(self):
+        self.dock_peek_until = time.monotonic() + 3.0
+        self.set_bar("dock", True)
+
+    def on_manual_toggle(self):
+        self.manual_force_show = not self.manual_force_show
+        if self.manual_force_show:
+            self.set_bar("top", True)
+            self.set_bar("dock", True)
+        return False
+
+    def apply_visibility(self):
+        now = time.monotonic()
+        if not self.is_max or self.manual_force_show:
+            self.set_bar("top", True)
+            self.set_bar("dock", True)
+        else:
+            self.set_bar("top", now < self.top_peek_until)
+            self.set_bar("dock", now < self.dock_peek_until)
+        return True
 
 
 if __name__ == "__main__":
-    main()
+    ctl = BarController()
+    Gtk.main()
 EOF
-chmod +x /usr/local/bin/refraction-dock-app
+chmod +x /usr/local/lib/refraction/refraction-autohide.py
 
-# Update Dock config: smart click restores/focuses existing app, middle-click opens new window, live taskbar shows all open/minimized apps
-cat << 'EOF' > "$SKEL_CFG/waybar/dock-config.jsonc"
-{
-  "layer": "top",
-  "exclusive": false,
-  "position": "bottom",
-  "margin-bottom": 10,
-  "spacing": 6,
-  "modules-left": [],
-  "modules-center": [
-    "image#start",
-    "image#brave",
-    "image#edge",
-    "image#gemini",
-    "image#pdf",
-    "image#video",
-    "image#files",
-    "image#studio",
-    "custom/dock-sep",
-    "wlr/taskbar"
-  ],
-  "modules-right": [],
-
-  "image#start": { "path": "/usr/share/refraction/icons/start.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-launcher" },
-  "image#brave": { "path": "/usr/share/refraction/icons/brave.png", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app brave /usr/local/bin/refraction-brave", "on-click-middle": "/usr/local/bin/refraction-brave" },
-  "image#edge": { "path": "/usr/share/refraction/icons/edge.png", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app edge /usr/local/bin/refraction-edge", "on-click-middle": "/usr/local/bin/refraction-edge" },
-  "image#gemini": { "path": "/usr/share/refraction/icons/gemini.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app gemini /usr/local/bin/refraction-gemini", "on-click-middle": "/usr/local/bin/refraction-gemini" },
-  "image#pdf": { "path": "/usr/share/refraction/icons/pdf.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app evince evince", "on-click-middle": "evince" },
-  "image#video": { "path": "/usr/share/refraction/icons/video.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app vlc vlc", "on-click-middle": "vlc" },
-  "image#files": { "path": "/usr/share/refraction/icons/files.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app thunar thunar", "on-click-middle": "thunar" },
-  "image#studio": { "path": "/usr/share/refraction/icons/studio.svg", "size": 34, "tooltip": false, "on-click": "/usr/local/bin/refraction-dock-app refraction-studio /usr/local/bin/refraction-studio" },
-
-  "custom/dock-sep": {
-    "format": "│",
-    "tooltip": false
-  },
-
-  "wlr/taskbar": {
-    "format": "{icon}",
-    "icon-size": 30,
-    "tooltip-format": "{title}",
-    "on-click": "minimize-raise",
-    "on-click-middle": "close",
-    "on-click-right": "minimize"
-  }
-}
-EOF
-cp "$SKEL_CFG/waybar/dock-config.jsonc" "$USER_CFG/waybar/dock-config.jsonc"
-
-# Add crisp active/open/minimized taskbar indicator styling to dock-style.css
-for css_path in "$SKEL_CFG/waybar/dock-style.css" "$USER_CFG/waybar/dock-style.css"; do
-  if [ -f "$css_path" ] && ! grep -q "custom-dock-sep" "$css_path"; then
-cat << 'EOF' >> "$css_path"
-
-#custom-dock-sep {
-  color: rgba(240, 244, 248, 0.18);
-  padding: 0 3px;
-  font-size: 18px;
-}
-
-#taskbar button {
-  padding: 4px 7px;
-  margin: 0 2px;
-  border-radius: 11px;
-  background: rgba(240, 244, 248, 0.06);
-  border-bottom: 2px solid rgba(240, 244, 248, 0.35);
-}
-
-#taskbar button.active {
-  background: rgba(115, 169, 198, 0.24);
-  border-bottom: 2px solid #73a9c6;
-}
-
-#taskbar button.minimized {
-  opacity: 0.68;
-  border-bottom: 2px solid rgba(115, 169, 198, 0.45);
-}
-
-#taskbar button:hover {
-  background: rgba(115, 169, 198, 0.30);
-}
-EOF
-  fi
-done
-
-# Enable Wayfire's foreign-toplevel plugin (required for wlr/taskbar!) & autostart launcher daemon
-python3 - << PYEOF
-for p in ("$SKEL_CFG/wayfire.ini", "$USER_CFG/wayfire.ini"):
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            txt = f.read()
-    except FileNotFoundError:
-        continue
-    if "foreign-toplevel" not in txt:
-        txt = txt.replace("plugins = ", "plugins = foreign-toplevel ", 1)
-    if "launcher_daemon =" not in txt:
-        txt = txt.replace(
-            "[autostart]\n",
-            "[autostart]\nlauncher_daemon = /usr/local/lib/refraction/refraction-launcher.py --daemon\n",
-            1,
-        )
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(txt)
-PYEOF
-
-chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
-
-# Verify Python syntax of every updated script
 python3 -m py_compile \
   /usr/local/lib/refraction/refraction-launcher.py \
-  /usr/local/lib/refraction/refraction-shutdown-ui.py \
-  /usr/local/bin/refraction-dock-app
+  /usr/local/lib/refraction/refraction-autohide.py
 
-echo "=== [Refraction OS v1.0.1] All fixes installed — click Restart Now to apply boot & taskbar changes! ==="
+echo "=== [Refraction OS v1.0.2] Start Menu fixed — test Start now or click Restart Now! ==="
