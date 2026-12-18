@@ -1,11 +1,10 @@
 {
-  "version": "2.2.0",
-  "title": "Refraction OS 2.2 — Native 60 FPS Top Island, Direct UEFI Boot & Instant Edge/Files",
+  "version": "2.2.1",
+  "title": "Refraction OS 2.2.1 — Ribbon Removal & Seamless AMD Boot",
   "requires_reboot": true,
   "changelog": [
-    "Replaced Waybar with Native 60 FPS Top Dynamic Island (smooth spring Intellihide, never vanishes on hover, Caffeine Keep-Awake toggle & inline Audio Output Switcher)",
-    "Fixed Edge & Files failing to launch (imported XWayland DISPLAY into systemd --user) and added Edge Startup Boost + Files RAM preloading",
-    "Fixed double-spinner shutdown flicker (180ms fade-to-black curtain + ShowDelay=0 instant Plymouth handoff)",
-    "Added Safe UEFI Direct Boot (EFISTUB) to bypass hidden GRUB delay while keeping GRUB as #2 fallback, plus full Dark/Light theme sync across Wi-Fi, Bluetooth & Power"
+    "Removed Wayfire's oversized ribbon from Microsoft Edge, Brave, Gemini & Terminal and enabled native tab-bar controls across profiles",
+    "Slimmed remaining legacy app titlebars (Files, VLC) to a sleek 22px matching dark strip",
+    "Enabled early amdgpu KMS and amdgpu.seamless=1 to reduce pre-boot black flicker and printed UEFI Direct Boot diagnostics"
   ]
 }
