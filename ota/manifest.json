@@ -1,11 +1,9 @@
 {
-  "version": "1.0.1",
-  "title": "Boot, Dock Taskbar & Instant Start Update",
+  "version": "1.0.2",
+  "title": "Start Menu & Responsiveness Hotfix",
   "requires_reboot": true,
   "changelog": [
-    "Instant Start Menu preloaded in RAM (zero HDD delay)",
-    "Hidden GRUB menu, silent boot with Lenovo logo, and auto-login straight to desktop",
-    "Enabled live dock taskbar with active/minimized app restore and smart single-click focus",
-    "Replaced shutdown progress bar with Windows 11-style dark spinner screen"
+    "Fixed Start Menu failing to open after v1.0.1 (replaced broken GLib signal handler with Unix socket daemon)",
+    "Fixed Phase 5 GTK/D-Bus startup lag and moved autohide IPC off the UI thread"
   ]
 }
