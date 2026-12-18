@@ -1,4 +1,4 @@
-# Wayfire 60 FPS Compositor & Shell Components (wf-shell, wofi, wlogout removed)
+# Wayfire 60 FPS Compositor & Shell Components
 wayfire
 waybar
 sway-notification-center
@@ -7,17 +7,26 @@ swaylock
 swayidle
 wlsunset
 xwayland
-greetd
+x11-xserver-utils
 plymouth
 plymouth-themes
 
-# Wayland Portals, D-Bus Session & User Folders (Fixes Slow App Starts & File Pickers)
+# Wayland Portals, Window Button Schemas, D-Bus & User Folders
 dbus-user-session
 dbus-x11
+gsettings-desktop-schemas
+libglib2.0-bin
 xdg-desktop-portal
 xdg-desktop-portal-gtk
 xdg-desktop-portal-wlr
 xdg-user-dirs
+
+# Phase 5 Graphical Installer (D-Drive-Safe Calamares)
+calamares
+calamares-settings-debian
+dosfstools
+e2fsprogs
+os-prober
 
 # Screenshot-to-Gemini & Notifications
 grim
@@ -25,7 +34,7 @@ slurp
 wl-clipboard
 libnotify-bin
 
-# Python + GTK3 Layer-Shell (Clock, Focus Card, Launcher, Power, Wi-Fi & Studio)
+# Python + GTK3 Layer-Shell (Widgets, Menus, Wi-Fi, Bluetooth, Update & Studio)
 python3
 python3-gi
 python3-gi-cairo
@@ -33,9 +42,9 @@ gir1.2-gtk-3.0
 gir1.2-gtklayershell-0.1
 python3-pil
 
-# Study Apps & Minimal Utilities
+# Study Apps & Minimal Utilities (VLC replaces Celluloid)
 evince
-celluloid
+vlc
 thunar
 thunar-volman
 foot
