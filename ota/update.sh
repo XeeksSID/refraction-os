@@ -4,137 +4,279 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 USER_NAME="${REFRACTION_USER:-$(ls -1 /home | head -n 1)}"
 USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
+USER_UID=$(id -u "$USER_NAME")
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
+TMP_DEB="/tmp/sumatrapdf-trixie.deb"
 
-echo "=== [Refraction OS v2.2.1] Removing Redundant Titlebar Ribbons & Tuning Seamless AMD Boot ==="
+cleanup() {
+  rm -f "$TMP_DEB"
+}
+trap cleanup EXIT
+
+echo "=== [Refraction OS v2.2.3] Switching PDF Viewer to Native SumatraPDF ==="
 
 # ------------------------------------------------------------------------------
-# 1. Remove Oversized Wayfire Ribbon from Browsers/Terminal & Slim Remaining Apps
+# 1. Fetch & Install Official Native Linux SumatraPDF (.deb for Debian 13 Trixie)
 # ------------------------------------------------------------------------------
-echo "==> [1/3] Fixing Microsoft Edge / Brave native frames & Wayfire decorations..."
+echo "==> [1/4] Resolving & downloading SumatraPDF (Debian 13 Trixie .deb)..."
 
-# Gracefully close Edge/Brave briefly so Preferences JSON changes are not overwritten on exit
-pkill -u "$USER_NAME" -f "/opt/microsoft/msedge/msedge" 2>/dev/null || true
-pkill -u "$USER_NAME" -f "/opt/brave.com/brave/brave" 2>/dev/null || true
-sleep 1
+DEB_URL=$(python3 - << 'PYEOF'
+import re
+import sys
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
 
-# Force native built-in tab-row titlebars (disables system title bar & borders) across all profiles
-python3 - "$USER_HOME" << 'PYEOF'
-import glob
-import json
+PAGE_URL = "https://www.sumatrapdfreader.org/linux/download-free-pdf-viewer"
+
+class LinkCollector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+        self._href = None
+        self._buf = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            self._href = dict(attrs).get("href")
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._href is not None:
+            text = " ".join("".join(self._buf).split())
+            self.links.append((urllib.parse.urljoin(PAGE_URL, self._href), text))
+            self._href = None
+            self._buf = []
+
+req = urllib.request.Request(PAGE_URL, headers={"User-Agent": "RefractionOS-Updater/2.2"})
+with urllib.request.urlopen(req, timeout=25) as resp:
+    html = resp.read().decode("utf-8", errors="ignore")
+
+parser = LinkCollector()
+parser.feed(html)
+
+debs = [(u, t) for (u, t) in parser.links if u.lower().endswith(".deb")]
+
+def pick():
+    for u, t in debs:
+        ul, tl = u.lower(), t.lower()
+        if "trixie" in ul or "debian-13" in ul or "debian13" in ul or "deb13" in ul:
+            return u
+        if ("debian" in tl and "13" in tl) or "trixie" in tl:
+            return u
+    for u, t in debs:
+        if "debian" in u.lower() and "13" in u.lower():
+            return u
+    # Fallback regex scan directly over raw HTML
+    for m in re.finditer(r'href=["\']([^"\']+\.deb)["\']', html, flags=re.I):
+        u = urllib.parse.urljoin(PAGE_URL, m.group(1))
+        if any(k in u.lower() for k in ("trixie", "debian-13", "debian13", "deb13")):
+            return u
+    return ""
+
+url = pick()
+if not url:
+    sys.stderr.write("Error: Could not find Debian 13 (trixie) .deb link on sumatrapdfreader.org\n")
+    sys.exit(1)
+print(url)
+PYEOF
+)
+
+echo "==> Downloading: $DEB_URL"
+curl -fL --retry 3 --connect-timeout 20 -o "$TMP_DEB" "$DEB_URL"
+dpkg-deb -I "$TMP_DEB" >/dev/null
+
+echo "==> Installing SumatraPDF package..."
+apt-get update -qq || true
+apt-get install -y "$TMP_DEB"
+
+SUMATRA_BIN=$(command -v sumatrapdf || dpkg -L sumatrapdf 2>/dev/null | grep -E '^/usr/bin/' | head -n 1 || true)
+if [ -z "$SUMATRA_BIN" ] || [ ! -x "$SUMATRA_BIN" ]; then
+  echo "Error: SumatraPDF binary not found after install; aborting before removing Evince."
+  exit 1
+fi
+echo "==> Verified SumatraPDF binary at: $SUMATRA_BIN"
+
+# ------------------------------------------------------------------------------
+# 2. Completely Remove Evince (Old PDF Viewer)
+# ------------------------------------------------------------------------------
+echo "==> [2/4] Purging Evince completely..."
+
+pkill -u "$USER_NAME" -x evince 2>/dev/null || true
+apt-get purge -y evince evince-common gir1.2-evince-3.0 libevdocument3-4t64 libevview3-3t64 2>/dev/null || \
+  apt-get purge -y evince evince-common 2>/dev/null || true
+apt-get autoremove -y 2>/dev/null || true
+rm -f /usr/local/share/applications/org.gnome.Evince.desktop \
+      /usr/local/share/applications/evince.desktop \
+      "$USER_HOME/.local/share/applications/org.gnome.Evince.desktop" \
+      "$USER_HOME/.local/share/applications/evince.desktop"
+
+# ------------------------------------------------------------------------------
+# 3. XWayland Wrapper, Clean Desktop Entry & Default MIME Associations
+# ------------------------------------------------------------------------------
+echo "==> [3/4] Wiring XWayland wrapper & default PDF file associations..."
+
+cat << EOF > /usr/local/bin/refraction-pdf
+#!/bin/bash
+if [ -z "\${DISPLAY:-}" ]; then
+  XDISP=\$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="\${XDISP:-:0}"
+fi
+exec "$SUMATRA_BIN" "\$@"
+EOF
+chmod +x /usr/local/bin/refraction-pdf
+
+# Match the exact .desktop basename installed by the .deb so Start Menu has zero duplicates
+INSTALLED_DESKTOP=$(dpkg -L sumatrapdf 2>/dev/null | grep -E '\.desktop$' | head -n 1 || true)
+DESKTOP_ID="sumatrapdf.desktop"
+[ -n "$INSTALLED_DESKTOP" ] && DESKTOP_ID=$(basename "$INSTALLED_DESKTOP")
+
+mkdir -p /usr/local/share/applications
+cat << EOF > "/usr/local/share/applications/$DESKTOP_ID"
+[Desktop Entry]
+Version=1.0
+Name=SumatraPDF
+GenericName=PDF & eBook Viewer
+Comment=Fast, lightweight PDF, EPUB, DjVu and XPS reader
+Exec=/usr/local/bin/refraction-pdf %U
+Icon=/usr/share/refraction/icons/pdf.svg
+Terminal=false
+Type=Application
+StartupWMClass=SumatraPDF
+Categories=Office;Viewer;
+MimeType=application/pdf;application/x-pdf;application/epub+zip;image/vnd.djvu;image/vnd.djvu+multipage;application/oxps;application/vnd.ms-xpsdocument;application/x-cbz;application/x-cbr;
+EOF
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+
+# Replace Evince with SumatraPDF in user & skel mimeapps.list (preserving all other defaults)
+python3 - "$DESKTOP_ID" "$USER_CFG/mimeapps.list" "$SKEL_CFG/mimeapps.list" << 'PYEOF'
+import configparser
 import os
 import sys
 
-home = sys.argv[1]
-patterns = [
-    os.path.join(home, ".config/microsoft-edge/*/Preferences"),
-    os.path.join(home, ".config/microsoft-edge/Default/Preferences"),
-    os.path.join(home, ".config/BraveSoftware/Brave-Browser/*/Preferences"),
-    os.path.join(home, ".config/BraveSoftware/Brave-Browser/Default/Preferences"),
+desktop_id = sys.argv[1]
+mimes = [
+    "application/pdf",
+    "application/x-pdf",
+    "application/epub+zip",
+    "image/vnd.djvu",
+    "image/vnd.djvu+multipage",
+    "application/oxps",
+    "application/vnd.ms-xpsdocument",
+    "application/x-cbz",
+    "application/x-cbr",
 ]
 
-seen = set()
-updated = 0
-for pat in patterns:
-    for fp in glob.glob(pat):
-        rp = os.path.realpath(fp)
-        if rp in seen:
-            continue
-        seen.add(rp)
+for path in sys.argv[2:]:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    if os.path.exists(path):
         try:
-            with open(rp, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            data.setdefault("browser", {})["custom_chrome_frame"] = True
-            with open(rp, "w", encoding="utf-8") as f:
-                json.dump(data, f, separators=(",", ":"))
-            updated += 1
+            cp.read(path, encoding="utf-8")
         except Exception:
             pass
-print(f"==> Updated custom_chrome_frame=true on {updated} browser profile(s).")
+    if not cp.has_section("Default Applications"):
+        cp.add_section("Default Applications")
+    # Remove any lingering Evince references across all sections
+    for sec in cp.sections():
+        for k, v in list(cp.items(sec)):
+            if "evince" in v.lower():
+                cp.set(sec, k, desktop_id)
+    for m in mimes:
+        cp.set("Default Applications", m, desktop_id)
+    with open(path, "w", encoding="utf-8") as f:
+        cp.write(f, space_around_delimiters=False)
 PYEOF
 
-# Configure Wayfire: ignore browsers/terminal completely & slim remaining SSD apps to a clean 22px dark bar
-python3 - "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini" << 'PYEOF'
+# ------------------------------------------------------------------------------
+# 4. Surgically Update Dock, Start Menu, Dock Switcher & Preloader (Zero Side Effects)
+# ------------------------------------------------------------------------------
+echo "==> [4/4] Updating Dock, Start Menu, window matcher & RAM preloader..."
+
+python3 - "$SUMATRA_BIN" << 'PYEOF'
 import os
 import re
 import sys
 
-def upsert_section(txt, section, kv_dict):
-    pattern = rf"(\[{re.escape(section)}\]\n)([\s\S]*?)(?=\n\[|\Z)"
-    m = re.search(pattern, txt)
-    if not m:
-        block = f"\n[{section}]\n" + "\n".join(f"{k} = {v}" for k, v in kv_dict.items()) + "\n"
-        return txt.rstrip() + "\n" + block
-    body = m.group(2)
-    for k, v in kv_dict.items():
-        if re.search(rf"^{re.escape(k)}\s*=", body, flags=re.M):
-            body = re.sub(rf"^{re.escape(k)}\s*=.*$", f"{k} = {v}", body, flags=re.M)
-        else:
-            body = body.rstrip("\n") + f"\n{k} = {v}\n"
-    return txt[:m.start(2)] + body + txt[m.end(2):]
+sumatra_bin = sys.argv[1]
 
-for path in sys.argv[1:]:
-    if not os.path.exists(path):
-        continue
-    with open(path, "r", encoding="utf-8") as f:
-        txt = f.read()
+# 1. refraction-dock.py: swap pinned slot & window matcher from evince -> sumatrapdf
+dock_p = "/usr/local/lib/refraction/refraction-dock.py"
+if os.path.exists(dock_p):
+    with open(dock_p, "r", encoding="utf-8") as f:
+        src = f.read()
+    src = re.sub(
+        r'\{"key":\s*"evince"[^}]+\}',
+        '{"key": "sumatrapdf", "name": "SumatraPDF", "cmd": ["/usr/local/bin/refraction-pdf"], "icon": f"{ICON_DIR}/pdf.svg"}',
+        src,
+    )
+    src = src.replace(
+        'if "evince" in a or "document viewer" in t:\n        return "evince"',
+        'if "sumatra" in a or "sumatra" in t:\n        return "sumatrapdf"',
+    )
+    with open(dock_p, "w", encoding="utf-8") as f:
+        f.write(src)
 
-    txt = upsert_section(txt, "core", {
-        "preferred_decoration_mode": "client",
-    })
+# 2. refraction-launcher.py: swap Start Menu tile & skip duplicate All Apps entry
+launch_p = "/usr/local/lib/refraction/refraction-launcher.py"
+if os.path.exists(launch_p):
+    with open(launch_p, "r", encoding="utf-8") as f:
+        src = f.read()
+    src = re.sub(
+        r'\("PDF Reader",\s*\[[^\]]+\],\s*f"\{ICON_DIR\}/pdf\.svg"\)',
+        '("SumatraPDF", ["/usr/local/bin/refraction-dock-app", "--focus-only", "sumatrapdf", "/usr/local/bin/refraction-pdf"], f"{ICON_DIR}/pdf.svg")',
+        src,
+    )
+    if '"sumatrapdf"' not in src:
+        src = src.replace('"document viewer",', '"document viewer", "sumatrapdf", "sumatra pdf",')
+    with open(launch_p, "w", encoding="utf-8") as f:
+        f.write(src)
 
-    txt = upsert_section(txt, "decoration", {
-        "title_height": "22",
-        "border_size": "1",
-        "font": "Inter 8.5",
-        "button_order": "minimize maximize close",
-        "active_color": "#111720ff",
-        "inactive_color": "#0d1219ff",
-        "ignore_views": '(app_id contains "edge") | (app_id contains "Edge") | (app_id contains "brave") | (app_id contains "Brave") | (app_id contains "chromium") | (app_id contains "foot")',
-    })
+# 3. refraction-dock-app: explicit SumatraPDF WM_CLASS/title match
+dockapp_p = "/usr/local/bin/refraction-dock-app"
+if os.path.exists(dockapp_p):
+    with open(dockapp_p, "r", encoding="utf-8") as f:
+        src = f.read()
+    if 'if key in ("sumatrapdf", "sumatra"):' not in src:
+        src = src.replace(
+            '    return key in a or key in t',
+            '    if key in ("sumatrapdf", "sumatra"):\n        return "sumatra" in a or "sumatra" in t\n    return key in a or key in t',
+            1,
+        )
+        with open(dockapp_p, "w", encoding="utf-8") as f:
+            f.write(src)
 
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(txt)
+# 4. refraction-preloader.py: swap evince -> sumatrapdf binary
+pre_p = "/usr/local/lib/refraction/refraction-preloader.py"
+if os.path.exists(pre_p):
+    with open(pre_p, "r", encoding="utf-8") as f:
+        src = f.read()
+    src = src.replace('"evince": 6', '"sumatrapdf": 6')
+    src = re.sub(
+        r'"evince":\s*\[[^\]]+\]',
+        f'"sumatrapdf": [\n        "{sumatra_bin}",\n    ]',
+        src,
+    )
+    with open(pre_p, "w", encoding="utf-8") as f:
+        f.write(src)
 PYEOF
 
 chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
 
-# ------------------------------------------------------------------------------
-# 2. Early AMD Radeon R5 KMS + amdgpu.seamless=1 (Minimizes Black Boot Flicker)
-# ------------------------------------------------------------------------------
-echo "==> [2/3] Enabling early amdgpu KMS & seamless framebuffer handover..."
+# Syntax-check every modified Python file
+python3 -m py_compile \
+  /usr/local/lib/refraction/refraction-dock.py \
+  /usr/local/lib/refraction/refraction-launcher.py \
+  /usr/local/lib/refraction/refraction-preloader.py \
+  /usr/local/bin/refraction-dock-app
 
-if [ -f /etc/initramfs-tools/modules ]; then
-  grep -qx "amdgpu" /etc/initramfs-tools/modules || echo "amdgpu" >> /etc/initramfs-tools/modules
-fi
+# Live-reload Dock & Start Menu immediately (no reboot needed)
+su - "$USER_NAME" -c "XDG_RUNTIME_DIR=/run/user/$USER_UID systemctl --user restart refraction-dock.service refraction-launcher.service" 2>/dev/null || true
 
-# Add amdgpu.seamless=1 to both GRUB and UEFI Direct Boot (EFISTUB)
-cat << 'EOF' > /etc/default/grub.d/99-refraction-boot.cfg
-GRUB_DEFAULT=0
-GRUB_TIMEOUT=0
-GRUB_TIMEOUT_STYLE=hidden
-GRUB_RECORDFAIL_TIMEOUT=0
-GRUB_DISABLE_OS_PROBER=true
-GRUB_TERMINAL_OUTPUT=console
-GRUB_GFXPAYLOAD_LINUX=keep
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash amdgpu.seamless=1 loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
-EOF
-
-# Update EFISTUB helper to include amdgpu.seamless=1 and report exact EFI space/boot order
-if [ -f /usr/local/sbin/refraction-sync-efistub ]; then
-  sed -i 's/quiet splash loglevel=0/quiet splash amdgpu.seamless=1 loglevel=0/g' /usr/local/sbin/refraction-sync-efistub
-  sed -i 's/amdgpu.seamless=1 amdgpu.seamless=1/amdgpu.seamless=1/g' /usr/local/sbin/refraction-sync-efistub
-fi
-
-echo "==> [3/3] Rebuilding initramfs, updating GRUB & checking UEFI Direct Boot status..."
-update-grub
-update-initramfs -u
-/usr/local/sbin/refraction-sync-efistub || true
-
-echo "--- EFI Partition Space ---"
-df -h /boot/efi || true
-echo "--- Current UEFI Boot Order ---"
-efibootmgr 2>/dev/null | head -n 10 || true
-
-echo "=== [Refraction OS v2.2.1] Complete — click Restart Now to apply! ==="
+echo "=== [Refraction OS v2.2.3] SumatraPDF installed & Evince removed cleanly! ==="
