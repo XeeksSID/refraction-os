@@ -1,9 +1,11 @@
 {
-  "version": "1.0.2",
-  "title": "Start Menu & Responsiveness Hotfix",
+  "version": "1.0.3",
+  "title": "Windows-Grade Boot, Sign-In & Instant Dock",
   "requires_reboot": true,
   "changelog": [
-    "Fixed Start Menu failing to open after v1.0.1 (replaced broken GLib signal handler with Unix socket daemon)",
-    "Fixed Phase 5 GTK/D-Bus startup lag and moved autohide IPC off the UI thread"
+    "Added Windows-11-style Sign-In & Lock screen with smooth dissolve onto a preloaded desktop (fixes double desktop flash)",
+    "Lenovo logo now appears ONLY on boot with fast initramfs; shutdown/restart shows only the clean dark spinner",
+    "Switched dock & top island to real-time Wayfire IPC events (<5ms reappear when closing maximized apps)",
+    "Switched Update Center to uncached GitHub API, added D: drive auto-mount (~/Data), brightness 5% floor, and removed leftover installer"
   ]
 }
