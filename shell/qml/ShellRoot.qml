@@ -4,12 +4,23 @@ import QtQuick.Window
 QtObject {
     id: root
 
+    property TopIsland topIsland: TopIsland {
+        id: topBar
+        flyoutOpen: audioFlyout.visible
+        onToggleAudioFlyout: audioFlyout.visible = !audioFlyout.visible
+    }
+
+    property AudioFlyout audioFlyout: AudioFlyout {
+        id: audioFlyout
+        onRequestClose: audioFlyout.visible = false
+    }
+
     property Window osdWindow: Window {
         id: osd
-        width: 252
+        width: 256
         height: 56
         color: "transparent"
-        flags: Qt.FramelessWindowHint
+        flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput
         visible: true
 
         property string kind: "volume"
@@ -41,7 +52,7 @@ QtObject {
 
         Rectangle {
             anchors.centerIn: parent
-            width: 244
+            width: 248
             height: 48
             radius: 14
             color: Theme.glassBg
@@ -60,22 +71,23 @@ QtObject {
                 anchors.rightMargin: 16
                 spacing: 12
 
-                Text {
+                Image {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: osd.kind === "brightness" ? "BRT" : (osd.muted ? "MUTE" : "VOL")
-                    color: Theme.sub
-                    font.family: "Inter"
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    width: 34
+                    width: 16; height: 16
+                    sourceSize: Qt.size(32, 32)
+                    source: "image://icon/" + (
+                        osd.kind === "brightness"
+                            ? "brightness"
+                            : ((osd.muted || osd.pct <= 0) ? "vol-mute" : "vol-high")
+                    ) + "/" + Theme.hex(osd.muted ? Theme.sub : Theme.fg)
                 }
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 128
+                    width: 146
                     height: 6
                     radius: 3
-                    color: Theme.cardBg
+                    color: Theme.inputBg
 
                     Rectangle {
                         width: osd.muted ? 0 : Math.max(0, Math.min(parent.width, parent.width * (osd.pct / 100.0)))
