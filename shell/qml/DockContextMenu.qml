@@ -39,8 +39,8 @@ Window {
             id: card
             width: 204
             height: col.implicitHeight + 12
-            x: Math.max(12, Math.min(menuWin.width - width - 12, Math.round(menuWin.anchorX - width / 2)))
-            y: menuWin.height - height - 74
+            x: Math.max(12, Math.min((menuWin.width > 0 ? menuWin.width : Screen.width) - width - 12, Math.round(menuWin.anchorX - width / 2)))
+            y: (menuWin.height > 0 ? menuWin.height : Screen.height) - height - 74
             radius: 13
             color: Theme.glassBg
             border.width: 1
@@ -72,7 +72,7 @@ Window {
                             : ("Open " + (menuWin.currentItem ? menuWin.currentItem.name : ""))
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                     }
 
                     MouseArea {
@@ -100,7 +100,7 @@ Window {
                         text: (menuWin.currentItem && menuWin.currentItem.minimized) ? "Restore Window" : "Minimize"
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                     }
 
                     MouseArea {
@@ -130,7 +130,7 @@ Window {
                             : "Close Window"
                         color: m3.containsMouse ? "#fca5a5" : Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                     }
 
                     MouseArea {
