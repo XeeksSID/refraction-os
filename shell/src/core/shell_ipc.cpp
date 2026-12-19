@@ -1,6 +1,5 @@
 #include "core/shell_ipc.hpp"
 #include <QDir>
-#include <QLocalSocket>
 
 ShellIpc::ShellIpc(QObject* parent) : QObject(parent) {
     const QString runDir = qEnvironmentVariable("XDG_RUNTIME_DIR", QStringLiteral("/tmp"));
@@ -10,16 +9,31 @@ ShellIpc::ShellIpc(QObject* parent) : QObject(parent) {
     connect(&server_, &QLocalServer::newConnection, this, [this]() {
         while (auto* sock = server_.nextPendingConnection()) {
             connect(sock, &QLocalSocket::readyRead, this, [this, sock]() {
-                const auto lines = QString::fromUtf8(sock->readAll()).split('\n', Qt::SkipEmptyParts);
-                for (const auto& ln : lines) handleLine(ln.trimmed());
+                QByteArray& buf = buffers_[sock];
+                buf.append(sock->readAll());
+                qsizetype nl = buf.indexOf('\n');
+                while (nl >= 0) {
+                    const QString line = QString::fromUtf8(buf.left(nl)).trimmed();
+                    buf.remove(0, nl + 1);
+                    if (!line.isEmpty()) handleLine(line);
+                    nl = buf.indexOf('\n');
+                }
             });
-            connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
+            connect(sock, &QLocalSocket::disconnected, this, [this, sock]() {
+                const QByteArray rem = buffers_.take(sock).trimmed();
+                if (!rem.isEmpty()) handleLine(QString::fromUtf8(rem));
+                sock->deleteLater();
+            });
         }
     });
     server_.listen(sockPath);
 }
 
 void ShellIpc::handleLine(const QString& line) {
+    if (line.startsWith(QStringLiteral("clip-hex "))) {
+        emit clipboardHexReceived(line.mid(9).trimmed());
+        return;
+    }
     const auto parts = line.split(' ', Qt::SkipEmptyParts);
     if (parts.isEmpty()) return;
     if (parts[0] == "osd" && parts.size() >= 3) {
