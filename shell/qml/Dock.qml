@@ -77,7 +77,7 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 220
+        interval: 200
         onTriggered: win.syncInputRegion()
     }
 
@@ -154,7 +154,7 @@ Window {
             border.width: 1
             border.color: Theme.border
             opacity: visible ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 100 } }
+            Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
 
             Text {
                 id: tipLbl
@@ -183,8 +183,8 @@ Window {
                 if (win.visible) win.syncInputRegion()
             }
 
-            Behavior on y { SpringAnimation { spring: 5.0; damping: 0.44 } }
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+            Behavior on opacity { NumberAnimation { duration: win.wantShow ? Theme.durEnter : Theme.durExit; easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic } }
 
             Row {
                 id: dockRow
@@ -229,7 +229,7 @@ Window {
                                 color: modelData.active
                                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, iconSlot.isHovered ? 0.24 : 0.16)
                                     : (iconSlot.isHovered ? Theme.cardBg : "transparent")
-                                Behavior on color { ColorAnimation { duration: 110 } }
+                                Behavior on color { ColorAnimation { duration: Theme.durMicro } }
                             }
 
                             Image {
@@ -242,12 +242,12 @@ Window {
                                 opacity: modelData.minimized ? 0.68 : 1.0
                                 source: "image://appicon/" + Apps.encodeIcon(modelData.icon)
 
-                                scale: iconSlot.isPressed ? 0.86 : (iconSlot.isHovered ? 1.14 : 1.0)
+                                scale: iconSlot.isPressed ? 0.88 : (iconSlot.isHovered ? 1.14 : 1.0)
                                 transform: Translate {
                                     y: iconSlot.isPressed ? 2.0 : (iconSlot.isHovered ? -4.5 : -1.0)
-                                    Behavior on y { SpringAnimation { spring: 6.2; damping: 0.42 } }
+                                    Behavior on y { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                                 }
-                                Behavior on scale { SpringAnimation { spring: 6.5; damping: 0.40 } }
+                                Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             }
 
                             Rectangle {
@@ -258,7 +258,7 @@ Window {
                                 radius: 1.5
                                 width: modelData.active ? 18 : (modelData.open ? 7 : 0)
                                 color: modelData.active ? Theme.accent : Theme.sub
-                                Behavior on width { SpringAnimation { spring: 5.5; damping: 0.44 } }
+                                Behavior on width { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             }
 
                             MouseArea {
@@ -334,7 +334,7 @@ Window {
                         height: 28
                         radius: 2.5
                         color: (win.hoverDesktopSliver || win.desktopLocked) ? Theme.accent : Theme.border
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on color { ColorAnimation { duration: Theme.durMicro } }
                     }
 
                     MouseArea {
