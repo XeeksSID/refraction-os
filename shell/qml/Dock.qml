@@ -3,12 +3,12 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 760
-    height: 96
-    minimumWidth: 760
-    maximumWidth: 760
-    minimumHeight: 96
-    maximumHeight: 96
+    width: 860
+    height: 112
+    minimumWidth: 860
+    maximumWidth: 860
+    minimumHeight: 112
+    maximumHeight: 112
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -40,12 +40,12 @@ Window {
 
     function syncInputRegion() {
         if (!win.visible) return
-        const pw = Math.max(380, Math.min(win.width, Math.ceil(pill.width) + 16))
+        const pw = Math.max(400, Math.min(win.width, Math.ceil(pill.width) + 28))
         const px = Math.max(0, Math.round((win.width - pw) / 2))
         if (!wantShow) {
             Layer.setInputRect(win, px, win.height - 4, pw, 4)
         } else {
-            Layer.setInputRect(win, px, win.height - 70, pw, 70)
+            Layer.setInputRect(win, px, win.height - 76, pw, 76)
         }
     }
 
@@ -141,19 +141,19 @@ Window {
             }
         }
 
-        Rectangle {
+        // Gliding Frosted macOS Tooltip Pill
+        GlassSurface {
             id: tooltip
             visible: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
-            z: 5
-            height: 26
-            width: Math.ceil(tipLbl.implicitWidth + 18)
-            radius: 8
-            x: Math.max(6, Math.min(win.width - width - 6, win.hoverLocalX - width / 2))
-            y: pill.y - height - 7
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
+            z: 8
+            height: 28
+            width: Math.ceil(tipLbl.implicitWidth + 20)
+            radius: 9
+            x: Math.max(8, Math.min(win.width - width - 8, win.hoverLocalX - width / 2))
+            y: pill.y - height - 10
             opacity: visible ? 1.0 : 0.0
+
+            Behavior on x { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
             Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
 
             Text {
@@ -167,17 +167,27 @@ Window {
             }
         }
 
+        // Soft ambient drop shadow beneath the floating glass dock shelf
         Rectangle {
+            width: pill.width - 8
+            height: pill.height - 6
+            radius: pill.radius
+            anchors.horizontalCenter: pill.horizontalCenter
+            y: pill.y + 8
+            opacity: win.wantShow ? (Theme.isLight ? 0.14 : 0.42) : 0.0
+            color: "#000000"
+            Behavior on opacity { NumberAnimation { duration: Theme.durEnter } }
+        }
+
+        // macOS Floating Liquid-Glass Shelf
+        GlassSurface {
             id: pill
-            height: 56
-            width: Math.min(win.width - 16, Math.max(380, Math.ceil(dockRow.implicitWidth + 24)))
-            radius: Theme.radius
+            height: 58
+            width: Math.min(win.width - 20, Math.max(400, Math.ceil(dockRow.implicitWidth + 26)))
+            radius: Math.max(16, Theme.radius + 2)
             anchors.horizontalCenter: parent.horizontalCenter
-            y: win.wantShow ? (win.height - height - 10) : (win.height + 8)
+            y: win.wantShow ? (win.height - height - 10) : (win.height + 12)
             opacity: win.wantShow ? 1.0 : 0.0
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
 
             onWidthChanged: {
                 if (win.visible) win.syncInputRegion()
@@ -186,10 +196,15 @@ Window {
             Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
             Behavior on opacity { NumberAnimation { duration: win.wantShow ? Theme.durEnter : Theme.durExit; easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic } }
 
+            // Continuous passive pointer tracker for macOS cosine wave magnification
+            HoverHandler {
+                id: rowHover
+            }
+
             Row {
                 id: dockRow
                 anchors.centerIn: parent
-                spacing: 0
+                spacing: 2
 
                 Repeater {
                     model: Apps.dockItems
@@ -200,63 +215,87 @@ Window {
                         required property int index
 
                         readonly property bool showSep: !modelData.pinned && index > 0 && Apps.dockItems[index - 1].pinned
-                        width: 50 + (showSep ? 14 : 0)
-                        height: 56
 
+                        // Compute smooth cosine magnification across 2 neighbors on each side
+                        readonly property real slotCenterX: x + (showSep ? 12 : 0) + iconSlot.width / 2
+                        readonly property real pointerInRow: rowHover.hovered ? (rowHover.point.position.x - dockRow.x) : -9999
+                        readonly property real distPx: Math.abs(pointerInRow - slotCenterX)
+                        readonly property real waveFactor: (rowHover.hovered && distPx < 118)
+                            ? (0.5 + 0.5 * Math.cos(Math.PI * distPx / 118.0))
+                            : 0.0
+                        readonly property real waveScale: 1.0 + 0.21 * waveFactor
+
+                        width: Math.round(48 + (waveScale - 1.0) * 36) + (showSep ? 12 : 0)
+                        height: 58
+
+                        // Clean hairline divider between pinned & unpinned running apps
                         Rectangle {
                             visible: slotWrap.showSep
-                            x: 6
+                            x: 5
                             anchors.verticalCenter: parent.verticalCenter
                             width: 1
-                            height: 28
+                            height: 26
                             color: Theme.border
                         }
 
                         Item {
                             id: iconSlot
-                            x: slotWrap.showSep ? 14 : 0
-                            width: 50
-                            height: 56
+                            x: slotWrap.showSep ? 12 : 0
+                            width: parent.width - (slotWrap.showSep ? 12 : 0)
+                            height: 58
 
                             readonly property bool isHovered: slotMa.containsMouse
                             readonly property bool isPressed: slotMa.pressed
+                            property real bounceY: 0
 
+                            // Authentic 2-hop damped macOS app launch bounce
+                            SequentialAnimation {
+                                id: launchBounce
+                                NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 115; easing.type: Easing.OutQuad }
+                                NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 125; easing.type: Easing.InQuad }
+                                NumberAnimation { target: iconSlot; property: "bounceY"; to: -5; duration: 85; easing.type: Easing.OutQuad }
+                                NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 95; easing.type: Easing.InQuad }
+                            }
+
+                            // Subtle active glass plate
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 42
                                 height: 44
-                                radius: 11
+                                radius: 12
                                 color: modelData.active
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, iconSlot.isHovered ? 0.24 : 0.16)
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, iconSlot.isHovered ? 0.22 : 0.14)
                                     : (iconSlot.isHovered ? Theme.cardBg : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.durMicro } }
                             }
 
+                            // Crisp App Icon driven by continuous cosine wave + press dip + launch bounce
                             Image {
                                 anchors.centerIn: parent
-                                width: 34
-                                height: 34
-                                sourceSize: Qt.size(68, 68)
+                                width: 36
+                                height: 36
+                                sourceSize: Qt.size(72, 72)
                                 smooth: true
                                 mipmap: true
-                                opacity: modelData.minimized ? 0.68 : 1.0
+                                opacity: modelData.minimized ? 0.65 : 1.0
                                 source: "image://appicon/" + Apps.encodeIcon(modelData.icon)
 
-                                scale: iconSlot.isPressed ? 0.88 : (iconSlot.isHovered ? 1.14 : 1.0)
+                                scale: iconSlot.isPressed ? 0.88 : slotWrap.waveScale
                                 transform: Translate {
-                                    y: iconSlot.isPressed ? 2.0 : (iconSlot.isHovered ? -4.5 : -1.0)
+                                    y: (iconSlot.isPressed ? 2.0 : (-(slotWrap.waveScale - 1.0) * 26.0 - 1.0)) + iconSlot.bounceY
                                     Behavior on y { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                                 }
                                 Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             }
 
+                            // Hybrid macOS glowing 4px dot -> Windows 11 14px active pill
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 4
-                                height: 3
-                                radius: 1.5
-                                width: modelData.active ? 18 : (modelData.open ? 7 : 0)
+                                height: 3.5
+                                radius: 2
+                                width: modelData.active ? 14 : (modelData.open ? 4 : 0)
                                 color: modelData.active ? Theme.accent : Theme.sub
                                 Behavior on width { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             }
@@ -302,8 +341,10 @@ Window {
                                     dwellPeekTimer.stop()
                                     win.closePeekRequested()
                                     if (mouse.button === Qt.LeftButton) {
+                                        if (!modelData.open && !modelData.isStart) launchBounce.restart()
                                         Apps.activateItem(modelData.key)
                                     } else if (mouse.button === Qt.MiddleButton) {
+                                        if (!modelData.isStart) launchBounce.restart()
                                         Apps.launchNewWindow(modelData.key)
                                     } else if (mouse.button === Qt.RightButton && !modelData.isStart) {
                                         win.openContextMenuRequested(modelData, win.iconCenterScreenX(iconSlot))
@@ -314,13 +355,14 @@ Window {
                     }
                 }
 
+                // Sleek Hairline Divider + Minimal Show Desktop Pill
                 Item {
                     id: deskSliver
-                    width: 18
-                    height: 56
+                    width: 34
+                    height: 58
 
                     Rectangle {
-                        x: 2
+                        x: 4
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
                         height: 26
@@ -328,21 +370,33 @@ Window {
                     }
 
                     Rectangle {
-                        x: 8
+                        x: 11
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 5
-                        height: 28
-                        radius: 2.5
-                        color: (win.hoverDesktopSliver || win.desktopLocked) ? Theme.accent : Theme.border
+                        width: 22
+                        height: 30
+                        radius: 8
+                        color: (win.hoverDesktopSliver || win.desktopLocked) ? Theme.cardHover : "transparent"
+                        border.width: win.desktopLocked ? 1 : 0
+                        border.color: Theme.accent
+                        scale: deskMa.pressed ? 0.90 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                         Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 14; height: 14
+                            sourceSize: Qt.size(28, 28)
+                            source: "image://icon/desktop/" + Theme.hex((win.hoverDesktopSliver || win.desktopLocked) ? Theme.accent : Theme.sub)
+                        }
                     }
 
                     MouseArea {
+                        id: deskMa
                         anchors.fill: parent
                         hoverEnabled: true
                         onEntered: {
                             win.hoverDesktopSliver = true
-                            win.hoverTip = "Show Desktop (Hover to Peek)"
+                            win.hoverTip = "Show Desktop"
                             win.hoverLocalX = deskSliver.mapToItem(null, deskSliver.width / 2, 0).x
                             win.closePeekRequested()
                             desktopPeekTimer.restart()
