@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 class SystemTelemetry : public QObject {
@@ -34,6 +35,7 @@ public:
     Q_INVOKABLE void mediaPlayPause();
     Q_INVOKABLE void mediaNext();
     Q_INVOKABLE void suspendSystem();
+    Q_INVOKABLE void launchDetached(const QString& program, const QStringList& args = {});
 
 signals:
     void clockChanged();
@@ -65,5 +67,4 @@ private:
     QString mediaTitle_;
     bool mediaPlaying_ = false;
     bool caffeine_ = false;
-    uint32_t caffeineCookie_ = 0;
 };
