@@ -59,6 +59,8 @@ private:
 
     QTimer reconnectTimer_;
     QTimer coalesceTimer_;
+    QTimer cmdWatchdog_;
+    QTimer fallbackSyncTimer_;
 
     bool dockBlocked_ = false;
     bool topBlocked_ = false;
