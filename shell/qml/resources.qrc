@@ -13,5 +13,7 @@
         <file>Spotlight.qml</file>
         <file>TaskView.qml</file>
         <file>PowerOverlay.qml</file>
+        <file>TaskManager.qml</file>
+        <file>ClipboardPopup.qml</file>
     </qresource>
 </RCC>
