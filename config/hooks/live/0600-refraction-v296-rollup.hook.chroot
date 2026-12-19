@@ -1,0 +1,724 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+PKG_VER="2.9.6"
+PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
+REPO="XeeksSID/refraction-os"
+DEB_TMP="/tmp/${PKG_NAME}"
+SKEL_CFG="/etc/skel/.config"
+
+echo "=== [Refraction OS v${PKG_VER} ISO Rollup] Baking Full C++20 Shell & System Stack ==="
+
+mkdir -p \
+  "$SKEL_CFG/refraction" "$SKEL_CFG/gtk-3.0" "$SKEL_CFG/gtk-4.0" \
+  /etc/systemd/user /etc/systemd/user.conf.d /etc/systemd/journald.conf.d \
+  /etc/sysctl.d /etc/tlp.d /etc/pipewire/pipewire.conf.d /etc/fonts \
+  /etc/udev/rules.d /etc/brave/policies/managed /etc/opt/edge/policies/managed \
+  /etc/refraction /usr/local/bin /usr/local/lib/refraction /usr/share/icons/default
+
+# ------------------------------------------------------------------------------
+# 1. Install Native Runtime Dependencies & Compiled C++20 Shell (.deb)
+# ------------------------------------------------------------------------------
+echo "==> [1/7] Installing jq, grim, swaylock, Bibata cursor, VLC & ${PKG_NAME}..."
+apt-get update -qq
+apt-get install -y --no-install-recommends \
+  jq grim slurp wl-clipboard swaylock vlc xdg-utils libnotify-bin bibata-cursor-theme
+
+HAS_WINSHADOWS=0
+if apt-get install -y --no-install-recommends wayfire-plugin-winshadows 2>/dev/null; then
+  HAS_WINSHADOWS=1
+fi
+
+# Purge legacy preload daemon (replaced by zero-resident-RAM C++ refraction-warmer)
+apt-get purge -y preload 2>/dev/null || true
+
+DEB_URL=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: RefractionISO" \
+  "https://api.github.com/repos/${REPO}/releases?per_page=20" \
+  | jq -r --arg name "$PKG_NAME" '.[].assets[] | select(.name == $name) | .browser_download_url' \
+  | head -n 1)
+
+if [ -z "$DEB_URL" ] || [ "$DEB_URL" = "null" ]; then
+  echo "ERROR: Could not locate ${PKG_NAME} in GitHub Releases."
+  exit 1
+fi
+
+curl -fsSL "$DEB_URL" -o "$DEB_TMP"
+dpkg-deb --info "$DEB_TMP" >/dev/null
+apt-get install -y "$DEB_TMP"
+rm -f "$DEB_TMP"
+
+# ------------------------------------------------------------------------------
+# 2. Hardware-Adaptive Memory, Audio, Font, Backlight & Storage Tuning
+# ------------------------------------------------------------------------------
+echo "==> [2/7] Applying LZ4 ZRAM, volatile logs, PipeWire audio & crisp fontconfig..."
+
+cat << 'EOF' > /etc/systemd/zram-generator.conf
+[zram0]
+zram-size = ram / 2
+compression-algorithm = lz4
+swap-priority = 100
+EOF
+
+cat << 'EOF' > /etc/sysctl.d/99-refraction-perf.conf
+vm.swappiness = 100
+vm.page-cluster = 0
+vm.vfs_cache_pressure = 50
+vm.watermark_boost_factor = 0
+vm.watermark_scale_factor = 125
+vm.dirty_background_bytes = 16777216
+vm.dirty_bytes = 48234496
+kernel.sched_autogroup_enabled = 1
+EOF
+
+cat << 'EOF' > /etc/systemd/journald.conf.d/99-refraction-ram.conf
+[Journal]
+Storage=volatile
+RuntimeMaxUse=32M
+MaxRetentionSec=1day
+EOF
+
+# Apply BFQ automatically ONLY to rotational HDDs (leaves NVMe/SATA SSDs untouched)
+cat << 'EOF' > /etc/udev/rules.d/60-refraction-hdd-scheduler.rules
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+EOF
+
+cat << 'EOF' > /etc/udev/rules.d/90-refraction-backlight.rules
+ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
+EOF
+
+cat << 'EOF' > /etc/pipewire/pipewire.conf.d/99-refraction-audio.conf
+context.properties = {
+  default.clock.min-quantum = 1024
+}
+EOF
+
+cat << 'EOF' > /etc/fonts/local.conf
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+    <edit name="rgba" mode="assign"><const>rgb</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
+  </match>
+</fontconfig>
+EOF
+fc-cache -f >/dev/null 2>&1 || true
+
+cat << 'EOF' > /etc/tlp.d/99-refraction-snappy.conf
+CPU_SCALING_GOVERNOR_ON_AC=performance
+CPU_SCALING_GOVERNOR_ON_BAT=schedutil
+CPU_BOOST_ON_AC=1
+CPU_BOOST_ON_BAT=1
+RADEON_DPM_PERF_LEVEL_ON_AC=auto
+RADEON_DPM_PERF_LEVEL_ON_BAT=auto
+SATA_LINKPWR_ON_AC=max_performance
+SATA_LINKPWR_ON_BAT=med_power_with_dipm
+DISK_APM_LEVEL_ON_AC="254 254"
+DISK_APM_LEVEL_ON_BAT="192 192"
+DISK_SPINDOWN_TIMEOUT_ON_AC="0 0"
+DISK_SPINDOWN_TIMEOUT_ON_BAT="120 120"
+RUNTIME_PM_ON_AC=on
+EOF
+
+for t in man-db.timer apt-daily-upgrade.timer; do
+  systemctl disable "$t" 2>/dev/null || true
+done
+
+# ------------------------------------------------------------------------------
+# 3. Clean systemd --user Supervision (Retires All Legacy Python/SwayNC Daemons)
+# ------------------------------------------------------------------------------
+echo "==> [3/7] Configuring self-healing systemd --user shell supervision..."
+
+cat << 'EOF' > /etc/systemd/user.conf.d/99-refraction-nice.conf
+[Manager]
+DefaultLimitNICE=-10
+EOF
+
+rm -f \
+  /etc/systemd/user/refraction-osd.service \
+  /etc/systemd/user/refraction-battery.service \
+  /etc/systemd/user/refraction-topbar.service \
+  /etc/systemd/user/refraction-dock.service \
+  /etc/systemd/user/refraction-desktop-menu.service \
+  /etc/systemd/user/refraction-clock.service \
+  /etc/systemd/user/refraction-focus.service \
+  /etc/systemd/user/refraction-launcher.service \
+  /etc/systemd/user/refraction-swaync.service
+
+cat << 'EOF' > /etc/systemd/user/refraction-session.target
+[Unit]
+Description=Refraction OS Desktop Shell Target
+Wants=refraction-shell.service refraction-thunar.service refraction-polkit.service refraction-idle.service
+EOF
+
+cat << 'EOF' > /etc/systemd/user/refraction-thunar.service
+[Unit]
+Description=Thunar Fast-Open File Manager Daemon
+PartOf=refraction-session.target
+
+[Service]
+ExecStart=/usr/bin/thunar --daemon
+Restart=on-failure
+RestartSec=2
+EOF
+
+cat << 'EOF' > /etc/systemd/user/refraction-polkit.service
+[Unit]
+Description=LXPolkit Authentication Agent
+PartOf=refraction-session.target
+
+[Service]
+ExecStart=/usr/bin/lxpolkit
+Restart=on-failure
+RestartSec=2
+EOF
+
+cat << 'EOF' > /etc/systemd/user/refraction-idle.service
+[Unit]
+Description=Swayidle Auto-Lock & Sleep Lock
+PartOf=refraction-session.target
+
+[Service]
+ExecStart=/usr/bin/swayidle -w timeout 600 '/usr/local/bin/refraction-lock' before-sleep '/usr/local/bin/refraction-lock'
+Restart=on-failure
+RestartSec=2
+EOF
+
+# ------------------------------------------------------------------------------
+# 4. Zero-Fork C++ refraction-ctl Shims & Native ext-session-lock-v1 Lock Screen
+# ------------------------------------------------------------------------------
+echo "==> [4/7] Installing refraction-ctl shims & native swaylock wrapper..."
+
+cat << 'EOF' > /usr/local/bin/refraction-launcher
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-start
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-spotlight
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-spotlight
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-taskview
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-taskview
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-power
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-power
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-sysmon
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-sysmon
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-clipboard
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-clipboard
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-control-center
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-control
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-brightness
+#!/bin/bash
+case "${1:-}" in
+  up)   exec /usr/bin/refraction-ctl brightness up ;;
+  down) exec /usr/bin/refraction-ctl brightness down ;;
+esac
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-volume
+#!/bin/bash
+case "${1:-}" in
+  up)   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
+  down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+  mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+esac
+OUT=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || echo "Volume: 0.50")
+PCT=$(awk '{printf "%d", $2 * 100 + 0.5}' <<< "$OUT")
+MUTED=0
+[[ "$OUT" == *"MUTED"* ]] && MUTED=1
+exec /usr/bin/refraction-ctl osd volume "$PCT" "$MUTED"
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-lock
+#!/bin/bash
+pgrep -x swaylock >/dev/null 2>&1 && exit 0
+CFG="$HOME/.config/refraction/theme.json"
+MODE="dark"
+ACC="73a9c6"
+WP=""
+if [ -f "$CFG" ]; then
+  MODE=$(jq -r '.mode // "dark"' "$CFG" 2>/dev/null || echo "dark")
+  ACC=$(jq -r '.accent // "#73a9c6"' "$CFG" 2>/dev/null | tr -d '#')
+  [ "${#ACC}" -ne 6 ] && ACC="73a9c6"
+  for k in wallpaper_blur blurred_wallpaper wallpaper; do
+    cand=$(jq -r ".${k} // empty" "$CFG" 2>/dev/null || true)
+    cand="${cand/#\~/$HOME}"
+    if [ -n "$cand" ] && [ -f "$cand" ]; then WP="$cand"; break; fi
+  done
+fi
+if [ -z "$WP" ]; then
+  for cand in "$HOME/.config/refraction/wallpaper-blur.png" "/usr/share/refraction/wallpapers/misty-forest-blur.png" "/usr/share/refraction/wallpapers/misty-forest.png"; do
+    if [ -f "$cand" ]; then WP="$cand"; break; fi
+  done
+fi
+if [ "$MODE" = "light" ]; then
+  BG="f4efe8"; INSIDE="f6f1e9cc"; RING="1e293b44"; TEXT="1e293bff"
+else
+  BG="0d131a"; INSIDE="111720cc"; RING="f0f4f833"; TEXT="e2e8f0ff"
+fi
+ARGS=(
+  -f -c "$BG" --font Inter --indicator-radius 92 --indicator-thickness 7
+  --inside-color "$INSIDE" --ring-color "$RING" --key-hl-color "${ACC}ff"
+  --bs-hl-color "f87171ff" --text-color "$TEXT" --line-color "00000000"
+  --separator-color "00000000" --inside-ver-color "$INSIDE" --ring-ver-color "${ACC}ff"
+  --text-ver-color "$TEXT" --inside-wrong-color "$INSIDE" --ring-wrong-color "f87171ff"
+  --text-wrong-color "f87171ff" --ring-caps-lock-color "fbbf24ff" --text-caps-lock-color "fbbf24ff"
+  --show-failed-attempts --ignore-empty-password
+)
+[ -n "$WP" ] && ARGS+=(-i "$WP" -s fill)
+exec /usr/bin/swaylock "${ARGS[@]}"
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-start-nightlight
+#!/bin/bash
+pkill -x wlsunset 2>/dev/null || true
+CFG="$HOME/.config/refraction/theme.json"
+if [ -f "$CFG" ] && [ "$(jq -r '.night_light // false' "$CFG" 2>/dev/null)" = "true" ]; then
+  TEMP=$(jq -r '.night_temp // 4200' "$CFG" 2>/dev/null || echo 4200)
+  exec wlsunset -T 6500 -t "$TEMP"
+fi
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-power-action
+#!/bin/bash
+set -euo pipefail
+dmesg -n 1 2>/dev/null || true
+if [ "${1:-poweroff}" = "reboot" ]; then
+  exec systemctl reboot -i --no-block
+else
+  exec systemctl poweroff -i --no-block
+fi
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-shutdown-ui
+#!/bin/bash
+exec sudo /usr/local/bin/refraction-power-action "${1:-poweroff}"
+EOF
+
+chmod 755 \
+  /usr/local/bin/refraction-launcher /usr/local/bin/refraction-spotlight \
+  /usr/local/bin/refraction-taskview /usr/local/bin/refraction-power \
+  /usr/local/bin/refraction-sysmon /usr/local/bin/refraction-clipboard \
+  /usr/local/bin/refraction-control-center /usr/local/bin/refraction-brightness \
+  /usr/local/bin/refraction-volume /usr/local/bin/refraction-lock \
+  /usr/local/bin/refraction-start-nightlight /usr/local/bin/refraction-power-action \
+  /usr/local/bin/refraction-shutdown-ui
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-osd.py
+#!/bin/bash
+[ "${1:-}" = "--show" ] && exec /usr/bin/refraction-ctl osd "${2:-volume}" "${3:-50}" "${4:-0}"
+exit 0
+EOF
+
+cat << 'EOF' > /usr/local/lib/refraction/refraction-preloader.py
+#!/bin/bash
+[ "${1:-}" = "--record" ] && exit 0
+exec /usr/bin/refraction-warmer
+EOF
+
+for legacy in refraction-topbar.py refraction-dock.py refraction-desktop-menu.py clock-widget.py focus-widget.py refraction-launcher.py refraction-spotlight.py refraction-taskview.py refraction-power.py; do
+  printf '#!/bin/bash\nexit 0\n' > "/usr/local/lib/refraction/${legacy}"
+  chmod 755 "/usr/local/lib/refraction/${legacy}"
+done
+chmod 755 /usr/local/lib/refraction/refraction-osd.py /usr/local/lib/refraction/refraction-preloader.py
+
+# ------------------------------------------------------------------------------
+# 5. Browser Wrappers (RAM Cache + Self-Healing DISPLAY), Files Wrapper & Policies
+# ------------------------------------------------------------------------------
+echo "==> [5/7] Configuring Brave, Edge, Gemini & Thunar wrappers + Memory Saver policies..."
+
+cat << 'EOF' > /usr/local/bin/refraction-brave
+#!/bin/bash
+CACHE_DIR="/dev/shm/refraction-cache-$USER/brave"
+mkdir -p "$CACHE_DIR" && chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
+/usr/bin/brave-browser \
+  --ozone-platform-hint=auto --password-store=basic --ignore-gpu-blocklist \
+  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
+  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size=134217728 "$@"
+RC=$?
+sleep 1
+if ! pgrep -u "$USER" -f "/opt/brave.com/brave/brave" | xargs -r ps -o args= -p 2>/dev/null | grep -vq "refraction-gemini"; then
+  rm -rf "$CACHE_DIR" 2>/dev/null || true
+fi
+exit $RC
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-edge
+#!/bin/bash
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+CACHE_DIR="/dev/shm/refraction-cache-$USER/edge"
+mkdir -p "$CACHE_DIR" && chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
+/usr/bin/microsoft-edge-stable \
+  --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \
+  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
+  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size=134217728 "$@"
+RC=$?
+sleep 1
+if ! pgrep -u "$USER" -f "/opt/microsoft/msedge/msedge" >/dev/null 2>&1; then
+  rm -rf "$CACHE_DIR" 2>/dev/null || true
+fi
+exit $RC
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-gemini
+#!/bin/bash
+CACHE_DIR="/dev/shm/refraction-cache-$USER/gemini"
+mkdir -p "$HOME/.local/share/refraction-gemini" "$CACHE_DIR"
+chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
+/usr/bin/brave-browser \
+  --ozone-platform-hint=auto --password-store=basic --ignore-gpu-blocklist \
+  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
+  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size=83886080 \
+  --user-data-dir="$HOME/.local/share/refraction-gemini" \
+  --app=https://gemini.google.com --class=refraction-gemini "$@"
+RC=$?
+sleep 1
+if ! pgrep -u "$USER" -f "refraction-gemini" >/dev/null 2>&1; then
+  rm -rf "$CACHE_DIR" 2>/dev/null || true
+fi
+exit $RC
+EOF
+
+cat << 'EOF' > /usr/local/bin/refraction-files
+#!/bin/bash
+export GDK_BACKEND=wayland
+export NO_AT_BRIDGE=1
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+if ! timeout 2 /usr/bin/thunar "$@" >/dev/null 2>&1; then
+  pkill -u "$USER" -f "thunar --daemon" 2>/dev/null || true
+  sleep 0.15
+  nohup /usr/bin/thunar "$@" >/dev/null 2>&1 &
+fi
+EOF
+
+chmod 755 /usr/local/bin/refraction-brave /usr/local/bin/refraction-edge /usr/local/bin/refraction-gemini /usr/local/bin/refraction-files
+
+cat << 'EOF' > /etc/opt/edge/policies/managed/refraction.json
+{
+  "StartupBoostEnabled": false,
+  "BackgroundModeEnabled": false,
+  "SleepingTabsEnabled": true,
+  "SleepingTabsTimeout": 900,
+  "HardwareAccelerationModeEnabled": true
+}
+EOF
+
+if [ -f /etc/brave/policies/managed/refraction.json ]; then
+  jq '. + {"HighEfficiencyModeEnabled": true, "HighEfficiencyModeTimeBeforeDiscardInMinutes": 15}' \
+    /etc/brave/policies/managed/refraction.json > /tmp/brave-pol.tmp && mv /tmp/brave-pol.tmp /etc/brave/policies/managed/refraction.json
+else
+  cat << 'EOF' > /etc/brave/policies/managed/refraction.json
+{
+  "HighEfficiencyModeEnabled": true,
+  "HighEfficiencyModeTimeBeforeDiscardInMinutes": 15
+}
+EOF
+fi
+
+# ------------------------------------------------------------------------------
+# 6. Session Boot Orchestrator & Clean .bash_profile (No mesa_glthread)
+# ------------------------------------------------------------------------------
+echo "==> [6/7] Installing session orchestrator & Wayland environment..."
+
+cat << 'EOF' > /usr/local/bin/refraction-session-start
+#!/bin/bash
+if [ -z "${WAYFIRE_SOCKET:-}" ]; then
+  WAYFIRE_SOCKET=$(ls -1 /run/user/"$(id -u)"/wayfire-wayland-*.socket /tmp/wayfire-wayland-*.socket 2>/dev/null | tail -n 1 || true)
+  export WAYFIRE_SOCKET
+fi
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+export XCURSOR_THEME="${XCURSOR_THEME:-Bibata-Modern-Classic}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+
+systemctl --user import-environment \
+  WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE \
+  LIBVA_DRIVER_NAME VDPAU_DRIVER AMD_VULKAN_ICD MESA_SHADER_CACHE_MAX_SIZE \
+  XCURSOR_THEME XCURSOR_SIZE 2>/dev/null || true
+dbus-update-activation-environment --systemd \
+  WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE \
+  XCURSOR_THEME XCURSOR_SIZE >/dev/null 2>&1 || true
+
+WP="/usr/share/refraction/wallpapers/misty-forest.png"
+if [ -f "$HOME/.config/refraction/theme.json" ]; then
+  CAND=$(jq -r '.wallpaper // empty' "$HOME/.config/refraction/theme.json" 2>/dev/null || true)
+  CAND="${CAND/#\~/$HOME}"
+  [ -n "$CAND" ] && [ -f "$CAND" ] && WP="$CAND"
+fi
+pkill -x swaybg 2>/dev/null || true
+swaybg -i "$WP" -m fill >/dev/null 2>&1 &
+sleep 0.15
+
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user restart refraction-session.target 2>/dev/null || true
+
+/usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
+/usr/bin/refraction-warmer >/dev/null 2>&1 &
+EOF
+chmod 755 /usr/local/bin/refraction-session-start
+
+cat << 'EOF' > /etc/skel/.bash_profile
+[ -f ~/.profile ] && . ~/.profile
+[ -f ~/.bashrc ] && . ~/.bashrc
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+  export XDG_CURRENT_DESKTOP=wayfire
+  export XDG_SESSION_TYPE=wayland
+  export GDK_BACKEND=wayland
+  export MOZ_ENABLE_WAYLAND=1
+  export NO_AT_BRIDGE=1
+  export LIBVA_DRIVER_NAME=radeonsi
+  export VDPAU_DRIVER=radeonsi
+  export AMD_VULKAN_ICD=RADV
+  export MESA_SHADER_CACHE_MAX_SIZE=2G
+  export XCURSOR_THEME=Bibata-Modern-Classic
+  export XCURSOR_SIZE=24
+  clear
+  if nice -n -5 true 2>/dev/null; then
+    nice -n -5 wayfire >/dev/null 2>&1
+  else
+    wayfire >/dev/null 2>&1
+  fi
+  systemctl --user stop refraction-session.target >/dev/null 2>&1 || true
+  exit 0
+fi
+EOF
+
+# ------------------------------------------------------------------------------
+# 7. Exact v2.9.6 Visual Polish: Bibata Cursor, MacBook Buttons & Clean Wayfire
+# ------------------------------------------------------------------------------
+echo "==> [7/7] Baking v2.9.6 cursor, traffic-light GTK CSS, Wayfire config & version stamp..."
+
+cat << 'EOF' > /usr/share/icons/default/index.theme
+[Icon Theme]
+Inherits=Bibata-Modern-Classic
+EOF
+
+cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'
+
+[org.gnome.desktop.interface]
+cursor-theme='Bibata-Modern-Classic'
+cursor-size=24
+font-name='Inter 10'
+color-scheme='prefer-dark'
+EOF
+glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
+
+for cfg_root in /etc "$SKEL_CFG"; do
+  for gtkver in gtk-3.0 gtk-4.0; do
+    mkdir -p "$cfg_root/$gtkver"
+    cat << 'EOF' > "$cfg_root/$gtkver/settings.ini"
+[Settings]
+gtk-theme-name=Adwaita-dark
+gtk-icon-theme-name=Papirus-Dark
+gtk-font-name=Inter 10
+gtk-application-prefer-dark-theme=1
+gtk-cursor-theme-name=Bibata-Modern-Classic
+gtk-cursor-theme-size=24
+gtk-decoration-layout=:minimize,maximize,close
+EOF
+    cat << 'EOF' > "$cfg_root/$gtkver/gtk.css"
+headerbar, .titlebar {
+    background-color: #151b24;
+    background-image: none;
+    color: #e2e8f0;
+    border-bottom: 1px solid rgba(240, 244, 248, 0.10);
+    box-shadow: none;
+    min-height: 34px;
+    padding: 0 10px;
+    font-family: "Inter", sans-serif;
+    font-weight: 500;
+}
+headerbar:backdrop, .titlebar:backdrop {
+    background-color: #10151d;
+    color: alpha(#e2e8f0, 0.65);
+}
+headerbar button.titlebutton, .titlebar button.titlebutton {
+    min-width: 13px;
+    min-height: 13px;
+    padding: 0;
+    margin: 0 3px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    box-shadow: none;
+    background-image: none;
+    color: transparent;
+    -gtk-icon-shadow: none;
+    transition: all 100ms ease;
+}
+headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
+headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
+headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
+headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton {
+    background-color: alpha(#e2e8f0, 0.22);
+    border-color: transparent;
+    color: transparent;
+}
+headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton { color: rgba(0, 0, 0, 0.65); }
+headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover { color: rgba(0, 0, 0, 0.85); opacity: 0.94; }
+EOF
+  done
+done
+
+cat << 'EOF' > "$SKEL_CFG/refraction/theme.json"
+{
+  "preset": "misty-forest",
+  "mode": "dark",
+  "wallpaper": "/usr/share/refraction/wallpapers/misty-forest.png",
+  "wallpaper_blur": "/usr/share/refraction/wallpapers/misty-forest-blur.png",
+  "blur": 2,
+  "opacity": 0.82,
+  "radius": 16,
+  "accent": "#73a9c6",
+  "show_clock": true,
+  "show_focus": true,
+  "night_light": false,
+  "night_temp": 4200
+}
+EOF
+
+WF_PLUGINS="foreign-toplevel alpha animate autostart blur command decoration grid ipc ipc-rules move place resize switcher vswitch window-rules wm-actions"
+[ "$HAS_WINSHADOWS" = "1" ] && WF_PLUGINS="${WF_PLUGINS} winshadows"
+
+cat << EOF > "$SKEL_CFG/wayfire.ini"
+[core]
+plugins = ${WF_PLUGINS}
+preferred_decoration_mode = client
+xwayland = true
+
+[autostart]
+autostart_wf_shell = false
+session = /usr/local/bin/refraction-session-start
+
+[input]
+natural_scroll = true
+tap_to_click = true
+disable_while_typing = true
+mouse_accel_profile = adaptive
+cursor_theme = Bibata-Modern-Classic
+cursor_size = 24
+
+[blur]
+method = kawase
+kawase_degrade = 3
+kawase_iterations = 2
+kawase_offset = 2.0
+
+[animate]
+open_animation = zoom
+close_animation = fade
+duration = 150
+startup_duration = 150
+enabled_for = (type is "toplevel" | (type is "x-or" & focussable is true))
+
+[place]
+mode = center
+
+[switcher]
+next_view = <alt> KEY_TAB
+prev_view = <alt> <shift> KEY_TAB
+duration = 120
+initial_animation = 100
+view_thumbnail_scale = 1.0
+
+[decoration]
+active_color = 0.082 0.106 0.141 1.0
+inactive_color = 0.063 0.082 0.114 1.0
+border_size = 1
+title_height = 20
+font = Inter Medium 9
+button_order = minimize maximize close
+ignore_views = (app_id contains "edge") | (app_id contains "Edge") | (app_id contains "msedge") | (app_id contains "brave") | (app_id contains "Brave") | (app_id contains "gemini") | (app_id contains "Gemini") | (app_id contains "chromium") | (app_id contains "foot")
+
+[winshadows]
+enabled_views = type is "toplevel" & floating is true
+shadow_color = 0.0 0.0 0.0 0.52
+shadow_radius = 28
+vertical_offset = 6
+horizontal_offset = 0
+glow_intensity = 0.0
+
+[grid]
+slot_l = <super> KEY_LEFT
+slot_r = <super> KEY_RIGHT
+slot_c = <super> KEY_UP
+restore = <super> KEY_DOWN
+
+[wm-actions]
+toggle_maximize = <alt> KEY_F10
+minimize = <super> KEY_H
+
+[command]
+binding_launcher = <super>
+command_launcher = /usr/local/bin/refraction-launcher
+binding_spotlight = <alt> KEY_SPACE
+command_spotlight = /usr/local/bin/refraction-spotlight
+binding_taskview = <super> KEY_TAB
+command_taskview = /usr/local/bin/refraction-taskview
+binding_clipboard = <super> KEY_V
+command_clipboard = /usr/local/bin/refraction-clipboard
+binding_showdesk = <super> KEY_D
+command_showdesk = /usr/bin/refraction-ctl show-desktop
+binding_sysmon = <ctrl> <shift> KEY_ESC
+command_sysmon = /usr/local/bin/refraction-sysmon
+binding_cad = <ctrl> <alt> KEY_DELETE
+command_cad = /usr/local/bin/refraction-sysmon
+binding_terminal = <super> KEY_ENTER
+command_terminal = foot
+binding_lock = <super> KEY_L
+command_lock = /usr/local/bin/refraction-lock
+binding_ss_area = KEY_SYSRQ
+command_ss_area = /usr/local/bin/refraction-screenshot area
+binding_ss_area_alt = KEY_PRINT
+command_ss_area_alt = /usr/local/bin/refraction-screenshot area
+binding_ss_win = <super> <shift> KEY_S
+command_ss_win = /usr/local/bin/refraction-screenshot area
+binding_ss_full = <shift> KEY_SYSRQ
+command_ss_full = /usr/local/bin/refraction-screenshot full
+binding_vol_up = KEY_VOLUMEUP
+command_vol_up = /usr/local/bin/refraction-volume up
+binding_vol_down = KEY_VOLUMEDOWN
+command_vol_down = /usr/local/bin/refraction-volume down
+binding_vol_mute = KEY_MUTE
+command_vol_mute = /usr/local/bin/refraction-volume mute
+binding_brt_up = KEY_BRIGHTNESSUP
+command_brt_up = /usr/local/bin/refraction-brightness up
+binding_brt_down = KEY_BRIGHTNESSDOWN
+command_brt_down = /usr/local/bin/refraction-brightness down
+EOF
+
+echo "${PKG_VER}" > /etc/refraction/version
+echo "=== [Refraction OS v${PKG_VER} ISO Rollup] Complete ==="
