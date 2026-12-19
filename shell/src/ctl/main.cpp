@@ -1,7 +1,10 @@
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <string>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -39,6 +42,32 @@ int main(int argc, char* argv[]) {
             msg.push_back(kHex[b & 0x0F]);
         }
         msg.push_back('\n');
+    } else if (std::strcmp(argv[1], "clip-img-stdin") == 0) {
+        const std::string dir = "/dev/shm/refraction-clip-" + std::to_string(::getuid());
+        ::mkdir(dir.c_str(), 0700);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const std::string imgPath = dir + "/img_" + std::to_string(ms) + "_" + std::to_string(::getpid()) + ".png";
+
+        int outFd = ::open(imgPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (outFd < 0) return 0;
+
+        char buf[16384];
+        size_t total = 0;
+        constexpr size_t kMaxBytes = 16ULL * 1024ULL * 1024ULL;
+        while (total < kMaxBytes) {
+            ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
+            if (n <= 0) break;
+            if (!sendAll(outFd, buf, static_cast<size_t>(n))) break;
+            total += static_cast<size_t>(n);
+        }
+        ::close(outFd);
+
+        if (total < 16) {
+            ::unlink(imgPath.c_str());
+            return 0;
+        }
+        msg = "clip-img " + imgPath + "\n";
     } else {
         for (int i = 1; i < argc; ++i) {
             if (i > 1) msg.push_back(' ');
