@@ -10,7 +10,7 @@
 
 WayfireIpcClient::WayfireIpcClient(QObject* parent) : QObject(parent) {
     coalesceTimer_.setSingleShot(true);
-    coalesceTimer_.setInterval(24);
+    coalesceTimer_.setInterval(28);
     connect(&coalesceTimer_, &QTimer::timeout, this, &WayfireIpcClient::requestViewsRefresh);
 
     reconnectTimer_.setSingleShot(true);
@@ -19,6 +19,21 @@ WayfireIpcClient::WayfireIpcClient(QObject* parent) : QObject(parent) {
         if (eventSock_.state() == QLocalSocket::UnconnectedState) connectEventSocket();
         if (cmdSock_.state() == QLocalSocket::UnconnectedState) connectCmdSocket();
     });
+
+    cmdWatchdog_.setSingleShot(true);
+    cmdWatchdog_.setInterval(1500);
+    connect(&cmdWatchdog_, &QTimer::timeout, this, [this]() {
+        cmdInFlight_ = false;
+        currentCmdIsListViews_ = false;
+        listViewsQueued_ = false;
+        cmdBuf_.clear();
+        cmdSock_.abort();
+        if (!reconnectTimer_.isActive()) reconnectTimer_.start();
+    });
+
+    fallbackSyncTimer_.setInterval(2500);
+    connect(&fallbackSyncTimer_, &QTimer::timeout, this, &WayfireIpcClient::requestViewsRefresh);
+    fallbackSyncTimer_.start();
 
     connect(&eventSock_, &QLocalSocket::connected, this, [this]() {
         eventBuf_.clear();
@@ -55,6 +70,7 @@ WayfireIpcClient::WayfireIpcClient(QObject* parent) : QObject(parent) {
     connect(&cmdSock_, &QLocalSocket::connected, this, [this]() {
         cmdBuf_.clear();
         cmdInFlight_ = false;
+        cmdWatchdog_.stop();
         pumpNextCommand();
     });
 
@@ -72,6 +88,7 @@ WayfireIpcClient::WayfireIpcClient(QObject* parent) : QObject(parent) {
             cmdBuf_.remove(0, 4 + static_cast<qsizetype>(len));
 
             const bool wasList = currentCmdIsListViews_;
+            cmdWatchdog_.stop();
             cmdInFlight_ = false;
             currentCmdIsListViews_ = false;
             if (wasList) {
@@ -84,12 +101,16 @@ WayfireIpcClient::WayfireIpcClient(QObject* parent) : QObject(parent) {
     });
 
     connect(&cmdSock_, &QLocalSocket::disconnected, this, [this]() {
+        cmdWatchdog_.stop();
         cmdInFlight_ = false;
+        currentCmdIsListViews_ = false;
         listViewsQueued_ = false;
         if (!reconnectTimer_.isActive()) reconnectTimer_.start();
     });
     connect(&cmdSock_, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
+        cmdWatchdog_.stop();
         cmdInFlight_ = false;
+        currentCmdIsListViews_ = false;
         listViewsQueued_ = false;
         if (!reconnectTimer_.isActive()) reconnectTimer_.start();
     });
@@ -160,6 +181,7 @@ void WayfireIpcClient::pumpNextCommand() {
     const PendingCmd next = cmdQueue_.dequeue();
     cmdInFlight_ = true;
     currentCmdIsListViews_ = next.isListViews;
+    cmdWatchdog_.start();
     sendFrame(&cmdSock_, next.payload);
 }
 
@@ -176,7 +198,7 @@ void WayfireIpcClient::processViewsList(const QJsonArray& arr) {
     }
 
     const int dockGuardY = sh - 72;
-    const int topGuardY = 50;
+    const int topGuardY = 48;
     const int topLeft = sw / 2 - 220;
     const int topRight = sw / 2 + 220;
 
@@ -189,10 +211,11 @@ void WayfireIpcClient::processViewsList(const QJsonArray& arr) {
         if (!item.isObject()) continue;
         const auto v = item.toObject();
         if (!v.value("mapped").toBool(false)) continue;
+
         const QString vtype = v.value("type").toString();
         const QString vlayer = v.value("layer").toString();
-        if (!vtype.isEmpty() && vtype != "toplevel") continue;
-        if (!vlayer.isEmpty() && vlayer != "workspace") continue;
+        if (vtype != QStringLiteral("toplevel")) continue;
+        if (!vlayer.isEmpty() && vlayer != QStringLiteral("workspace")) continue;
 
         const bool minimized = v.value("minimized").toBool(false);
         const bool fullscreen = v.value("fullscreen").toBool(false);
