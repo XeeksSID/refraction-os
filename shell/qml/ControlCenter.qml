@@ -12,9 +12,11 @@ Window {
     signal requestAudioFlyout()
 
     property bool animShown: false
+    property bool outputExpanded: false
 
     function openPanel() {
         if (visible) return
+        outputExpanded = false
         Control.refresh()
         Notifs.hideToast()
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-control-center")
@@ -35,9 +37,13 @@ Window {
         onTriggered: win.visible = false
     }
 
-    Item {
+    // Soft macOS backdrop scrim (paired with real GPU Wayfire Kawase blur!)
+    Rectangle {
         id: keyTrap
         anchors.fill: parent
+        color: Theme.scrim
+        opacity: win.animShown ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: win.animShown ? Theme.durEnter : Theme.durExit; easing.type: Easing.OutCubic } }
         focus: true
         Keys.onEscapePressed: win.closePanel()
 
@@ -46,28 +52,27 @@ Window {
             onClicked: win.closePanel()
         }
 
-        Rectangle {
+        // Centered macOS Control Center morphing directly from beneath the Top Dynamic Island
+        GlassSurface {
             id: panel
-            width: 356
-            height: Math.min(Screen.height - 120, Math.ceil(panelCol.implicitHeight + 28))
+            modal: true
+            width: 376
+            height: Math.min(Screen.height - 134, Math.ceil(panelCol.implicitHeight + 28))
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.right: parent.right
             anchors.topMargin: 48
-            anchors.rightMargin: 14
-            radius: Theme.radius + 4
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
+            radius: Theme.radius + 5
 
             opacity: win.animShown ? 1.0 : 0.0
-            scale: win.animShown ? 1.0 : 0.96
-            transformOrigin: Item.TopRight
+            scale: win.animShown ? 1.0 : 0.93
+            transformOrigin: Item.Top
             transform: Translate {
-                y: win.animShown ? 0 : -10
+                y: win.animShown ? 0 : -12
                 Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
             }
             Behavior on opacity { NumberAnimation { duration: win.animShown ? Theme.durEnter : Theme.durExit; easing.type: win.animShown ? Easing.OutQuint : Easing.InCubic } }
             Behavior on scale { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+            Behavior on height { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
 
             MouseArea { anchors.fill: parent }
 
@@ -89,7 +94,7 @@ Window {
                     // Wi-Fi Tile
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        height: 56
                         radius: 13
                         color: wifiCardMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -107,18 +112,12 @@ Window {
                                 width: 32; height: 32; radius: 16
                                 color: Control.wifiEnabled ? Theme.accent : Theme.inputBg
                                 Behavior on color { ColorAnimation { duration: Theme.durEnter } }
-
                                 Image {
                                     anchors.centerIn: parent
-                                    width: 15; height: 15
-                                    sourceSize: Qt.size(30, 30)
+                                    width: 15; height: 15; sourceSize: Qt.size(30, 30)
                                     source: "image://icon/" + (Control.wifiEnabled ? "wifi" : "wifi-off") + "/" + Theme.hex(Control.wifiEnabled ? Theme.accentFg : Theme.sub)
                                 }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: Control.toggleWifi()
-                                }
+                                MouseArea { anchors.fill: parent; onClicked: Control.toggleWifi() }
                             }
 
                             ColumnLayout {
@@ -147,7 +146,7 @@ Window {
                     // Bluetooth Tile
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        height: 56
                         radius: 13
                         color: btCardMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -165,18 +164,12 @@ Window {
                                 width: 32; height: 32; radius: 16
                                 color: Control.bluetoothEnabled ? Theme.accent : Theme.inputBg
                                 Behavior on color { ColorAnimation { duration: Theme.durEnter } }
-
                                 Image {
                                     anchors.centerIn: parent
-                                    width: 15; height: 15
-                                    sourceSize: Qt.size(30, 30)
+                                    width: 15; height: 15; sourceSize: Qt.size(30, 30)
                                     source: "image://icon/bluetooth/" + Theme.hex(Control.bluetoothEnabled ? Theme.accentFg : Theme.sub)
                                 }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: Control.toggleBluetooth()
-                                }
+                                MouseArea { anchors.fill: parent; onClicked: Control.toggleBluetooth() }
                             }
 
                             ColumnLayout {
@@ -199,10 +192,10 @@ Window {
                         }
                     }
 
-                    // Night Light Tile
+                    // Night Shift Tile
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        height: 56
                         radius: 13
                         color: nlMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -220,11 +213,9 @@ Window {
                                 width: 32; height: 32; radius: 16
                                 color: Control.nightLight ? "#f5b838" : Theme.inputBg
                                 Behavior on color { ColorAnimation { duration: Theme.durEnter } }
-
                                 Image {
                                     anchors.centerIn: parent
-                                    width: 15; height: 15
-                                    sourceSize: Qt.size(30, 30)
+                                    width: 15; height: 15; sourceSize: Qt.size(30, 30)
                                     source: "image://icon/moon/" + Theme.hex(Control.nightLight ? "#14181f" : Theme.sub)
                                 }
                             }
@@ -237,18 +228,13 @@ Window {
                             }
                         }
 
-                        MouseArea {
-                            id: nlMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: Control.toggleNightLight()
-                        }
+                        MouseArea { id: nlMa; anchors.fill: parent; hoverEnabled: true; onClicked: Control.toggleNightLight() }
                     }
 
-                    // Do Not Disturb Tile
+                    // Focus DND Tile
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 58
+                        height: 56
                         radius: 13
                         color: dndMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -266,11 +252,9 @@ Window {
                                 width: 32; height: 32; radius: 16
                                 color: Control.dnd ? Theme.accent : Theme.inputBg
                                 Behavior on color { ColorAnimation { duration: Theme.durEnter } }
-
                                 Image {
                                     anchors.centerIn: parent
-                                    width: 15; height: 15
-                                    sourceSize: Qt.size(30, 30)
+                                    width: 15; height: 15; sourceSize: Qt.size(30, 30)
                                     source: "image://icon/bell-off/" + Theme.hex(Control.dnd ? Theme.accentFg : Theme.sub)
                                 }
                             }
@@ -283,16 +267,11 @@ Window {
                             }
                         }
 
-                        MouseArea {
-                            id: dndMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: Control.toggleDnd()
-                        }
+                        MouseArea { id: dndMa; anchors.fill: parent; hoverEnabled: true; onClicked: Control.toggleDnd() }
                     }
                 }
 
-                // 2. Quick Study Action Row (Keep Awake + Snip Screen)
+                // 2. Quick Study Action Row (Keep Awake + One-Click Dark/Light + Snip)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -309,25 +288,31 @@ Window {
 
                         Row {
                             anchors.centerIn: parent
-                            spacing: 7
-                            Image {
-                                width: 14; height: 14; sourceSize: Qt.size(28, 28)
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? "#f5b838" : Theme.fg)
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Telemetry.caffeine ? "Awake On" : "Keep Awake"
-                                color: Theme.fg; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.Medium
-                            }
+                            spacing: 6
+                            Image { width: 13; height: 13; sourceSize: Qt.size(26, 26); anchors.verticalCenter: parent.verticalCenter; source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? "#f5b838" : Theme.fg) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: Telemetry.caffeine ? "Awake" : "Keep Awake"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium }
                         }
+                        MouseArea { id: cafMa; anchors.fill: parent; hoverEnabled: true; onClicked: Telemetry.toggleCaffeine() }
+                    }
 
-                        MouseArea {
-                            id: cafMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: Telemetry.toggleCaffeine()
+                    // One-Click Dark / Warm Paper Light Mode Toggle
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 36
+                        radius: 11
+                        color: appMa.containsMouse ? Theme.cardHover : Theme.cardBg
+                        border.width: 1
+                        border.color: Theme.border
+                        scale: appMa.pressed ? 0.96 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Image { width: 13; height: 13; sourceSize: Qt.size(26, 26); anchors.verticalCenter: parent.verticalCenter; source: "image://icon/" + (Theme.isLight ? "sun" : "moon") + "/" + Theme.hex(Theme.accent) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: Theme.isLight ? "Light" : "Dark"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium }
                         }
+                        MouseArea { id: appMa; anchors.fill: parent; hoverEnabled: true; onClicked: Control.toggleAppearance() }
                     }
 
                     Rectangle {
@@ -342,23 +327,12 @@ Window {
 
                         Row {
                             anchors.centerIn: parent
-                            spacing: 7
-                            Image {
-                                width: 14; height: 14; sourceSize: Qt.size(28, 28)
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "image://icon/camera/" + Theme.hex(Theme.fg)
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Snip Screen"
-                                color: Theme.fg; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.Medium
-                            }
+                            spacing: 6
+                            Image { width: 13; height: 13; sourceSize: Qt.size(26, 26); anchors.verticalCenter: parent.verticalCenter; source: "image://icon/camera/" + Theme.hex(Theme.fg) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Snip"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium }
                         }
-
                         MouseArea {
-                            id: snipMa
-                            anchors.fill: parent
-                            hoverEnabled: true
+                            id: snipMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: {
                                 win.closePanel()
                                 Telemetry.launchDetached("bash", ["-c", "sleep 0.22 && /usr/local/bin/refraction-screenshot area"])
@@ -367,7 +341,7 @@ Window {
                     }
                 }
 
-                // 3. macOS Capsule Display Brightness Slider (Direct sysfs)
+                // 3. macOS 26px Capsule Display Brightness Slider
                 Rectangle {
                     visible: Control.hasBrightness
                     Layout.fillWidth: true
@@ -385,31 +359,30 @@ Window {
                         RowLayout {
                             Layout.fillWidth: true
                             Text { text: "Display"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                            Text { text: Control.brightness + "%"; color: Theme.sub; font.family: "JetBrains Mono"; font.pixelSize: 11 }
+                            Text { text: Control.brightness + "%"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; font.features: ({ "tnum": 1 }) }
                         }
 
                         Rectangle {
-                            id: brTrack
                             Layout.fillWidth: true
-                            height: 24
-                            radius: 12
+                            height: 26
+                            radius: 13
                             color: Theme.inputBg
                             border.width: 1
                             border.color: Theme.border
                             clip: true
 
                             Rectangle {
-                                width: Math.max(24, parent.width * (Control.brightness / 100.0))
+                                width: Math.max(26, parent.width * (Control.brightness / 100.0))
                                 height: parent.height
-                                radius: 12
-                                color: Theme.isLight ? Theme.accent : Qt.rgba(0.92, 0.95, 0.98, 0.90)
-                                Behavior on width { NumberAnimation { duration: brMouse.pressed ? 35 : Theme.durMicro; easing.type: Easing.OutCubic } }
+                                radius: 13
+                                color: Theme.isLight ? Theme.accent : Qt.rgba(0.94, 0.96, 0.99, 0.92)
+                                Behavior on width { NumberAnimation { duration: brMouse.pressed ? 30 : Theme.durMicro; easing.type: Easing.OutCubic } }
 
                                 Rectangle {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.rightMargin: 2
-                                    width: 20; height: 20; radius: 10
+                                    width: 22; height: 22; radius: 11
                                     color: "#ffffff"
                                     border.width: 1
                                     border.color: Qt.rgba(0, 0, 0, 0.14)
@@ -420,18 +393,14 @@ Window {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.leftMargin: 7
-                                width: 12; height: 12
-                                sourceSize: Qt.size(24, 24)
+                                width: 12; height: 12; sourceSize: Qt.size(24, 24)
                                 source: "image://icon/brightness/" + (Theme.isLight ? "ffffff" : "131922")
                             }
 
                             MouseArea {
                                 id: brMouse
                                 anchors.fill: parent
-                                function applyX(mx) {
-                                    const pct = Math.round(Math.max(5, Math.min(100, (mx / width) * 100)))
-                                    Control.setBrightness(pct)
-                                }
+                                function applyX(mx) { Control.setBrightness(Math.round(Math.max(5, Math.min(100, (mx / width) * 100)))) }
                                 onPressed: (mouse) => applyX(mouse.x)
                                 onPositionChanged: (mouse) => { if (pressed) applyX(mouse.x) }
                             }
@@ -439,63 +408,64 @@ Window {
                     }
                 }
 
-                // 4. macOS Capsule Sound Slider (Direct libpulse + Output Switcher jump)
+                // 4. macOS 26px Sound Capsule Slider + Inline Accordion Output Switcher
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 62
+                    implicitHeight: soundCol.implicitHeight + 20
                     radius: 13
                     color: Theme.cardBg
                     border.width: 1
                     border.color: Theme.border
+                    clip: true
+                    Behavior on implicitHeight { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
 
                     ColumnLayout {
-                        anchors.fill: parent
+                        id: soundCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
                         anchors.margins: 10
-                        spacing: 6
+                        spacing: 7
 
                         RowLayout {
                             Layout.fillWidth: true
                             Text { text: "Sound"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                            Text { text: Audio.muted ? "Muted" : (Audio.volume + "%"); color: Theme.sub; font.family: "JetBrains Mono"; font.pixelSize: 11 }
+                            Text { text: Audio.muted ? "Muted" : (Audio.volume + "%"); color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; font.features: ({ "tnum": 1 }) }
 
                             Rectangle {
-                                width: 48; height: 18; radius: 9
-                                color: outMa.containsMouse ? Theme.cardHover : Theme.inputBg
-                                Text { anchors.centerIn: parent; text: "Output"; color: Theme.accent; font.family: "Inter"; font.pixelSize: 10; font.weight: Font.Medium }
+                                width: 52; height: 18; radius: 9
+                                color: win.outputExpanded ? Theme.cardHover : (outMa.containsMouse ? Theme.cardHover : Theme.inputBg)
+                                border.width: win.outputExpanded ? 1 : 0
+                                border.color: Theme.accent
+                                Text { anchors.centerIn: parent; text: "Output"; color: Theme.accent; font.family: "Inter"; font.pixelSize: 10; font.weight: Font.DemiBold }
                                 MouseArea {
-                                    id: outMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        win.closePanel()
-                                        win.requestAudioFlyout()
-                                    }
+                                    id: outMa; anchors.fill: parent; hoverEnabled: true
+                                    onClicked: win.outputExpanded = !win.outputExpanded
                                 }
                             }
                         }
 
                         Rectangle {
-                            id: volTrack
                             Layout.fillWidth: true
-                            height: 24
-                            radius: 12
+                            height: 26
+                            radius: 13
                             color: Theme.inputBg
                             border.width: 1
                             border.color: Theme.border
                             clip: true
 
                             Rectangle {
-                                width: Audio.muted ? 24 : Math.max(24, parent.width * (Audio.volume / 100.0))
+                                width: Audio.muted ? 26 : Math.max(26, parent.width * (Audio.volume / 100.0))
                                 height: parent.height
-                                radius: 12
-                                color: Audio.muted ? Theme.sub : (Theme.isLight ? Theme.accent : Qt.rgba(0.92, 0.95, 0.98, 0.90))
-                                Behavior on width { NumberAnimation { duration: volMouse.pressed ? 35 : Theme.durMicro; easing.type: Easing.OutCubic } }
+                                radius: 13
+                                color: Audio.muted ? Theme.sub : (Theme.isLight ? Theme.accent : Qt.rgba(0.94, 0.96, 0.99, 0.92))
+                                Behavior on width { NumberAnimation { duration: volMouse.pressed ? 30 : Theme.durMicro; easing.type: Easing.OutCubic } }
 
                                 Rectangle {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.rightMargin: 2
-                                    width: 20; height: 20; radius: 10
+                                    width: 22; height: 22; radius: 11
                                     color: "#ffffff"
                                     border.width: 1
                                     border.color: Qt.rgba(0, 0, 0, 0.14)
@@ -506,23 +476,68 @@ Window {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.leftMargin: 7
-                                width: 12; height: 12
-                                sourceSize: Qt.size(24, 24)
+                                width: 12; height: 12; sourceSize: Qt.size(24, 24)
                                 source: "image://icon/" + ((Audio.muted || Audio.volume <= 0) ? "vol-mute" : "vol-high") + "/" + (Theme.isLight ? "ffffff" : "131922")
                             }
 
                             MouseArea {
                                 id: volMouse
                                 anchors.fill: parent
-                                function applyX(mx) {
-                                    const pct = Math.round(Math.max(0, Math.min(100, (mx / width) * 100)))
-                                    Audio.setVolume(pct)
-                                }
+                                function applyX(mx) { Audio.setVolume(Math.round(Math.max(0, Math.min(100, (mx / width) * 100)))) }
                                 onPressed: (mouse) => {
-                                    if (mouse.x < 24) Audio.toggleMute()
+                                    if (mouse.x < 26) Audio.toggleMute()
                                     else applyX(mouse.x)
                                 }
-                                onPositionChanged: (mouse) => { if (pressed && mouse.x >= 20) applyX(mouse.x) }
+                                onPositionChanged: (mouse) => { if (pressed && mouse.x >= 22) applyX(mouse.x) }
+                            }
+                        }
+
+                        // Inline Accordion PipeWire Sink List
+                        ColumnLayout {
+                            visible: win.outputExpanded
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            spacing: 4
+
+                            Repeater {
+                                model: Audio.sinks
+
+                                Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    height: 30
+                                    radius: 8
+                                    color: modelData.active ? Theme.cardHover : (skMa.containsMouse ? Theme.inputBg : "transparent")
+                                    border.width: modelData.active ? 1 : 0
+                                    border.color: Theme.accent
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 7
+                                        Rectangle {
+                                            width: 6; height: 6; radius: 3
+                                            color: modelData.active ? Theme.accent : "transparent"
+                                            border.width: modelData.active ? 0 : 1
+                                            border.color: Theme.sub
+                                        }
+                                        Text {
+                                            text: modelData.description
+                                            color: Theme.fg
+                                            font.family: "Inter"
+                                            font.pixelSize: 11
+                                            font.weight: modelData.active ? Font.DemiBold : Font.Normal
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: skMa; anchors.fill: parent; hoverEnabled: true
+                                        onClicked: Audio.setDefaultSink(modelData.name)
+                                    }
+                                }
                             }
                         }
                     }
@@ -532,7 +547,7 @@ Window {
                 Rectangle {
                     visible: Telemetry.mediaTitle.length > 0
                     Layout.fillWidth: true
-                    height: 44
+                    height: 42
                     radius: 12
                     color: Theme.cardBg
                     border.width: 1
@@ -546,55 +561,41 @@ Window {
 
                         Text {
                             text: Telemetry.mediaTitle
-                            color: Theme.fg
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
+                            color: Theme.fg; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.Medium
+                            elide: Text.ElideRight; Layout.fillWidth: true
                         }
 
                         Rectangle {
                             width: 26; height: 26; radius: 13
                             color: mpMa.containsMouse ? Theme.cardHover : Theme.inputBg
-                            Image {
-                                anchors.centerIn: parent; width: 12; height: 12; sourceSize: Qt.size(24, 24)
-                                source: "image://icon/" + (Telemetry.mediaPlaying ? "pause" : "play") + "/" + Theme.hex(Theme.accent)
-                            }
+                            Image { anchors.centerIn: parent; width: 12; height: 12; sourceSize: Qt.size(24, 24); source: "image://icon/" + (Telemetry.mediaPlaying ? "pause" : "play") + "/" + Theme.hex(Theme.accent) }
                             MouseArea { id: mpMa; anchors.fill: parent; hoverEnabled: true; onClicked: Telemetry.mediaPlayPause() }
                         }
 
                         Rectangle {
                             width: 26; height: 26; radius: 13
                             color: mnMa.containsMouse ? Theme.cardHover : Theme.inputBg
-                            Image {
-                                anchors.centerIn: parent; width: 12; height: 12; sourceSize: Qt.size(24, 24)
-                                source: "image://icon/chevron-right/" + Theme.hex(Theme.fg)
-                            }
+                            Image { anchors.centerIn: parent; width: 12; height: 12; sourceSize: Qt.size(24, 24); source: "image://icon/chevron-right/" + Theme.hex(Theme.fg) }
                             MouseArea { id: mnMa; anchors.fill: parent; hoverEnabled: true; onClicked: Telemetry.mediaNext() }
                         }
                     }
                 }
 
-                // 6. Clean Notifications Section
+                // 6. Compact Notifications Section (bounded height so panel never crowds the Dock)
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
                         text: Notifs.count > 0 ? ("Notifications (" + Notifs.count + ")") : "Notifications"
-                        color: Theme.sub
-                        font.family: "Inter"
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
+                        color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.DemiBold
                         Layout.fillWidth: true
                     }
-                    Text {
+                    Rectangle {
                         visible: Notifs.count > 0
-                        text: "Clear"
-                        color: clrMa.containsMouse ? Theme.accent : Theme.sub
-                        font.family: "Inter"
-                        font.pixelSize: 11
+                        width: 44; height: 20; radius: 10
+                        color: clrMa.containsMouse ? Theme.cardHover : "transparent"
+                        Text { anchors.centerIn: parent; text: "Clear"; color: clrMa.containsMouse ? Theme.accent : Theme.sub; font.family: "Inter"; font.pixelSize: 11 }
                         MouseArea { id: clrMa; anchors.fill: parent; hoverEnabled: true; onClicked: Notifs.clearAll() }
                     }
                 }
@@ -602,26 +603,24 @@ Window {
                 Text {
                     visible: Notifs.count === 0
                     text: "All caught up"
-                    color: Theme.sub
+                    color: Theme.ter
                     font.family: "Inter"
                     font.pixelSize: 12
                     Layout.alignment: Qt.AlignHCenter
-                    Layout.topMargin: 2
-                    Layout.bottomMargin: 2
                 }
 
                 ListView {
                     visible: Notifs.count > 0
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(148, contentHeight)
+                    Layout.preferredHeight: Math.min(112, contentHeight)
                     clip: true
-                    spacing: 6
+                    spacing: 5
                     model: Notifs.items
 
                     delegate: Rectangle {
                         required property var modelData
                         width: ListView.view.width
-                        height: nCol.implicitHeight + 14
+                        height: nCol.implicitHeight + 12
                         radius: 10
                         color: Theme.cardBg
                         border.width: 1
@@ -629,35 +628,27 @@ Window {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 8
+                            anchors.margins: 7
                             spacing: 6
 
                             ColumnLayout {
                                 id: nCol
                                 Layout.fillWidth: true
-                                spacing: 2
-
+                                spacing: 1
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text { text: modelData.summary; color: Theme.fg; font.family: "Inter"; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: modelData.time; color: Theme.sub; font.family: "Inter"; font.pixelSize: 10 }
+                                    Text { text: modelData.time; color: Theme.ter; font.family: "Inter"; font.pixelSize: 10; font.features: ({ "tnum": 1 }) }
                                 }
-
                                 Text {
                                     visible: modelData.body.length > 0
-                                    text: modelData.body
-                                    color: Theme.sub
-                                    font.family: "Inter"
-                                    font.pixelSize: 11
-                                    elide: Text.ElideRight
-                                    maximumLineCount: 2
-                                    wrapMode: Text.WordWrap
-                                    Layout.fillWidth: true
+                                    text: modelData.body; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11
+                                    elide: Text.ElideRight; maximumLineCount: 1; Layout.fillWidth: true
                                 }
                             }
 
                             Rectangle {
-                                width: 20; height: 20; radius: 10
+                                width: 18; height: 18; radius: 9
                                 Layout.alignment: Qt.AlignTop
                                 color: ndMa.containsMouse ? Theme.cardHover : "transparent"
                                 Image { anchors.centerIn: parent; width: 10; height: 10; sourceSize: Qt.size(20, 20); source: "image://icon/close/" + Theme.hex(Theme.sub) }
@@ -667,7 +658,7 @@ Window {
                     }
                 }
 
-                // 7. Compact macOS Utility Footer (Studio, Updates, Lock, Power)
+                // 7. Utility Footer
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 
                 RowLayout {
@@ -712,9 +703,7 @@ Window {
                             }
 
                             MouseArea {
-                                id: ftMa
-                                anchors.fill: parent
-                                hoverEnabled: true
+                                id: ftMa; anchors.fill: parent; hoverEnabled: true
                                 onClicked: {
                                     win.closePanel()
                                     if (modelData.act === "studio") Telemetry.launchDetached("/usr/local/bin/refraction-studio", [])
