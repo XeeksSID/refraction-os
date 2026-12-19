@@ -3,5 +3,11 @@
         <file>ShellRoot.qml</file>
         <file>TopIsland.qml</file>
         <file>AudioFlyout.qml</file>
+        <file>Dock.qml</file>
+        <file>PeekWindow.qml</file>
+        <file>DockContextMenu.qml</file>
+        <file>DesktopSurface.qml</file>
+        <file>DesktopClock.qml</file>
+        <file>FocusCard.qml</file>
     </qresource>
 </RCC>
