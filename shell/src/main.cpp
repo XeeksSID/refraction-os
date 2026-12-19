@@ -21,6 +21,8 @@
 #include "core/sysmon_backend.hpp"
 #include "core/system_telemetry.hpp"
 #include "core/theme_engine.hpp"
+#include "core/thumb_icon_provider.hpp"
+#include "core/thumbnail_manager.hpp"
 #include "core/wayfire_ipc.hpp"
 
 int main(int argc, char* argv[]) {
@@ -29,14 +31,14 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.8.0"));
+    app.setApplicationVersion(QStringLiteral("2.9.0"));
 
-    // Fix freedesktop icon lookup on standalone Wayfire sessions
     QIcon::setThemeName(QStringLiteral("Papirus-Dark"));
     QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
 
     ThemeEngine theme;
     WayfireIpcClient wayfire;
+    ThumbnailManager thumbs(&wayfire);
     AppRegistry apps(&wayfire);
     LauncherBackend launcher(&wayfire);
     SystemMonitorBackend sysmon;
@@ -50,7 +52,11 @@ int main(int argc, char* argv[]) {
     QObject::connect(&shellIpc, &ShellIpc::commandReceived, &theme, [&theme](const QString& cmd) {
         if (cmd == "reload-theme") theme.reload();
     });
+    QObject::connect(&shellIpc, &ShellIpc::commandReceived, &wayfire, [&wayfire](const QString& cmd) {
+        if (cmd == "show-desktop") wayfire.toggleShowDesktop();
+    });
     QObject::connect(&shellIpc, &ShellIpc::clipboardHexReceived, &clip, &ClipboardStore::pushHexPayload);
+    QObject::connect(&shellIpc, &ShellIpc::clipboardImageReceived, &clip, &ClipboardStore::pushImagePath);
 
     QObject::connect(&launcher, &LauncherBackend::toastRequested, &app, [](const QString& title, const QString& body) {
         QDBusInterface notif(
@@ -67,10 +73,12 @@ int main(int argc, char* argv[]) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new SvgIconProvider());
     engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
+    engine.addImageProvider(QStringLiteral("thumb"), new ThumbIconProvider(&thumbs));
 
     auto* ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("Theme"), &theme);
     ctx->setContextProperty(QStringLiteral("Wayfire"), &wayfire);
+    ctx->setContextProperty(QStringLiteral("Thumbs"), &thumbs);
     ctx->setContextProperty(QStringLiteral("Apps"), &apps);
     ctx->setContextProperty(QStringLiteral("Launcher"), &launcher);
     ctx->setContextProperty(QStringLiteral("SysMon"), &sysmon);
