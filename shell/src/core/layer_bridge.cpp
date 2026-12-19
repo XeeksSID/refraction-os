@@ -43,10 +43,19 @@ void LayerBridge::configure(
     if (!scope.isEmpty()) lw->setScope(scope);
 }
 
+void LayerBridge::setMargins(QQuickWindow* win, int top, int bottom, int left, int right) {
+    if (!win) return;
+    if (auto* lw = LayerShellQt::Window::get(win)) {
+        lw->setMargins(QMargins(left, top, right, bottom));
+        win->requestUpdate();
+    }
+}
+
 void LayerBridge::setClickThrough(QQuickWindow* win, bool clickThrough) {
     if (!win) return;
+    win->setFlag(Qt::WindowTransparentForInput, clickThrough);
     if (clickThrough) {
-        win->setMask(QRegion(0, 0, 1, 1));
+        win->setMask(QRegion(-1, -1, 1, 1));
     } else {
         win->setMask(QRegion());
     }
