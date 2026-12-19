@@ -150,7 +150,7 @@ Window {
                                 text: (modelData.title && modelData.title.length > 0) ? modelData.title : (peek.currentItem ? peek.currentItem.name : "Window")
                                 color: Theme.fg
                                 font.family: "Inter"
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 font.weight: Font.Medium
                                 elide: Text.ElideRight
                             }
