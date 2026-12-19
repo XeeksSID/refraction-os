@@ -6,6 +6,7 @@
 #include <QQueue>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <vector>
 
 class WayfireIpcClient : public QObject {
@@ -13,6 +14,7 @@ class WayfireIpcClient : public QObject {
     Q_PROPERTY(bool dockBlocked READ dockBlocked NOTIFY stateChanged)
     Q_PROPERTY(bool topBlocked READ topBlocked NOTIFY stateChanged)
     Q_PROPERTY(QVariantList views READ views NOTIFY viewsChanged)
+    Q_PROPERTY(QVariantMap activeWindow READ activeWindow NOTIFY viewsChanged)
 
 public:
     explicit WayfireIpcClient(QObject* parent = nullptr);
@@ -20,10 +22,15 @@ public:
     bool dockBlocked() const { return dockBlocked_; }
     bool topBlocked() const { return topBlocked_; }
     QVariantList views() const { return views_; }
+    QVariantMap activeWindow() const { return activeWindow_; }
+    bool aeroPeeking() const { return aeroActive_; }
 
     Q_INVOKABLE void focusView(int viewId);
     Q_INVOKABLE void setMinimized(int viewId, bool minimized);
+    Q_INVOKABLE void toggleMaximizeView(int viewId);
     Q_INVOKABLE void closeView(int viewId);
+    Q_INVOKABLE void beginAeroPeek(int viewId);
+    Q_INVOKABLE void endAeroPeek(bool commit);
     Q_INVOKABLE void startDesktopPeek();
     Q_INVOKABLE void endDesktopPeek();
     Q_INVOKABLE void toggleShowDesktop();
@@ -65,6 +72,14 @@ private:
     bool dockBlocked_ = false;
     bool topBlocked_ = false;
     QVariantList views_;
+    QVariantMap activeWindow_;
+
+    // Windows 10 Aero Peek snapshot state
+    bool aeroActive_ = false;
+    int aeroTargetVid_ = -1;
+    bool aeroTargetWasMin_ = false;
+    int aeroPrevActiveVid_ = -1;
+    std::vector<int> aeroHiddenVids_;
 
     std::vector<int> peekVids_;
     int peekActiveVid_ = -1;
