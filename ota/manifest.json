@@ -1,10 +1,11 @@
 {
-  "version": "2.7.0",
-  "title": "Refraction OS 2.7 — Native C++20 Start Menu, Spotlight, TaskView & Power (Stage 4)",
+  "version": "2.8.0",
+  "title": "Refraction OS 2.8 — Icons Fix, C++ Task Manager, Win+V Clipboard & Native Lock (Stage 5A)",
   "requires_reboot": true,
   "changelog": [
-    "Replaced Python Start Menu, Alt+Space Spotlight, Win+Tab TaskView & Power Overlay with GPU-accelerated C++20 overlays inside refraction-shell",
-    "Added pure-C++ live math calculator, RAM-cached .desktop index, and lazy ~/Data file search in Spotlight with zero boot HDD overhead",
-    "Retired refraction-launcher.service and wired sub-1.5ms refraction-ctl IPC shims across all overlays with mutual exclusion"
+    "Fixed all missing Start Menu icons (Terminal, Updates, Wi-Fi, Bluetooth, Task Manager) + enabled Papirus-Dark/Adwaita fallback globally",
+    "Added native C++20 GPU Task Manager (Ctrl+Shift+Esc / Ctrl+Alt+Del) reading /proc directly with live CPU, RAM, ZRAM, HDD & End/Kill",
+    "Added native C++20 RAM-only Clipboard History (Win+V) with background wl-paste capture, filter search & one-click copy",
+    "Upgraded Lock Screen to compositor-enforced ext-session-lock-v1 (swaylock) styled from theme.json with zero hotkey leaks & zero lid-wake flash"
   ]
 }
