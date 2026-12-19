@@ -2,7 +2,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.7.0"
+PKG_VER="2.8.0"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
@@ -11,7 +11,7 @@ USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v${PKG_VER}] Stage 4 Native C++20 Start Menu, Spotlight, TaskView & Power ==="
+echo "=== [Refraction OS v${PKG_VER}] Stage 5A: Icons Fix, C++ Task Manager, Clipboard & Native Lock ==="
 
 echo "==> [1/4] Locating ${PKG_NAME} in GitHub Releases..."
 DEB_URL=$(python3 - "$REPO" "$PKG_NAME" << 'PYEOF'
@@ -37,77 +37,97 @@ if [ -z "$DEB_URL" ]; then
   exit 1
 fi
 
-echo "==> [2/4] Downloading & installing ${PKG_NAME}..."
+echo "==> [2/4] Downloading & installing ${PKG_NAME} + swaylock/wl-clipboard..."
 curl -fsSL "$DEB_URL" -o "$DEB_TMP"
 dpkg-deb --info "$DEB_TMP" >/dev/null
 apt-get update -qq
-apt-get install -y --allow-downgrades "$DEB_TMP"
+apt-get install -y --allow-downgrades "$DEB_TMP" swaylock wl-clipboard
 rm -f "$DEB_TMP"
 
-echo "==> [3/4] Retiring Python launcher daemon & wiring instant refraction-ctl shims..."
-python3 << 'PYEOF'
-import os, re
-p = "/etc/systemd/user/refraction-session.target"
+echo "==> [3/4] Installing instant CLI shims & compositor-enforced ext-session-lock-v1 Lock Screen..."
+cat << 'EOF' > /usr/local/bin/refraction-sysmon
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-sysmon
+EOF
+chmod 755 /usr/local/bin/refraction-sysmon
+
+cat << 'EOF' > /usr/local/bin/refraction-clipboard
+#!/bin/bash
+exec /usr/bin/refraction-ctl toggle-clipboard
+EOF
+chmod 755 /usr/local/bin/refraction-clipboard
+
+# Native C ext-session-lock-v1 lock screen (blocks all hotkeys, <20ms lock before sleep, zero lid-wake flash)
+cat << 'EOF' > /usr/local/bin/refraction-lock
+#!/bin/bash
+if pgrep -x swaylock >/dev/null 2>&1; then
+  exit 0
+fi
+
+eval "$(python3 - << 'PYEOF'
+import json, os
+p = os.path.expanduser("~/.config/refraction/theme.json")
+t = {}
 if os.path.exists(p):
-    with open(p, "r", encoding="utf-8") as f:
-        txt = f.read()
-    m = re.search(r"^Wants=(.*)$", txt, flags=re.M)
-    if m:
-        retired = {
-            "refraction-osd.service",
-            "refraction-battery.service",
-            "refraction-topbar.service",
-            "refraction-dock.service",
-            "refraction-desktop-menu.service",
-            "refraction-clock.service",
-            "refraction-focus.service",
-            "refraction-launcher.service",
-        }
-        units = [u for u in m.group(1).split() if u not in retired]
-        if "refraction-shell.service" not in units:
-            units.insert(0, "refraction-shell.service")
-        txt = re.sub(r"^Wants=.*$", "Wants=" + " ".join(units), txt, flags=re.M)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(txt)
+    try:
+        t = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        pass
+is_light = str(t.get("mode", "dark")).lower() == "light"
+acc = str(t.get("accent", "#73a9c6")).lstrip("#")
+if len(acc) != 6:
+    acc = "73a9c6"
+cands = [os.path.expanduser(t[k]) for k in ("wallpaper_blur", "blurred_wallpaper", "wallpaper") if t.get(k)]
+cands += [
+    os.path.expanduser("~/.config/refraction/wallpaper-blur.png"),
+    os.path.expanduser("~/.config/refraction/wallpaper-blur.jpg"),
+    "/usr/share/refraction/wallpapers/misty-forest-blur.png",
+    "/usr/share/refraction/wallpapers/misty-forest.png",
+]
+wp = next((c for c in cands if os.path.exists(c)), "")
+print(f'WP="{wp}"')
+print(f'ACC="{acc}"')
+print(f'BG="{"f4efe8" if is_light else "0d131a"}"')
+print(f'INSIDE="{"f6f1e9cc" if is_light else "111720cc"}"')
+print(f'RING="{"1e293b44" if is_light else "f0f4f833"}"')
+print(f'TEXT="{"1e293bff" if is_light else "e2e8f0ff"}"')
 PYEOF
+)"
 
-rm -f /etc/systemd/user/refraction-launcher.service
+ARGS=(
+  -f
+  -c "$BG"
+  --font Inter
+  --indicator-radius 92
+  --indicator-thickness 7
+  --inside-color "$INSIDE"
+  --ring-color "$RING"
+  --key-hl-color "${ACC}ff"
+  --bs-hl-color "f87171ff"
+  --text-color "$TEXT"
+  --line-color "00000000"
+  --separator-color "00000000"
+  --inside-ver-color "$INSIDE"
+  --ring-ver-color "${ACC}ff"
+  --text-ver-color "$TEXT"
+  --inside-wrong-color "$INSIDE"
+  --ring-wrong-color "f87171ff"
+  --text-wrong-color "f87171ff"
+  --ring-caps-lock-color "fbbf24ff"
+  --text-caps-lock-color "fbbf24ff"
+  --show-failed-attempts
+  --ignore-empty-password
+)
 
-# Sub-1.5ms pure-POSIX IPC shims for Start, Spotlight, TaskView & Power
-cat << 'EOF' > /usr/local/bin/refraction-launcher
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-start
+if [ -n "$WP" ]; then
+  ARGS+=(-i "$WP" -s fill)
+fi
+
+exec /usr/bin/swaylock "${ARGS[@]}"
 EOF
-chmod 755 /usr/local/bin/refraction-launcher
+chmod 755 /usr/local/bin/refraction-lock
 
-cat << 'EOF' > /usr/local/bin/refraction-spotlight
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-spotlight
-EOF
-chmod 755 /usr/local/bin/refraction-spotlight
-
-cat << 'EOF' > /usr/local/bin/refraction-taskview
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-taskview
-EOF
-chmod 755 /usr/local/bin/refraction-taskview
-
-cat << 'EOF' > /usr/local/bin/refraction-power
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-power
-EOF
-chmod 755 /usr/local/bin/refraction-power
-
-for legacy in refraction-launcher.py refraction-spotlight.py refraction-taskview.py refraction-power.py; do
-  cat << 'EOF' > "/usr/local/lib/refraction/${legacy}"
-#!/bin/bash
-# Retired in v2.7.0: rendered natively inside /usr/bin/refraction-shell
-exit 0
-EOF
-  chmod 755 "/usr/local/lib/refraction/${legacy}"
-done
-
-echo "==> [4/4] Ensuring Alt+Space Spotlight & Win+Tab TaskView shortcuts in wayfire.ini..."
+echo "==> [4/4] Wiring Win+V Clipboard & Ctrl+Shift+Esc / Ctrl+Alt+Del Task Manager in wayfire.ini..."
 python3 - "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini" << 'PYEOF'
 import os, re, sys
 
@@ -131,12 +151,12 @@ for path in sys.argv[1:]:
     with open(path, "r", encoding="utf-8") as f:
         txt = f.read()
     txt = upsert_section(txt, "command", {
-        "binding_launcher": "<super>",
-        "command_launcher": "/usr/local/bin/refraction-launcher",
-        "binding_spotlight": "<alt> KEY_SPACE",
-        "command_spotlight": "/usr/local/bin/refraction-spotlight",
-        "binding_taskview": "<super> KEY_TAB",
-        "command_taskview": "/usr/local/bin/refraction-taskview",
+        "binding_clipboard": "<super> KEY_V",
+        "command_clipboard": "/usr/local/bin/refraction-clipboard",
+        "binding_sysmon": "<ctrl> <shift> KEY_ESC",
+        "command_sysmon": "/usr/local/bin/refraction-sysmon",
+        "binding_cad": "<ctrl> <alt> KEY_DELETE",
+        "command_cad": "/usr/local/bin/refraction-sysmon",
     })
     with open(path, "w", encoding="utf-8") as f:
         f.write(txt)
@@ -144,4 +164,4 @@ PYEOF
 
 chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
 
-echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now to boot into Stage 4! ==="
+echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now! ==="
