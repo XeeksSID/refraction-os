@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 2.6.0)"
+        description: "Debian package version (e.g. 2.6.2)"
         required: true
-        default: "2.6.0"
+        default: "2.6.2"
 
 permissions:
   contents: write
@@ -68,6 +68,7 @@ jobs:
                 "Environment=QT_QPA_PLATFORM=wayland" \
                 "Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell" \
                 "Environment=QSG_RENDER_LOOP=basic" \
+                "Environment=mesa_glthread=false" \
                 "ExecStart=/usr/bin/refraction-shell" \
                 "Restart=on-failure" \
                 "RestartSec=1" \
