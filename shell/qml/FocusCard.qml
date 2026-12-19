@@ -6,7 +6,11 @@ import QtQuick.Window
 Window {
     id: focusWin
     width: 308
-    height: Math.max(120, Math.min(390, Math.ceil(cardCol.implicitHeight + 34)))
+    height: 320
+    minimumWidth: 308
+    maximumWidth: 308
+    minimumHeight: 320
+    maximumHeight: 320
     color: "transparent"
     flags: Qt.FramelessWindowHint
     property bool layerReady: false
@@ -15,18 +19,35 @@ Window {
     property bool addingTask: false
     property int editingIndex: -1
 
+    function syncMask() {
+        if (!focusWin.visible) return
+        Layer.setInputRect(focusWin, 0, 0, focusWin.width, Math.max(84, Math.ceil(card.height)))
+    }
+
     Component.onCompleted: {
         Layer.configure(focusWin, "bottom", true, false, false, true, 0, 48, 0, 0, 32, "ondemand", "refraction-focus")
         layerReady = true
+        initMaskTimer.start()
+    }
+
+    Timer {
+        id: initMaskTimer
+        interval: 80
+        onTriggered: focusWin.syncMask()
     }
 
     Rectangle {
         id: card
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: Math.min(parent.height, Math.max(84, Math.ceil(cardCol.implicitHeight + 32)))
         radius: Theme.radius
         color: Theme.glassBg
         border.width: 1
         border.color: Theme.border
+
+        onHeightChanged: focusWin.syncMask()
 
         HoverHandler { id: cardHover }
 
