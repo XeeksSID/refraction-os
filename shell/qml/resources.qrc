@@ -1,5 +1,5 @@
 <RCC>
-    <qresource prefix="/">
-        <file>qml/ShellRoot.qml</file>
+    <qresource prefix="/qml">
+        <file>ShellRoot.qml</file>
     </qresource>
 </RCC>
