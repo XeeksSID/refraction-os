@@ -1,8 +1,8 @@
 {
   "version": "2.9.6",
-  "title": "Refraction OS 2.9.6 (Stable)",
+  "title": "Refraction OS 2.9.6 (Unified Gold Master)",
   "requires_reboot": false,
   "changelog": [
-    "Stable C++20 native GPU desktop shell baseline (v2.9.6)"
+    "Unified ISO + OTA single-source-of-truth architecture (v2.9.6)"
   ]
 }
