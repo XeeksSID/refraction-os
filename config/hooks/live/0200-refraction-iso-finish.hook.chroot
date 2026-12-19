@@ -2,12 +2,12 @@
 set -euo pipefail
 
 SKEL_CFG="/etc/skel/.config"
-echo "=== [0200] Executing Unified System Script, Calamares & Release Gate ==="
+echo "=== [0200] Executing Modular Unified System, Calamares & Release Gate ==="
 
-# 1. Execute the Single Source of Truth injected by build.sh
-bash /usr/local/lib/refraction/apply-refraction.sh --mode=iso
+# 1. Execute the Modular Single Source of Truth injected by build.sh
+bash /usr/local/lib/refraction/system/apply-refraction.sh --mode=iso
 
-# 2. Live-Only Calamares Launcher + First-Boot Cleanup
+# 2. Live-Only Calamares Launcher + First-Boot Installed Optimization
 cat << 'EOF' > /usr/local/bin/refraction-install
 #!/bin/bash
 if [ -z "${DISPLAY:-}" ]; then
@@ -37,17 +37,31 @@ cat << 'EOF' > /usr/local/bin/refraction-firstboot
 [ -d /run/live/medium ] && exit 0
 rm -f /usr/local/share/applications/install-refraction.desktop
 update-desktop-database /usr/local/share/applications 2>/dev/null || true
-for u in $(ls -1 /home 2>/dev/null || true); do
-  id "$u" >/dev/null 2>&1 && usermod -aG video "$u" 2>/dev/null || true
-done
+
+FIRST_USER=$(awk -F: '$3 >= 1000 && $3 < 65000 && $6 ~ /^\/home\// { print $1; exit }' /etc/passwd || true)
+if [ -n "$FIRST_USER" ]; then
+  usermod -aG video "$FIRST_USER" 2>/dev/null || true
+  if [ -x /usr/local/sbin/refraction-enable-autologin ]; then
+    /usr/local/sbin/refraction-enable-autologin "$FIRST_USER" || true
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+fi
+
+# Run hardware-adaptive fstab/HDD + compact LZ4 boot lock asynchronously on first installed boot
+systemd-run --no-block /bin/bash -c "
+  MODE_FLAG=ota /usr/local/lib/refraction/system/02-hardware-adapt.sh >/dev/null 2>&1 || true
+  MODE_FLAG=ota UNLOCK_BOOT=true BOOT_LOCKED=false USER_NAME='${FIRST_USER}' /usr/local/lib/refraction/system/03-boot-policy.sh >/dev/null 2>&1 || true
+" 2>/dev/null || true
+
 systemctl disable refraction-firstboot.service 2>/dev/null || true
 EOF
 chmod 755 /usr/local/bin/refraction-firstboot
 
 cat << 'EOF' > /etc/systemd/system/refraction-firstboot.service
 [Unit]
-Description=Refraction OS Post-Install Cleanup
+Description=Refraction OS Post-Install Autologin & Boot Optimization
 ConditionPathExists=!/run/live/medium
+Before=getty@tty1.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/refraction-firstboot
@@ -57,11 +71,11 @@ EOF
 systemctl enable refraction-firstboot.service || true
 
 # ==============================================================================
-# 3. STRICT RELEASE & LIVE-LOGIN VERIFICATION GATE
+# 3. STRICT RELEASE & LIVE-LOGIN VERIFICATION GATE (Zero Python Required)
 # ==============================================================================
 echo "==> Running Automated Release & Live-Login Verification Gate..."
 
-for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-wayland; do
+for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-wayland jq; do
   if ! dpkg -s "$livepkg" >/dev/null 2>&1; then
     echo "GATE FAILED: required live/runtime package missing: $livepkg"
     exit 1
@@ -84,10 +98,12 @@ for req in \
   /usr/bin/refraction-shell /usr/bin/refraction-ctl /usr/bin/refraction-warmer \
   /usr/bin/wayfire /usr/bin/swaylock /usr/bin/vlc /usr/bin/calamares \
   /usr/bin/brave-browser /usr/bin/microsoft-edge-stable \
+  /usr/local/sbin/refraction-enable-autologin /usr/local/sbin/refraction-rollback \
   /usr/local/bin/refraction-session-start /usr/local/bin/refraction-apply-theme \
   /usr/local/bin/refraction-studio /usr/local/bin/refraction-wifi \
   /usr/local/bin/refraction-bluetooth /usr/local/bin/refraction-update \
-  /usr/local/bin/refraction-apply-ota /usr/local/bin/refraction-install; do
+  /usr/local/bin/refraction-ota /usr/local/bin/refraction-apply-ota \
+  /usr/local/bin/refraction-install; do
   [ -x "$req" ] || { echo "GATE FAILED: missing executable: $req"; exit 1; }
 done
 
@@ -110,13 +126,13 @@ for asset in \
   [ -s "$asset" ] || { echo "GATE FAILED: missing asset: $asset"; exit 1; }
 done
 
+for shfile in /usr/local/lib/refraction/system/*.sh; do
+  bash -n "$shfile"
+done
+
 jq empty "$SKEL_CFG/refraction/theme.json"
 visudo -cf /etc/sudoers.d/refraction-ota
 visudo -cf /etc/sudoers.d/refraction-power
-python3 -m py_compile \
-  /usr/local/lib/refraction/refraction-wifi.py \
-  /usr/local/lib/refraction/refraction-studio.py \
-  /usr/local/lib/refraction/refraction-update.py
 
 if grep -qE "waybar|swaync|autohide|celluloid" "$SKEL_CFG/wayfire.ini" "$SKEL_CFG/mimeapps.list"; then
   echo "GATE FAILED: legacy reference found in wayfire.ini or mimeapps.list!"
