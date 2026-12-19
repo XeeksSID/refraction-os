@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 2.4.0)"
+        description: "Debian package version (e.g. 2.6.0)"
         required: true
-        default: "2.4.0"
+        default: "2.6.0"
 
 permissions:
   contents: write
@@ -52,7 +52,7 @@ jobs:
                 "Priority: optional" \
                 "Architecture: amd64" \
                 "Maintainer: Refraction OS <refraction@local>" \
-                "Depends: libqt6core6t64, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, layer-shell-qt, liblayershellqtinterface6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, libpulse0, libsystemd0" \
+                "Depends: libqt6core6t64, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, layer-shell-qt, liblayershellqtinterface6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-layouts, qml6-module-qtquick-window, libpulse0, libsystemd0" \
                 "Description: Refraction OS Native C++20 GPU Wayland Desktop Shell" \
                 " Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell." \
                 > "$STAGE/DEBIAN/control"
@@ -61,14 +61,13 @@ jobs:
                 "[Unit]" \
                 "Description=Refraction OS Native C++20 GPU Shell" \
                 "PartOf=refraction-session.target" \
-                "After=refraction-session.target" \
                 "" \
                 "[Service]" \
                 "Type=notify" \
                 "Nice=-5" \
                 "Environment=QT_QPA_PLATFORM=wayland" \
                 "Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell" \
-                "Environment=QSG_RENDER_LOOP=threaded" \
+                "Environment=QSG_RENDER_LOOP=basic" \
                 "ExecStart=/usr/bin/refraction-shell" \
                 "Restart=on-failure" \
                 "RestartSec=1" \
