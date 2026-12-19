@@ -14,14 +14,16 @@ Window {
     visible: false
 
     property bool flyoutOpen: false
+    property bool controlOpen: false
     signal toggleAudioFlyout()
+    signal toggleControlCenter()
 
     property bool manualForceShow: false
     property bool debouncedBlocked: Wayfire.topBlocked
     property bool peeking: false
 
     readonly property bool hasActiveWin: Wayfire.activeWindow && Wayfire.activeWindow.id !== undefined && Wayfire.activeWindow.id >= 0
-    readonly property bool wantShow: (!debouncedBlocked) || manualForceShow || islandHover.hovered || flyoutOpen || peeking
+    readonly property bool wantShow: (!debouncedBlocked) || manualForceShow || islandHover.hovered || flyoutOpen || controlOpen || peeking
 
     readonly property color warnAmber: "#f5b838"
     readonly property color warnRed: "#f25252"
@@ -97,7 +99,7 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 220
+        interval: 200
         onTriggered: win.syncInputRegion()
     }
 
@@ -141,15 +143,15 @@ Window {
                 if (win.visible && win.wantShow) win.syncInputRegion()
             }
 
-            Behavior on y { SpringAnimation { spring: 5.2; damping: 0.44 } }
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+            Behavior on opacity { NumberAnimation { duration: win.wantShow ? Theme.durEnter : Theme.durExit; easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic } }
 
             Row {
                 id: pillContent
                 anchors.centerIn: parent
                 spacing: 4
 
-                // MacBook Traffic Lights + Active App Icon (with guaranteed fallback) when an app is focused
+                // MacBook Traffic Lights + Active App Icon
                 Row {
                     visible: win.hasActiveWin
                     height: 26
@@ -157,7 +159,6 @@ Window {
                     leftPadding: 6
                     rightPadding: 6
 
-                    // Close (Red), Minimize (Yellow), Maximize (Green)
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
@@ -167,14 +168,9 @@ Window {
                             color: "#ff5f57"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnCloseMa.containsMouse ? 1.15 : 1.0
-                            Behavior on scale { NumberAnimation { duration: 90 } }
-                            MouseArea {
-                                id: btnCloseMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: Wayfire.closeView(Wayfire.activeWindow.id)
-                            }
+                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
                         }
 
                         Rectangle {
@@ -182,14 +178,9 @@ Window {
                             color: "#febc2e"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMinMa.containsMouse ? 1.15 : 1.0
-                            Behavior on scale { NumberAnimation { duration: 90 } }
-                            MouseArea {
-                                id: btnMinMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true)
-                            }
+                            scale: btnMinMa.pressed ? 0.88 : (btnMinMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnMinMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true) }
                         }
 
                         Rectangle {
@@ -197,14 +188,9 @@ Window {
                             color: "#28c840"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMaxMa.containsMouse ? 1.15 : 1.0
-                            Behavior on scale { NumberAnimation { duration: 90 } }
-                            MouseArea {
-                                id: btnMaxMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id)
-                            }
+                            scale: btnMaxMa.pressed ? 0.88 : (btnMaxMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnMaxMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id) }
                         }
                     }
 
@@ -232,7 +218,7 @@ Window {
                     color: mediaMa.containsMouse
                         ? Theme.cardHover
                         : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent")
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: mediaRow
@@ -266,7 +252,7 @@ Window {
                     }
                 }
 
-                // Caffeine / Study Keep-Awake
+                // Caffeine
                 Rectangle {
                     height: 26
                     width: 30
@@ -274,7 +260,7 @@ Window {
                     color: Telemetry.caffeine
                         ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
                         : (cafMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Image {
                         anchors.centerIn: parent
@@ -283,12 +269,7 @@ Window {
                         source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.sub)
                     }
 
-                    MouseArea {
-                        id: cafMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: Telemetry.toggleCaffeine()
-                    }
+                    MouseArea { id: cafMa; anchors.fill: parent; hoverEnabled: true; onClicked: Telemetry.toggleCaffeine() }
                 }
 
                 // Wi-Fi
@@ -297,7 +278,7 @@ Window {
                     width: wifiRow.implicitWidth + 16
                     radius: 13
                     color: wifiMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: wifiRow
@@ -336,7 +317,7 @@ Window {
                     color: win.flyoutOpen
                         ? Theme.cardHover
                         : (volMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: volRow
@@ -381,7 +362,7 @@ Window {
                     width: batRow.implicitWidth + 14
                     radius: 13
                     color: batMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: batRow
@@ -403,21 +384,16 @@ Window {
                         }
                     }
 
-                    MouseArea {
-                        id: batMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: Telemetry.launchDetached("swaync-client", ["-t", "-sw"])
-                    }
+                    MouseArea { id: batMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
                 }
 
-                // Clock + Control Center
+                // Clock + Native Control Center Trigger (with subtle notification dot)
                 Rectangle {
                     height: 26
                     width: clkRow.implicitWidth + 16
                     radius: 13
-                    color: clkMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    color: win.controlOpen ? Theme.cardHover : (clkMa.containsMouse ? Theme.cardBg : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: clkRow
@@ -435,16 +411,17 @@ Window {
                             width: 13; height: 13
                             sourceSize: Qt.size(26, 26)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/sliders/" + Theme.hex(Theme.sub)
+                            source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.sub)
+                        }
+                        Rectangle {
+                            visible: Notifs.count > 0 && !Control.dnd
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 6; height: 6; radius: 3
+                            color: Theme.accent
                         }
                     }
 
-                    MouseArea {
-                        id: clkMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: Telemetry.launchDetached("swaync-client", ["-t", "-sw"])
-                    }
+                    MouseArea { id: clkMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
                 }
             }
         }
