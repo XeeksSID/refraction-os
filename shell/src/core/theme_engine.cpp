@@ -10,7 +10,6 @@
 ThemeEngine::ThemeEngine(QObject* parent) : QObject(parent) {
     themePath_ = QDir::homePath() + "/.config/refraction/theme.json";
     connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this]() {
-        // Atomic rename saves remove the old inode; re-add watch after 40ms
         QTimer::singleShot(40, this, [this]() {
             ensureWatch();
             reload();
@@ -66,6 +65,7 @@ void ThemeEngine::reload() {
         glassBg_ = QColor(246, 241, 233, glassAlpha);
         cardBg_ = QColor(30, 41, 59, 14);
         cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 46);
+        inputBg_ = QColor(30, 41, 59, 18);
         border_ = QColor(30, 41, 59, 36);
         fg_ = QColor("#1e293b");
         sub_ = QColor(30, 41, 59, 164);
@@ -73,8 +73,9 @@ void ThemeEngine::reload() {
         accentFg_ = QColor("#0d131a");
         winBg_ = QColor("#131922");
         glassBg_ = QColor(17, 23, 32, glassAlpha);
-        cardBg_ = QColor(240, 244, 248, 14);
+        cardBg_ = QColor(240, 244, 248, 16);
         cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 48);
+        inputBg_ = QColor(240, 244, 248, 22);
         border_ = QColor(240, 244, 248, 34);
         fg_ = QColor("#e2e8f0");
         sub_ = QColor(220, 227, 238, 174);
