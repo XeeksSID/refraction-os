@@ -51,8 +51,8 @@ Window {
         }
 
         Rectangle {
-            width: 420
-            height: 450
+            width: 440
+            height: 480
             anchors.centerIn: parent
             radius: Theme.radius + 2
             color: Theme.glassBg
@@ -117,7 +117,6 @@ Window {
                     }
                 }
 
-                // Search bar
                 Rectangle {
                     Layout.fillWidth: true
                     height: 36
@@ -150,7 +149,7 @@ Window {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: TextInput.AlignVCenter
-                                text: "Filter copied text…"
+                                text: "Filter text or screenshots…"
                                 color: Theme.sub
                                 font.family: "Inter"
                                 font.pixelSize: 13
@@ -160,10 +159,9 @@ Window {
                     }
                 }
 
-                // Empty state
                 Text {
                     visible: win.filteredItems.length === 0
-                    text: "Copy any text with Ctrl+C and it will appear here (stored in RAM only)."
+                    text: "Copy text (Ctrl+C) or take a screenshot (PrintScreen) — items appear here in RAM."
                     color: Theme.sub
                     font.family: "Inter"
                     font.pixelSize: 12
@@ -174,19 +172,19 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                 }
 
-                // Clipboard items
                 ListView {
                     visible: win.filteredItems.length > 0
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    spacing: 6
+                    spacing: 7
                     model: win.filteredItems
 
                     delegate: Rectangle {
                         required property var modelData
+                        readonly property bool isImage: modelData.kind === "image"
                         width: ListView.view.width
-                        height: 54
+                        height: isImage ? 116 : 56
                         radius: 10
                         color: itemMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -204,27 +202,52 @@ Window {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: 10
                             anchors.rightMargin: 8
-                            spacing: 8
+                            anchors.topMargin: 8
+                            anchors.bottomMargin: 8
+                            spacing: 10
+
+                            // Inline PrintScreen Thumbnail Preview
+                            Rectangle {
+                                visible: isImage
+                                Layout.preferredWidth: 148
+                                Layout.fillHeight: true
+                                radius: 7
+                                clip: true
+                                color: Qt.rgba(0.04, 0.06, 0.09, 0.7)
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Image {
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop
+                                    smooth: true
+                                    source: isImage ? ("file://" + modelData.imgPath) : ""
+                                }
+                            }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 2
+                                Layout.fillHeight: true
+                                spacing: 3
 
                                 Text {
                                     text: modelData.preview
                                     color: Theme.fg
                                     font.family: "Inter"
                                     font.pixelSize: 12
+                                    font.weight: isImage ? Font.Medium : Font.Normal
                                     elide: Text.ElideRight
                                     maximumLineCount: 2
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
 
+                                Item { Layout.fillHeight: true }
+
                                 Text {
-                                    text: "Copied at " + modelData.time + "  ·  Click to copy"
+                                    text: (isImage ? "Image · " : "Text · ") + modelData.time + " · Click to copy"
                                     color: Theme.sub
                                     font.family: "Inter"
                                     font.pixelSize: 10
@@ -234,6 +257,7 @@ Window {
                             Rectangle {
                                 width: 24; height: 24
                                 radius: 7
+                                Layout.alignment: Qt.AlignTop
                                 color: delMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.28) : "transparent"
 
                                 Image {
