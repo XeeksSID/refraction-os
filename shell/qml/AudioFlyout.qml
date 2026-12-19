@@ -68,7 +68,7 @@ Window {
                         text: "Sound & Output"
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 13.5
+                        font.pixelSize: 14
                         font.weight: Font.DemiBold
                         Layout.fillWidth: true
                     }
@@ -87,7 +87,7 @@ Window {
                             text: Audio.muted ? "Unmute" : "Mute"
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
 
@@ -168,7 +168,7 @@ Window {
                     text: "Output Device"
                     color: Theme.sub
                     font.family: "Inter"
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                 }
 
@@ -237,7 +237,7 @@ Window {
                         text: "App Volume Mixer…"
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                         font.weight: Font.Medium
                     }
 
