@@ -1,9 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
-echo "=== Cleaning previous build state ==="
+echo "=== Cleaning previous build state & stale lb config ==="
 lb clean --purge || true
-mkdir -p dist
+rm -f config/binary config/bootstrap config/chroot config/common config/source
+mkdir -p dist config/includes.chroot/usr/local/lib/refraction
+
+echo "=== Injecting Single Source of Truth (system/apply-refraction.sh) ==="
+cp system/apply-refraction.sh config/includes.chroot/usr/local/lib/refraction/apply-refraction.sh
+chmod 755 config/includes.chroot/usr/local/lib/refraction/apply-refraction.sh
 
 echo "=== Configuring Refraction OS (Debian 13 Trixie) ==="
 lb config \
@@ -14,12 +19,20 @@ lb config \
   --bootloaders "grub-efi grub-pc" \
   --debian-installer none \
   --iso-application "Refraction OS" \
-  --iso-publisher "Refraction Study OS Project" \
+  --iso-publisher "Refraction OS Project" \
   --iso-volume "REFRACTION_OS" \
   --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata username=refraction hostname=refraction-os"
 
 echo "=== Building ISO ==="
 lb build
+
+echo "=== Post-Build Bootloader Verification Gate ==="
+if ! grep -rnq "username=refraction" binary/boot/grub/ 2>/dev/null; then
+  echo "BOOT GATE FAILED: 'username=refraction' not found in binary/boot/grub/!"
+  ls -la binary/boot/grub/ || true
+  exit 1
+fi
+echo "BOOT GATE PASSED: GRUB live entry verified with username=refraction."
 
 echo "=== Packaging artifacts ==="
 ISO_FILE=$(ls -1 *.iso | head -n 1)
