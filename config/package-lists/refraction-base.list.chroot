@@ -1,7 +1,8 @@
-# Core Live OS, Time Sync & System
+# Core Live OS, Live User Setup, Time Sync & System
 live-boot
 live-config
 live-config-systemd
+user-setup
 systemd-sysv
 systemd-timesyncd
 sudo
@@ -11,7 +12,7 @@ gnupg
 locales
 tzdata
 
-# AMD Radeon R5 Graphics, VA-API Video Decode & Full ASUS/Lenovo Wi-Fi/BT Firmware
+# Graphics, VA-API Hardware Video Decode & Multi-Vendor Laptop Wi-Fi/BT Firmware
 firmware-linux-nonfree
 firmware-amd-graphics
 firmware-realtek
@@ -37,7 +38,7 @@ bluez
 blueman
 pavucontrol
 
-# Battery, ZRAM Swap, HDD Preload, Windows D: Drive (NTFS), Dark Theme & Polkit
+# Battery, ZRAM Swap, Windows Partition (NTFS), Dark Theme & Polkit
 tlp
 systemd-zram-generator
 brightnessctl
@@ -45,7 +46,6 @@ udisks2
 gvfs
 gvfs-backends
 ntfs-3g
-preload
 lxpolkit
 gnome-themes-extra
 dconf-gsettings-backend
