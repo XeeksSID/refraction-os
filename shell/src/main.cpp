@@ -1,4 +1,6 @@
 #include <LayerShellQt/Shell>
+#include <QDBusConnection>
+#include <QDBusInterface>
 #include <QDebug>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -10,6 +12,7 @@
 #include "core/app_registry.hpp"
 #include "core/audio_backend.hpp"
 #include "core/focus_store.hpp"
+#include "core/launcher_backend.hpp"
 #include "core/layer_bridge.hpp"
 #include "core/shell_ipc.hpp"
 #include "core/svg_icon_provider.hpp"
@@ -23,11 +26,12 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.6.0"));
+    app.setApplicationVersion(QStringLiteral("2.7.0"));
 
     ThemeEngine theme;
     WayfireIpcClient wayfire;
     AppRegistry apps(&wayfire);
+    LauncherBackend launcher(&wayfire);
     FocusStore focus;
     AudioBackend audio;
     SystemTelemetry telemetry;
@@ -38,6 +42,18 @@ int main(int argc, char* argv[]) {
         if (cmd == "reload-theme") theme.reload();
     });
 
+    QObject::connect(&launcher, &LauncherBackend::toastRequested, &app, [](const QString& title, const QString& body) {
+        QDBusInterface notif(
+            QStringLiteral("org.freedesktop.Notifications"),
+            QStringLiteral("/org/freedesktop/Notifications"),
+            QStringLiteral("org.freedesktop.Notifications"),
+            QDBusConnection::sessionBus());
+        if (notif.isValid()) {
+            notif.asyncCall(QStringLiteral("Notify"), QStringLiteral("Refraction OS"),
+                            static_cast<uint>(0), QString(), title, body, QStringList(), QVariantMap(), 2200);
+        }
+    });
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new SvgIconProvider());
     engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
@@ -46,6 +62,7 @@ int main(int argc, char* argv[]) {
     ctx->setContextProperty(QStringLiteral("Theme"), &theme);
     ctx->setContextProperty(QStringLiteral("Wayfire"), &wayfire);
     ctx->setContextProperty(QStringLiteral("Apps"), &apps);
+    ctx->setContextProperty(QStringLiteral("Launcher"), &launcher);
     ctx->setContextProperty(QStringLiteral("Focus"), &focus);
     ctx->setContextProperty(QStringLiteral("Audio"), &audio);
     ctx->setContextProperty(QStringLiteral("Telemetry"), &telemetry);
