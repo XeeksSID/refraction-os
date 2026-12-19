@@ -5,14 +5,47 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+namespace {
+bool sendAll(int fd, const char* data, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = ::write(fd, data + sent, len - sent);
+        if (n <= 0) return false;
+        sent += static_cast<size_t>(n);
+    }
+    return true;
+}
+} // namespace
+
 int main(int argc, char* argv[]) {
     if (argc < 2) return 1;
+
     std::string msg;
-    for (int i = 1; i < argc; ++i) {
-        if (i > 1) msg.push_back(' ');
-        msg.append(argv[i]);
+    if (std::strcmp(argv[1], "clip-stdin") == 0) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        char buf[8192];
+        size_t total = 0;
+        while (total < sizeof(buf)) {
+            ssize_t n = ::read(STDIN_FILENO, buf + total, sizeof(buf) - total);
+            if (n <= 0) break;
+            total += static_cast<size_t>(n);
+        }
+        if (total == 0) return 0;
+        msg.reserve(total * 2 + 12);
+        msg.append("clip-hex ");
+        for (size_t i = 0; i < total; ++i) {
+            unsigned char b = static_cast<unsigned char>(buf[i]);
+            msg.push_back(kHex[b >> 4]);
+            msg.push_back(kHex[b & 0x0F]);
+        }
+        msg.push_back('\n');
+    } else {
+        for (int i = 1; i < argc; ++i) {
+            if (i > 1) msg.push_back(' ');
+            msg.append(argv[i]);
+        }
+        msg.push_back('\n');
     }
-    msg.push_back('\n');
 
     const char* runDir = std::getenv("XDG_RUNTIME_DIR");
     std::string path = std::string(runDir ? runDir : "/tmp") + "/refraction-shell.sock";
@@ -25,8 +58,7 @@ int main(int argc, char* argv[]) {
     std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
 
     if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) {
-        ssize_t ignored = ::write(fd, msg.data(), msg.size());
-        (void)ignored;
+        sendAll(fd, msg.data(), msg.size());
     }
     ::close(fd);
     return 0;
