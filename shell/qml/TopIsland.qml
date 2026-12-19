@@ -3,10 +3,10 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 600
+    width: 780
     height: 48
-    minimumWidth: 600
-    maximumWidth: 600
+    minimumWidth: 780
+    maximumWidth: 780
     minimumHeight: 48
     maximumHeight: 48
     color: "transparent"
@@ -20,6 +20,7 @@ Window {
     property bool debouncedBlocked: Wayfire.topBlocked
     property bool peeking: false
 
+    readonly property bool hasActiveWin: Wayfire.activeWindow && Wayfire.activeWindow.id !== undefined && Wayfire.activeWindow.id >= 0
     readonly property bool wantShow: (!debouncedBlocked) || manualForceShow || islandHover.hovered || flyoutOpen || peeking
 
     readonly property color warnAmber: "#f5b838"
@@ -28,12 +29,25 @@ Window {
         ? warnRed
         : ((!Telemetry.batteryCharging && Telemetry.batteryPercent <= 20) ? warnAmber : Theme.fg)
 
+    function resolveActiveIcon() {
+        if (!hasActiveWin) return ""
+        const appId = (Wayfire.activeWindow.appId || "").toLowerCase()
+        if (appId.indexOf("gemini") >= 0) return "/usr/share/refraction/icons/gemini.svg"
+        if (appId.indexOf("brave") >= 0) return "/usr/share/refraction/icons/brave.png"
+        if (appId.indexOf("edge") >= 0 || appId.indexOf("msedge") >= 0) return "/usr/share/refraction/icons/edge.png"
+        if (appId.indexOf("sumatrapdf") >= 0 || appId.indexOf("evince") >= 0) return "/usr/share/refraction/icons/pdf.svg"
+        if (appId.indexOf("vlc") >= 0) return "/usr/share/refraction/icons/video.svg"
+        if (appId.indexOf("thunar") >= 0) return "/usr/share/refraction/icons/files.svg"
+        if (appId.indexOf("studio") >= 0) return "/usr/share/refraction/icons/studio.svg"
+        return appId
+    }
+
     function syncInputRegion() {
         if (!win.visible) return
         if (!wantShow) {
-            Layer.setInputRect(win, Math.round((win.width - 260) / 2), 0, 260, 4)
+            Layer.setInputRect(win, Math.round((win.width - 280) / 2), 0, 280, 4)
         } else {
-            const pw = Math.max(220, Math.min(win.width, Math.ceil(pill.width) + 12))
+            const pw = Math.max(240, Math.min(win.width, Math.ceil(pill.width) + 12))
             const px = Math.max(0, Math.round((win.width - pw) / 2))
             Layer.setInputRect(win, px, 0, pw, win.height)
         }
@@ -113,7 +127,7 @@ Window {
 
         Rectangle {
             id: pill
-            width: Math.min(win.width - 16, Math.max(220, Math.ceil(pillContent.implicitWidth + 16)))
+            width: Math.min(win.width - 16, Math.max(240, Math.ceil(pillContent.implicitWidth + 18)))
             height: 34
             radius: 17
             anchors.horizontalCenter: parent.horizontalCenter
@@ -135,6 +149,81 @@ Window {
                 anchors.centerIn: parent
                 spacing: 4
 
+                // MacBook Traffic Lights + Active App Icon (with guaranteed fallback) when an app is focused
+                Row {
+                    visible: win.hasActiveWin
+                    height: 26
+                    spacing: 6
+                    leftPadding: 6
+                    rightPadding: 6
+
+                    // Close (Red), Minimize (Yellow), Maximize (Green)
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+
+                        Rectangle {
+                            width: 11; height: 11; radius: 6
+                            color: "#ff5f57"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnCloseMa.containsMouse ? 1.15 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 90 } }
+                            MouseArea {
+                                id: btnCloseMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: Wayfire.closeView(Wayfire.activeWindow.id)
+                            }
+                        }
+
+                        Rectangle {
+                            width: 11; height: 11; radius: 6
+                            color: "#febc2e"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnMinMa.containsMouse ? 1.15 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 90 } }
+                            MouseArea {
+                                id: btnMinMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true)
+                            }
+                        }
+
+                        Rectangle {
+                            width: 11; height: 11; radius: 6
+                            color: "#28c840"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnMaxMa.containsMouse ? 1.15 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 90 } }
+                            MouseArea {
+                                id: btnMaxMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id)
+                            }
+                        }
+                    }
+
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 15; height: 15
+                        sourceSize: Qt.size(30, 30)
+                        smooth: true
+                        source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1; height: 14
+                        color: Theme.border
+                    }
+                }
+
+                // MPRIS Media Pill
                 Rectangle {
                     visible: Telemetry.mediaTitle.length > 0
                     height: 26
@@ -177,6 +266,7 @@ Window {
                     }
                 }
 
+                // Caffeine / Study Keep-Awake
                 Rectangle {
                     height: 26
                     width: 30
@@ -201,6 +291,7 @@ Window {
                     }
                 }
 
+                // Wi-Fi
                 Rectangle {
                     height: 26
                     width: wifiRow.implicitWidth + 16
@@ -237,6 +328,7 @@ Window {
                     }
                 }
 
+                // Volume + Output Switcher
                 Rectangle {
                     height: 26
                     width: volRow.implicitWidth + 16
@@ -282,6 +374,7 @@ Window {
                     }
                 }
 
+                // Battery
                 Rectangle {
                     visible: Telemetry.hasBattery
                     height: 26
@@ -318,6 +411,7 @@ Window {
                     }
                 }
 
+                // Clock + Control Center
                 Rectangle {
                     height: 26
                     width: clkRow.implicitWidth + 16
