@@ -1,11 +1,11 @@
 {
-  "version": "2.8.0",
-  "title": "Refraction OS 2.8 — Icons Fix, C++ Task Manager, Win+V Clipboard & Native Lock (Stage 5A)",
+  "version": "2.9.0",
+  "title": "Refraction OS 2.9 — Win10 Live Peek, MacBook Chrome, Cursor & TaskMon Fix",
   "requires_reboot": true,
   "changelog": [
-    "Fixed all missing Start Menu icons (Terminal, Updates, Wi-Fi, Bluetooth, Task Manager) + enabled Papirus-Dark/Adwaita fallback globally",
-    "Added native C++20 GPU Task Manager (Ctrl+Shift+Esc / Ctrl+Alt+Del) reading /proc directly with live CPU, RAM, ZRAM, HDD & End/Kill",
-    "Added native C++20 RAM-only Clipboard History (Win+V) with background wl-paste capture, filter search & one-click copy",
-    "Upgraded Lock Screen to compositor-enforced ext-session-lock-v1 (swaylock) styled from theme.json with zero hotkey leaks & zero lid-wake flash"
+    "Fixed Task Manager RAM, ZRAM & HDD I/O reading 0.0 (Qt /proc 0-byte atEnd bug)",
+    "Added PrintScreen PNG screenshot capture + inline image thumbnails inside Win+V Clipboard History (100% RAM)",
+    "Upgraded Taskbar Peek & Win+Tab to Windows 10-style real window thumbnails + live Aero Peek on card hover",
+    "Made app titlebars 100% opaque system color with Inter font, MacBook Red/Yellow/Green traffic lights, Top Island window controls, Bibata-Modern-Classic cursor & Wayfire drop shadows"
   ]
 }
