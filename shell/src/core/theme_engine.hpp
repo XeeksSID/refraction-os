@@ -14,6 +14,7 @@ class ThemeEngine : public QObject {
     Q_PROPERTY(QColor glassBg READ glassBg NOTIFY changed)
     Q_PROPERTY(QColor cardBg READ cardBg NOTIFY changed)
     Q_PROPERTY(QColor cardHover READ cardHover NOTIFY changed)
+    Q_PROPERTY(QColor inputBg READ inputBg NOTIFY changed)
     Q_PROPERTY(QColor border READ border NOTIFY changed)
     Q_PROPERTY(QColor fg READ fg NOTIFY changed)
     Q_PROPERTY(QColor sub READ sub NOTIFY changed)
@@ -30,12 +31,14 @@ public:
     QColor glassBg() const { return glassBg_; }
     QColor cardBg() const { return cardBg_; }
     QColor cardHover() const { return cardHover_; }
+    QColor inputBg() const { return inputBg_; }
     QColor border() const { return border_; }
     QColor fg() const { return fg_; }
     QColor sub() const { return sub_; }
     QColor winBg() const { return winBg_; }
 
     Q_INVOKABLE void reload();
+    Q_INVOKABLE QString hex(const QColor& c) const { return c.name(QColor::HexRgb).mid(1); }
 
 signals:
     void changed();
@@ -51,9 +54,10 @@ private:
     QColor accent_{"#73a9c6"};
     QColor accentFg_{"#0d131a"};
     QColor glassBg_{17, 23, 32, 224};
-    QColor cardBg_{240, 244, 248, 14};
+    QColor cardBg_{240, 244, 248, 16};
     QColor cardHover_{115, 169, 198, 48};
-    QColor border_{240, 244, 248, 32};
+    QColor inputBg_{240, 244, 248, 22};
+    QColor border_{240, 244, 248, 34};
     QColor fg_{"#e2e8f0"};
     QColor sub_{220, 227, 238, 174};
     QColor winBg_{"#131922"};
