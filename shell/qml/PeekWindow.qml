@@ -12,10 +12,10 @@ Window {
     readonly property bool pointerInside: peekHover.hovered
 
     readonly property var viewList: (currentItem && currentItem.views) ? currentItem.views.slice(0, 5) : []
-    readonly property int cardW: 198
-    readonly property int cardH: 88
-    readonly property int cardGap: 8
-    readonly property int pad: 8
+    readonly property int cardW: 214
+    readonly property int cardH: 146
+    readonly property int cardGap: 10
+    readonly property int pad: 10
     readonly property int bridgeH: 12
 
     readonly property int panelW: Math.max(cardW + pad * 2, pad * 2 + viewList.length * cardW + Math.max(0, viewList.length - 1) * cardGap)
@@ -23,6 +23,8 @@ Window {
 
     width: panelW
     height: panelH + bridgeH
+
+    property int pendingAeroId: -1
 
     function openFor(itemData, screenCenterX) {
         if (!itemData || !itemData.views || itemData.views.length === 0) {
@@ -46,8 +48,11 @@ Window {
         if (visible) closeTimer.restart()
     }
 
-    function closeNow() {
+    function closeNow(commitAero) {
         closeTimer.stop()
+        aeroHoverTimer.stop()
+        pendingAeroId = -1
+        Wayfire.endAeroPeek(!!commitAero)
         visible = false
         currentItem = null
     }
@@ -59,10 +64,21 @@ Window {
 
     Timer {
         id: closeTimer
-        interval: 320
+        interval: 340
         onTriggered: {
             if (!peekHover.hovered && !peek.dockHovered) {
-                peek.closeNow()
+                peek.closeNow(false)
+            }
+        }
+    }
+
+    // 250ms card hover dwell triggers true Windows 10 live Aero Peek
+    Timer {
+        id: aeroHoverTimer
+        interval: 250
+        onTriggered: {
+            if (peek.visible && peekHover.hovered && peek.pendingAeroId >= 0) {
+                Wayfire.beginAeroPeek(peek.pendingAeroId)
             }
         }
     }
@@ -73,8 +89,14 @@ Window {
         HoverHandler {
             id: peekHover
             onHoveredChanged: {
-                if (hovered) closeTimer.stop()
-                else if (!peek.dockHovered) closeTimer.restart()
+                if (hovered) {
+                    closeTimer.stop()
+                } else {
+                    aeroHoverTimer.stop()
+                    peek.pendingAeroId = -1
+                    Wayfire.endAeroPeek(false)
+                    if (!peek.dockHovered) closeTimer.restart()
+                }
             }
         }
 
@@ -82,7 +104,7 @@ Window {
             id: panel
             width: peek.panelW
             height: peek.panelH
-            radius: 14
+            radius: 15
             y: peek.visible ? 0 : 8
             opacity: peek.visible ? 1.0 : 0.0
             color: Theme.glassBg
@@ -104,10 +126,14 @@ Window {
                         required property var modelData
                         width: peek.cardW
                         height: peek.cardH
-                        radius: 10
+                        radius: 11
 
                         readonly property bool isAct: modelData.activated && !modelData.minimized
                         readonly property bool isMin: modelData.minimized
+                        readonly property int thumbRev: {
+                            const _v = Thumbs.version
+                            return Thumbs.revisionFor(modelData.id)
+                        }
 
                         color: cardMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
@@ -119,17 +145,29 @@ Window {
                             anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onEntered: {
+                                peek.pendingAeroId = modelData.id
+                                aeroHoverTimer.restart()
+                            }
+                            onExited: {
+                                if (peek.pendingAeroId === modelData.id) {
+                                    aeroHoverTimer.stop()
+                                    peek.pendingAeroId = -1
+                                }
+                            }
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.MiddleButton) {
+                                    Wayfire.endAeroPeek(false)
                                     Wayfire.closeView(modelData.id)
                                 } else {
+                                    peek.closeNow(true)
                                     if (modelData.minimized) Wayfire.setMinimized(modelData.id, false)
                                     Wayfire.focusView(modelData.id)
-                                    peek.closeNow()
                                 }
                             }
                         }
 
+                        // Header: App Icon + Clean Title + Close button
                         Row {
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -157,56 +195,95 @@ Window {
 
                             Rectangle {
                                 width: 18; height: 18
-                                radius: 5
+                                radius: 9
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: closeMa.containsMouse ? "#dc2626" : "transparent"
+                                color: closeMa.containsMouse ? "#ff5f57" : "transparent"
 
                                 Image {
                                     anchors.centerIn: parent
-                                    width: 11; height: 11
-                                    sourceSize: Qt.size(22, 22)
-                                    source: "image://icon/close/" + (closeMa.containsMouse ? "ffffff" : Theme.hex(Theme.sub))
+                                    width: 10; height: 10
+                                    sourceSize: Qt.size(20, 20)
+                                    source: "image://icon/close/" + (closeMa.containsMouse ? "4d0000" : Theme.hex(Theme.sub))
                                 }
 
                                 MouseArea {
                                     id: closeMa
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: Wayfire.closeView(modelData.id)
+                                    onClicked: {
+                                        Wayfire.endAeroPeek(false)
+                                        Wayfire.closeView(modelData.id)
+                                    }
                                 }
                             }
                         }
 
+                        // Real Live Mini Window Thumbnail (RAM-cached /dev/shm)
                         Rectangle {
+                            id: thumbFrame
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
                             anchors.margins: 8
-                            height: 48
+                            height: 104
                             radius: 7
-                            color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.22, 0.07) : Qt.rgba(0.03, 0.045, 0.068, 0.65)
+                            clip: true
+                            color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.22, 0.08) : Qt.rgba(0.04, 0.06, 0.09, 0.80)
                             border.width: 1
                             border.color: Theme.border
 
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: 1
-                                height: 10
-                                radius: 5
-                                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, card.isAct ? 0.34 : 0.14)
+                            Image {
+                                id: thumbImg
+                                anchors.fill: parent
+                                fillMode: Image.PreserveAspectCrop
+                                smooth: true
+                                cache: false
+                                visible: card.thumbRev > 0
+                                source: card.thumbRev > 0 ? ("image://thumb/" + modelData.id + "/" + card.thumbRev) : ""
                             }
 
-                            Text {
+                            // Clean fallback when window hasn't been focused yet
+                            Column {
+                                visible: card.thumbRev === 0
                                 anchors.centerIn: parent
-                                anchors.verticalCenterOffset: 4
-                                text: cardMa.containsMouse
-                                    ? (card.isMin ? "Click to restore" : "Click to switch")
-                                    : (card.isAct ? "Active" : (card.isMin ? "Minimized" : "Open"))
-                                color: cardMa.containsMouse ? Theme.fg : Theme.sub
-                                font.family: "Inter"
-                                font.pixelSize: 11
+                                spacing: 6
+
+                                Image {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 28; height: 28
+                                    sourceSize: Qt.size(56, 56)
+                                    opacity: 0.85
+                                    source: peek.currentItem ? ("image://appicon/" + Apps.encodeIcon(peek.currentItem.icon)) : ""
+                                }
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: card.isMin ? "Minimized" : "Live Preview"
+                                    color: Theme.sub
+                                    font.family: "Inter"
+                                    font.pixelSize: 11
+                                }
+                            }
+
+                            // Subtle status pill over thumbnail bottom-right
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 5
+                                height: 18
+                                width: stTxt.implicitWidth + 10
+                                radius: 5
+                                color: Qt.rgba(0.06, 0.09, 0.13, 0.78)
+
+                                Text {
+                                    id: stTxt
+                                    anchors.centerIn: parent
+                                    text: cardMa.containsMouse ? "Peeking" : (card.isAct ? "Active" : (card.isMin ? "Minimized" : "Open"))
+                                    color: cardMa.containsMouse ? Theme.accent : "#e2e8f0"
+                                    font.family: "Inter"
+                                    font.pixelSize: 10
+                                    font.weight: Font.Medium
+                                }
                             }
                         }
                     }
