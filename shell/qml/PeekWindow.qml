@@ -12,7 +12,7 @@ Window {
     readonly property bool pointerInside: peekHover.hovered
 
     readonly property var viewList: (currentItem && currentItem.views) ? currentItem.views.slice(0, 5) : []
-    readonly property int cardW: 214
+    readonly property int cardW: 218
     readonly property int cardH: 146
     readonly property int cardGap: 10
     readonly property int pad: 10
@@ -25,13 +25,15 @@ Window {
     height: panelH + bridgeH
 
     property int pendingAeroId: -1
+    property int activeAeroId: -1
 
     function openFor(itemData, screenCenterX) {
         if (!itemData || !itemData.views || itemData.views.length === 0) {
-            closeNow()
+            closeNow(false)
             return
         }
         closeTimer.stop()
+        aeroExitTimer.stop()
         currentItem = itemData
         const n = Math.min(5, itemData.views.length)
         const pw = pad * 2 + n * cardW + Math.max(0, n - 1) * cardGap
@@ -51,8 +53,12 @@ Window {
     function closeNow(commitAero) {
         closeTimer.stop()
         aeroHoverTimer.stop()
+        aeroExitTimer.stop()
         pendingAeroId = -1
-        Wayfire.endAeroPeek(!!commitAero)
+        if (activeAeroId >= 0) {
+            activeAeroId = -1
+            Wayfire.endAeroPeek(!!commitAero)
+        }
         visible = false
         currentItem = null
     }
@@ -72,13 +78,26 @@ Window {
         }
     }
 
-    // 250ms card hover dwell triggers true Windows 10 live Aero Peek
+    // 250ms hover dwell triggers live Windows 10 Aero Peek
     Timer {
         id: aeroHoverTimer
         interval: 250
         onTriggered: {
-            if (peek.visible && peekHover.hovered && peek.pendingAeroId >= 0) {
-                Wayfire.beginAeroPeek(peek.pendingAeroId)
+            if (peek.visible && peekHover.hovered && peek.pendingAeroId >= 0 && peek.pendingAeroId !== peek.activeAeroId) {
+                peek.activeAeroId = peek.pendingAeroId
+                Wayfire.beginAeroPeek(peek.activeAeroId)
+            }
+        }
+    }
+
+    // 180ms guard ignores transient 1-frame wl_pointer.leave when Wayfire focuses the peeked window
+    Timer {
+        id: aeroExitTimer
+        interval: 180
+        onTriggered: {
+            if (!peekHover.hovered && peek.activeAeroId >= 0) {
+                peek.activeAeroId = -1
+                Wayfire.endAeroPeek(false)
             }
         }
     }
@@ -91,10 +110,11 @@ Window {
             onHoveredChanged: {
                 if (hovered) {
                     closeTimer.stop()
+                    aeroExitTimer.stop()
                 } else {
                     aeroHoverTimer.stop()
                     peek.pendingAeroId = -1
-                    Wayfire.endAeroPeek(false)
+                    if (peek.activeAeroId >= 0) aeroExitTimer.restart()
                     if (!peek.dockHovered) closeTimer.restart()
                 }
             }
@@ -111,8 +131,8 @@ Window {
             border.width: 1
             border.color: Theme.border
 
-            Behavior on y { SpringAnimation { spring: 5.5; damping: 0.45 } }
-            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+            Behavior on opacity { NumberAnimation { duration: peek.visible ? Theme.durEnter : Theme.durExit; easing.type: Easing.OutQuint } }
 
             Row {
                 anchors.centerIn: parent
@@ -129,7 +149,6 @@ Window {
                         radius: 11
 
                         readonly property bool isAct: modelData.activated && !modelData.minimized
-                        readonly property bool isMin: modelData.minimized
                         readonly property int thumbRev: {
                             const _v = Thumbs.version
                             return Thumbs.revisionFor(modelData.id)
@@ -138,7 +157,9 @@ Window {
                         color: cardMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: (cardMa.containsMouse || isAct) ? Theme.accent : Theme.border
-                        Behavior on color { ColorAnimation { duration: 100 } }
+                        scale: cardMa.pressed ? 0.97 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                        Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                         MouseArea {
                             id: cardMa
@@ -146,8 +167,11 @@ Window {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             onEntered: {
+                                aeroExitTimer.stop()
                                 peek.pendingAeroId = modelData.id
-                                aeroHoverTimer.restart()
+                                if (peek.activeAeroId !== modelData.id) {
+                                    aeroHoverTimer.restart()
+                                }
                             }
                             onExited: {
                                 if (peek.pendingAeroId === modelData.id) {
@@ -157,6 +181,7 @@ Window {
                             }
                             onClicked: (mouse) => {
                                 if (mouse.button === Qt.MiddleButton) {
+                                    peek.activeAeroId = -1
                                     Wayfire.endAeroPeek(false)
                                     Wayfire.closeView(modelData.id)
                                 } else {
@@ -167,7 +192,6 @@ Window {
                             }
                         }
 
-                        // Header: App Icon + Clean Title + Close button
                         Row {
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -211,6 +235,7 @@ Window {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: {
+                                        peek.activeAeroId = -1
                                         Wayfire.endAeroPeek(false)
                                         Wayfire.closeView(modelData.id)
                                     }
@@ -218,9 +243,8 @@ Window {
                             }
                         }
 
-                        // Real Live Mini Window Thumbnail (RAM-cached /dev/shm)
+                        // Clean full-bleed live window preview (zero text overlays)
                         Rectangle {
-                            id: thumbFrame
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
@@ -233,7 +257,6 @@ Window {
                             border.color: Theme.border
 
                             Image {
-                                id: thumbImg
                                 anchors.fill: parent
                                 fillMode: Image.PreserveAspectCrop
                                 smooth: true
@@ -242,48 +265,13 @@ Window {
                                 source: card.thumbRev > 0 ? ("image://thumb/" + modelData.id + "/" + card.thumbRev) : ""
                             }
 
-                            // Clean fallback when window hasn't been focused yet
-                            Column {
+                            Image {
                                 visible: card.thumbRev === 0
                                 anchors.centerIn: parent
-                                spacing: 6
-
-                                Image {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 28; height: 28
-                                    sourceSize: Qt.size(56, 56)
-                                    opacity: 0.85
-                                    source: peek.currentItem ? ("image://appicon/" + Apps.encodeIcon(peek.currentItem.icon)) : ""
-                                }
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: card.isMin ? "Minimized" : "Live Preview"
-                                    color: Theme.sub
-                                    font.family: "Inter"
-                                    font.pixelSize: 11
-                                }
-                            }
-
-                            // Subtle status pill over thumbnail bottom-right
-                            Rectangle {
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 5
-                                height: 18
-                                width: stTxt.implicitWidth + 10
-                                radius: 5
-                                color: Qt.rgba(0.06, 0.09, 0.13, 0.78)
-
-                                Text {
-                                    id: stTxt
-                                    anchors.centerIn: parent
-                                    text: cardMa.containsMouse ? "Peeking" : (card.isAct ? "Active" : (card.isMin ? "Minimized" : "Open"))
-                                    color: cardMa.containsMouse ? Theme.accent : "#e2e8f0"
-                                    font.family: "Inter"
-                                    font.pixelSize: 10
-                                    font.weight: Font.Medium
-                                }
+                                width: 32; height: 32
+                                sourceSize: Qt.size(64, 64)
+                                opacity: 0.78
+                                source: peek.currentItem ? ("image://appicon/" + Apps.encodeIcon(peek.currentItem.icon)) : ""
                             }
                         }
                     }
