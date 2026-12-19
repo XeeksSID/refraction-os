@@ -113,6 +113,7 @@ QString WayfireIpcClient::findSocketPath() const {
 }
 
 void WayfireIpcClient::connectEventSocket() {
+    if (eventSock_.state() != QLocalSocket::UnconnectedState) return;
     const QString p = findSocketPath();
     if (p.isEmpty()) {
         if (!reconnectTimer_.isActive()) reconnectTimer_.start();
@@ -122,6 +123,7 @@ void WayfireIpcClient::connectEventSocket() {
 }
 
 void WayfireIpcClient::connectCmdSocket() {
+    if (cmdSock_.state() != QLocalSocket::UnconnectedState) return;
     const QString p = findSocketPath();
     if (p.isEmpty()) {
         if (!reconnectTimer_.isActive()) reconnectTimer_.start();
