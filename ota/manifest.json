@@ -1,11 +1,8 @@
 {
   "version": "2.9.6",
-  "title": "Refraction OS 2.9.7 — macOS Liquid Glass, Wave Dock, Centered Control Center & Universal Traffic Lights",
-  "requires_reboot": true,
+  "title": "Refraction OS 2.9.6 (Stable)",
+  "requires_reboot": false,
   "changelog": [
-    "Added GlassSurface optical readability layer (smoked vertical vibrancy gradient + two-ring specular rim) + artifact-free Wayfire Kawase GPU blur behind fullscreen overlays",
-    "Enabled colorful MacBook traffic lights across Brave, Edge & Gemini (GTK system_theme=1) with hover-revealed micro-symbols and removed duplicate Top Island window buttons",
-    "Redesigned Dock with macOS cosine neighbor-magnification wave, 2-hop launch bounce, gliding tooltip, hybrid dot/pill indicator & persistent Pin/Unpin (dock.json)",
-    "Centered macOS Control Center directly beneath the Top Dynamic Island with one-click Dark/Light toggle and inline PipeWire Output switcher"
+    "Stable C++20 native GPU desktop shell baseline (v2.9.6)"
   ]
 }
