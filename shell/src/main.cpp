@@ -31,7 +31,7 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.9.5"));
+    app.setApplicationVersion(QStringLiteral("2.9.7"));
 
     QIcon::setThemeName(QStringLiteral("Papirus-Dark"));
     QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
@@ -54,6 +54,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&shellIpc, &ShellIpc::commandReceived, &theme, [&theme](const QString& cmd) {
         if (cmd == "reload-theme") theme.reload();
     });
+    QObject::connect(&control, &ControlBackend::appearanceChanged, &theme, &ThemeEngine::reload);
     QObject::connect(&shellIpc, &ShellIpc::commandReceived, &wayfire, [&wayfire](const QString& cmd) {
         if (cmd == "show-desktop") wayfire.toggleShowDesktop();
     });
