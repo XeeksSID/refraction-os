@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(refraction-shell VERSION 2.9.5 LANGUAGES CXX)
+project(refraction-shell VERSION 2.9.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
