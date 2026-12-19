@@ -151,28 +151,27 @@ Window {
                 anchors.centerIn: parent
                 spacing: 4
 
-                // MacBook Traffic Lights + Active App Icon
+                // Active App Icon + Unified Windows-Sequence Traffic Lights (Minimize -> Maximize -> Close)
                 Row {
                     visible: win.hasActiveWin
                     height: 26
-                    spacing: 6
+                    spacing: 7
                     leftPadding: 6
                     rightPadding: 6
+
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 15; height: 15
+                        sourceSize: Qt.size(30, 30)
+                        smooth: true
+                        source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
+                    }
 
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
-                        Rectangle {
-                            width: 11; height: 11; radius: 6
-                            color: "#ff5f57"
-                            border.width: 1
-                            border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
-                        }
-
+                        // Minimize (Yellow)
                         Rectangle {
                             width: 11; height: 11; radius: 6
                             color: "#febc2e"
@@ -183,6 +182,7 @@ Window {
                             MouseArea { id: btnMinMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true) }
                         }
 
+                        // Maximize / Restore (Green)
                         Rectangle {
                             width: 11; height: 11; radius: 6
                             color: "#28c840"
@@ -192,14 +192,17 @@ Window {
                             Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             MouseArea { id: btnMaxMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id) }
                         }
-                    }
 
-                    Image {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 15; height: 15
-                        sourceSize: Qt.size(30, 30)
-                        smooth: true
-                        source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
+                        // Close (Red)
+                        Rectangle {
+                            width: 11; height: 11; radius: 6
+                            color: "#ff5f57"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
+                        }
                     }
 
                     Rectangle {
@@ -387,7 +390,7 @@ Window {
                     MouseArea { id: batMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
                 }
 
-                // Clock + Native Control Center Trigger (with subtle notification dot)
+                // Clock + Native Control Center Trigger
                 Rectangle {
                     height: 26
                     width: clkRow.implicitWidth + 16
