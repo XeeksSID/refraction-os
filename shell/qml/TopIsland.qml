@@ -7,7 +7,7 @@ Window {
     width: Math.max(280, Math.ceil(pillContent.implicitWidth + 24) + 24)
     color: "transparent"
     flags: Qt.FramelessWindowHint
-    visible: true
+    visible: false
 
     property bool flyoutOpen: false
     signal toggleAudioFlyout()
@@ -25,6 +25,7 @@ Window {
         : ((!Telemetry.batteryCharging && Telemetry.batteryPercent <= 20) ? warnAmber : Theme.fg)
 
     function syncInputRegion() {
+        if (!win.visible) return
         if (!wantShow) {
             const tw = Math.min(win.width, 260)
             const tx = Math.max(0, Math.round((win.width - tw) / 2))
@@ -36,6 +37,7 @@ Window {
 
     Component.onCompleted: {
         Layer.configure(win, "top", true, false, false, false, 0, 0, 0, 0, 0, "none", "refraction-topbar")
+        win.visible = true
         syncInputRegion()
     }
 
@@ -52,7 +54,6 @@ Window {
         }
     }
 
-    // 140ms hysteresis prevents strobing while dragging floating windows near the top edge
     Connections {
         target: Wayfire
         function onStateChanged() {
@@ -124,7 +125,6 @@ Window {
                 anchors.centerIn: parent
                 spacing: 4
 
-                // 1. MPRIS Media Pill
                 Rectangle {
                     visible: Telemetry.mediaTitle.length > 0
                     height: 26
@@ -167,7 +167,6 @@ Window {
                     }
                 }
 
-                // 2. Caffeine / Study Keep-Awake Toggle
                 Rectangle {
                     height: 26
                     width: 30
@@ -192,7 +191,6 @@ Window {
                     }
                 }
 
-                // 3. Wi-Fi Status Pill
                 Rectangle {
                     height: 26
                     width: wifiRow.implicitWidth + 16
@@ -229,7 +227,6 @@ Window {
                     }
                 }
 
-                // 4. Native PipeWire Volume + Output Switcher Pill
                 Rectangle {
                     height: 26
                     width: volRow.implicitWidth + 16
@@ -275,7 +272,6 @@ Window {
                     }
                 }
 
-                // 5. Battery Pill (zero-fork sysfs)
                 Rectangle {
                     visible: Telemetry.hasBattery
                     height: 26
@@ -312,7 +308,6 @@ Window {
                     }
                 }
 
-                // 6. Clock + Control Center Trigger
                 Rectangle {
                     height: 26
                     width: clkRow.implicitWidth + 16
