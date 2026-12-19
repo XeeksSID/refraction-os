@@ -1,11 +1,11 @@
 {
-  "version": "2.9.0",
-  "title": "Refraction OS 2.9 — Win10 Live Peek, MacBook Chrome, Cursor & TaskMon Fix",
+  "version": "2.9.5",
+  "title": "Refraction OS 2.9.5 — Native macOS Control Center, Fixed Aero Peek & Unified Motion",
   "requires_reboot": true,
   "changelog": [
-    "Fixed Task Manager RAM, ZRAM & HDD I/O reading 0.0 (Qt /proc 0-byte atEnd bug)",
-    "Added PrintScreen PNG screenshot capture + inline image thumbnails inside Win+V Clipboard History (100% RAM)",
-    "Upgraded Taskbar Peek & Win+Tab to Windows 10-style real window thumbnails + live Aero Peek on card hover",
-    "Made app titlebars 100% opaque system color with Inter font, MacBook Red/Yellow/Green traffic lights, Top Island window controls, Bibata-Modern-Classic cursor & Wayfire drop shadows"
+    "Fixed Aero Peek snap-back flicker (180ms compositor focus-leave guard + stable card sync) and removed all text overlays from Peek thumbnails",
+    "Replaced legacy GTK swaync with a native C++20 macOS-style Control Center (2x2 Wi-Fi/BT/Night Shift/DND bento tiles, thick 28px Display & Sound capsule sliders, Now Playing & native D-Bus Notifications)",
+    "Fixed Wayfire # comment bug using native float RGBA for 100% opaque system-colored titlebars, slim 20px title height & working window drop shadows",
+    "Unified every animation across the OS onto Fluent 2 (167ms/125ms) + macOS Core Animation critically damped spring tokens with 0.96 tactile press feedback"
   ]
 }
