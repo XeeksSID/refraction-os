@@ -205,6 +205,7 @@ void WayfireIpcClient::processViewsList(const QJsonArray& arr) {
     bool newDockBlocked = false;
     bool newTopBlocked = false;
     QVariantList out;
+    QVariantMap activeWin;
     out.reserve(arr.size());
 
     for (const auto& item : arr) {
@@ -226,8 +227,8 @@ void WayfireIpcClient::processViewsList(const QJsonArray& arr) {
         const int vw = geom.value("width").toInt(0);
         const int vh = geom.value("height").toInt(0);
 
+        const bool isBig = fullscreen || tiled == 15 || (vw >= static_cast<int>(sw * 0.90) && vh >= static_cast<int>(sh * 0.85));
         if (!minimized) {
-            const bool isBig = fullscreen || tiled == 15 || (vw >= static_cast<int>(sw * 0.90) && vh >= static_cast<int>(sh * 0.85));
             if (isBig) {
                 newDockBlocked = true;
                 newTopBlocked = true;
@@ -243,10 +244,20 @@ void WayfireIpcClient::processViewsList(const QJsonArray& arr) {
         vm["title"] = v.value("title").toString();
         vm["activated"] = v.value("activated").toBool(false);
         vm["minimized"] = minimized;
+        vm["maximized"] = isBig;
+        vm["x"] = vx;
+        vm["y"] = vy;
+        vm["width"] = vw;
+        vm["height"] = vh;
         out.push_back(vm);
+
+        if (vm["activated"].toBool() && !minimized) {
+            activeWin = vm;
+        }
     }
 
     views_ = std::move(out);
+    activeWindow_ = std::move(activeWin);
     emit viewsChanged();
 
     if (newDockBlocked != dockBlocked_ || newTopBlocked != topBlocked_) {
@@ -267,8 +278,93 @@ void WayfireIpcClient::setMinimized(int viewId, bool minimized) {
     });
 }
 
+void WayfireIpcClient::toggleMaximizeView(int viewId) {
+    if (viewId < 0) return;
+    bool isMax = false;
+    for (const QVariant& item : views_) {
+        const auto m = item.toMap();
+        if (m.value(QStringLiteral("id"), -1).toInt() == viewId) {
+            isMax = m.value(QStringLiteral("maximized")).toBool();
+            break;
+        }
+    }
+    enqueueCommand(QJsonObject{
+        {"method", "grid/slot"},
+        {"data", QJsonObject{{"view_id", viewId}, {"slot", isMax ? "restore" : "center"}}}
+    });
+}
+
 void WayfireIpcClient::closeView(int viewId) {
     enqueueCommand(QJsonObject{{"method", "window-rules/close-view"}, {"data", QJsonObject{{"id", viewId}}}});
+}
+
+void WayfireIpcClient::beginAeroPeek(int viewId) {
+    if (viewId < 0) return;
+    if (aeroActive_ && aeroTargetVid_ == viewId) return;
+
+    // If switching peek directly from one card to another, restore the previous peek target first
+    if (aeroActive_) {
+        endAeroPeek(false);
+    }
+
+    aeroPrevActiveVid_ = -1;
+    aeroTargetWasMin_ = false;
+    aeroHiddenVids_.clear();
+
+    for (const QVariant& item : views_) {
+        const auto m = item.toMap();
+        const int id = m.value(QStringLiteral("id"), -1).toInt();
+        const bool isMin = m.value(QStringLiteral("minimized")).toBool();
+        if (m.value(QStringLiteral("activated")).toBool() && !isMin) {
+            aeroPrevActiveVid_ = id;
+        }
+        if (id == viewId) {
+            aeroTargetWasMin_ = isMin;
+        } else if (!isMin && id >= 0) {
+            aeroHiddenVids_.push_back(id);
+        }
+    }
+
+    aeroActive_ = true;
+    aeroTargetVid_ = viewId;
+
+    // Isolate the hovered window just like Windows 10 Aero Peek
+    for (int id : aeroHiddenVids_) setMinimized(id, true);
+    if (aeroTargetWasMin_) setMinimized(viewId, false);
+    focusView(viewId);
+}
+
+void WayfireIpcClient::endAeroPeek(bool commit) {
+    if (!aeroActive_) return;
+    const int target = aeroTargetVid_;
+    const bool wasMin = aeroTargetWasMin_;
+    const int prevActive = aeroPrevActiveVid_;
+    auto hidden = std::move(aeroHiddenVids_);
+
+    aeroActive_ = false;
+    aeroTargetVid_ = -1;
+    aeroTargetWasMin_ = false;
+    aeroPrevActiveVid_ = -1;
+    aeroHiddenVids_.clear();
+
+    // Always bring back the other visible windows
+    for (int id : hidden) {
+        if (id != prevActive && id != target) setMinimized(id, false);
+    }
+
+    if (commit) {
+        if (prevActive >= 0 && prevActive != target) setMinimized(prevActive, false);
+        if (target >= 0) {
+            setMinimized(target, false);
+            focusView(target);
+        }
+    } else {
+        if (wasMin && target >= 0) setMinimized(target, true);
+        if (prevActive >= 0) {
+            setMinimized(prevActive, false);
+            focusView(prevActive);
+        }
+    }
 }
 
 void WayfireIpcClient::restoreWindowsZOrder(const std::vector<int>& ids, int activeId) {
