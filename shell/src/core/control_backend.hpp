@@ -31,10 +31,12 @@ public:
     Q_INVOKABLE void toggleBluetooth();
     Q_INVOKABLE void toggleNightLight();
     Q_INVOKABLE void toggleDnd();
+    Q_INVOKABLE void toggleAppearance();
 
 signals:
     void changed();
     void brightnessOsd(int percent);
+    void appearanceChanged();
 
 private:
     void discoverHardware();
@@ -42,6 +44,7 @@ private:
     void readBrightness();
     void readThemeNightLight();
     void saveThemeNightLight(bool enabled);
+    void syncGtkAndWayfireTheme(bool toLight);
 
     QTimer pollTimer_;
     QString backlightDir_;
