@@ -12,6 +12,8 @@ QtObject {
         spotlight.closeSpotlight()
         taskView.closeTaskView()
         powerOverlay.closePower()
+        taskManager.closeMonitor()
+        clipboardPopup.closeClipboard()
     }
 
     property DesktopSurface desktopSurface: DesktopSurface {}
@@ -53,9 +55,7 @@ QtObject {
         dockHovered: dockBar.hoverKey.length > 0
     }
 
-    property DockContextMenu dockMenu: DockContextMenu {
-        id: dockMenu
-    }
+    property DockContextMenu dockMenu: DockContextMenu { id: dockMenu }
 
     property StartMenu startMenu: StartMenu {
         id: startMenu
@@ -65,17 +65,11 @@ QtObject {
         }
     }
 
-    property Spotlight spotlight: Spotlight {
-        id: spotlight
-    }
-
-    property TaskView taskView: TaskView {
-        id: taskView
-    }
-
-    property PowerOverlay powerOverlay: PowerOverlay {
-        id: powerOverlay
-    }
+    property Spotlight spotlight: Spotlight { id: spotlight }
+    property TaskView taskView: TaskView { id: taskView }
+    property PowerOverlay powerOverlay: PowerOverlay { id: powerOverlay }
+    property TaskManager taskManager: TaskManager { id: taskManager }
+    property ClipboardPopup clipboardPopup: ClipboardPopup { id: clipboardPopup }
 
     property Connections overlayRouter: Connections {
         target: ShellIpc
@@ -96,6 +90,14 @@ QtObject {
                 const wasOpen = powerOverlay.visible
                 root.closeAllOverlays()
                 if (!wasOpen) powerOverlay.openPower()
+            } else if (cmd === "toggle-sysmon") {
+                const wasOpen = taskManager.visible
+                root.closeAllOverlays()
+                if (!wasOpen) taskManager.openMonitor()
+            } else if (cmd === "toggle-clipboard") {
+                const wasOpen = clipboardPopup.visible
+                root.closeAllOverlays()
+                if (!wasOpen) clipboardPopup.openClipboard()
             } else if (cmd === "close-overlays") {
                 root.closeAllOverlays()
             }
