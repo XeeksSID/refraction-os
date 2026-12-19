@@ -1,1 +1,11 @@
-
+{
+  "version": "2.9.6.1",
+  "title": "Refraction OS 2.9.6.1 — Modular Architecture, SMR HDD Tuning, Fast Boot & Browser Fixes",
+  "requires_reboot": true,
+  "changelog": [
+    "Split Single Source of Truth into 3 zero-Python layers (01-core-os, 02-hardware-adapt, 03-boot-policy) with beta/stable channels & BOOT_LOCKED shield",
+    "Masked blueman-mechanism.service (-11.4s boot), e2scrub_reap (-4.7s), enabled AppArmor write-cache (-3.6s), and switched installed initramfs to MODULES=dep + LZ4",
+    "Tuned SMR 5400 RPM HDDs with BFQ + nr_requests=64 + ext4 noatime,commit=60 and prioritized refraction-shell I/O at login to eliminate the 26s black screen",
+    "Fixed Brave double titlebar/wireframe stall, Edge missing minimize/maximize/close buttons via atomic jq custom_chrome_frame guard, and GTK hover dot clipping"
+  ]
+}
