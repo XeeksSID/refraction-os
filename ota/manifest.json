@@ -1,9 +1,11 @@
 {
-  "version": "2.9.6",
-  "title": "Refraction OS 2.9.6 — Unified Window Buttons & Browser Ribbon Removal",
+  "version": "2.9.7",
+  "title": "Refraction OS 2.9.7 — macOS Liquid Glass, Wave Dock, Centered Control Center & Universal Traffic Lights",
   "requires_reboot": true,
   "changelog": [
-    "Locked button sequence globally to Minimize (Yellow) -> Maximize (Green) -> Close (Red) on the top-right across Wayfire, GTK3/4, browsers, and Top Dynamic Island",
-    "Restored Wayfire decoration ignore_views + enabled custom_chrome_frame across Edge, Brave & Gemini so the extra 'New Window' ribbon is completely gone"
+    "Added GlassSurface optical readability layer (smoked vertical vibrancy gradient + two-ring specular rim) + artifact-free Wayfire Kawase GPU blur behind fullscreen overlays",
+    "Enabled colorful MacBook traffic lights across Brave, Edge & Gemini (GTK system_theme=1) with hover-revealed micro-symbols and removed duplicate Top Island window buttons",
+    "Redesigned Dock with macOS cosine neighbor-magnification wave, 2-hop launch bounce, gliding tooltip, hybrid dot/pill indicator & persistent Pin/Unpin (dock.json)",
+    "Centered macOS Control Center directly beneath the Top Dynamic Island with one-click Dark/Light toggle and inline PipeWire Output switcher"
   ]
 }
