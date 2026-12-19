@@ -1,0 +1,84 @@
+#include "core/theme_engine.hpp"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTimer>
+#include <algorithm>
+
+ThemeEngine::ThemeEngine(QObject* parent) : QObject(parent) {
+    themePath_ = QDir::homePath() + "/.config/refraction/theme.json";
+    connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this]() {
+        // Atomic rename saves remove the old inode; re-add watch after 40ms
+        QTimer::singleShot(40, this, [this]() {
+            ensureWatch();
+            reload();
+        });
+    });
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        ensureWatch();
+        reload();
+    });
+    ensureWatch();
+    reload();
+}
+
+void ThemeEngine::ensureWatch() {
+    QFileInfo fi(themePath_);
+    const QString dirPath = fi.absolutePath();
+    if (QDir(dirPath).exists() && !watcher_.directories().contains(dirPath)) {
+        watcher_.addPath(dirPath);
+    }
+    if (fi.exists() && !watcher_.files().contains(themePath_)) {
+        watcher_.addPath(themePath_);
+    }
+}
+
+void ThemeEngine::reload() {
+    bool light = false;
+    double op = 0.84;
+    int rad = 16;
+    QColor acc("#73a9c6");
+
+    QFile f(themePath_);
+    if (f.open(QIODevice::ReadOnly)) {
+        const auto doc = QJsonDocument::fromJson(f.readAll());
+        if (doc.isObject()) {
+            const auto obj = doc.object();
+            light = (obj.value("mode").toString("dark").compare("light", Qt::CaseInsensitive) == 0);
+            op = std::clamp(obj.value("opacity").toDouble(0.84), 0.58, 0.96);
+            rad = std::clamp(obj.value("radius").toInt(16), 10, 22);
+            QColor parsed(obj.value("accent").toString("#73a9c6"));
+            if (parsed.isValid()) acc = parsed;
+        }
+    }
+
+    isLight_ = light;
+    opacity_ = op;
+    radius_ = rad;
+    accent_ = acc;
+
+    const int glassAlpha = static_cast<int>(std::clamp(op + 0.08, 0.65, 0.96) * 255.0);
+    if (isLight_) {
+        accentFg_ = QColor("#ffffff");
+        winBg_ = QColor("#f4efe8");
+        glassBg_ = QColor(246, 241, 233, glassAlpha);
+        cardBg_ = QColor(30, 41, 59, 14);
+        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 46);
+        border_ = QColor(30, 41, 59, 36);
+        fg_ = QColor("#1e293b");
+        sub_ = QColor(30, 41, 59, 164);
+    } else {
+        accentFg_ = QColor("#0d131a");
+        winBg_ = QColor("#131922");
+        glassBg_ = QColor(17, 23, 32, glassAlpha);
+        cardBg_ = QColor(240, 244, 248, 14);
+        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 48);
+        border_ = QColor(240, 244, 248, 34);
+        fg_ = QColor("#e2e8f0");
+        sub_ = QColor(220, 227, 238, 174);
+    }
+
+    emit changed();
+}
