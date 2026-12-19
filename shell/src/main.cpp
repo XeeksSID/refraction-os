@@ -8,6 +8,7 @@
 #include "core/audio_backend.hpp"
 #include "core/layer_bridge.hpp"
 #include "core/shell_ipc.hpp"
+#include "core/svg_icon_provider.hpp"
 #include "core/system_telemetry.hpp"
 #include "core/theme_engine.hpp"
 #include "core/wayfire_ipc.hpp"
@@ -18,7 +19,7 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("3.0.0"));
+    app.setApplicationVersion(QStringLiteral("2.5.0"));
 
     ThemeEngine theme;
     WayfireIpcClient wayfire;
@@ -32,6 +33,8 @@ int main(int argc, char* argv[]) {
     });
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("icon"), new SvgIconProvider());
+
     auto* ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("Theme"), &theme);
     ctx->setContextProperty(QStringLiteral("Wayfire"), &wayfire);
