@@ -2,12 +2,12 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.5.0"
+PKG_VER="2.6.0"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
 
-echo "=== [Refraction OS v${PKG_VER}] Stage 2 Native C++20 Top Island & PipeWire Audio Flyout ==="
+echo "=== [Refraction OS v${PKG_VER}] Stage 3 Native C++20 Top Island, Dock, Peek & Desktop Widgets ==="
 
 echo "==> [1/4] Locating ${PKG_NAME} in GitHub Releases..."
 DEB_URL=$(python3 - "$REPO" "$PKG_NAME" << 'PYEOF'
@@ -40,7 +40,9 @@ apt-get update -qq
 apt-get install -y --allow-downgrades "$DEB_TMP"
 rm -f "$DEB_TMP"
 
-echo "==> [3/4] Wiring systemd --user supervision & retiring Stage 1–2 Python daemons..."
+echo "==> [3/4] Wiring systemd --user supervision & retiring Stage 1–3 Python daemons..."
+rm -rf /etc/systemd/user/refraction-shell.service.d
+
 python3 << 'PYEOF'
 import os, re
 p = "/etc/systemd/user/refraction-session.target"
@@ -49,7 +51,15 @@ if os.path.exists(p):
         txt = f.read()
     m = re.search(r"^Wants=(.*)$", txt, flags=re.M)
     if m:
-        retired = {"refraction-osd.service", "refraction-battery.service", "refraction-topbar.service"}
+        retired = {
+            "refraction-osd.service",
+            "refraction-battery.service",
+            "refraction-topbar.service",
+            "refraction-dock.service",
+            "refraction-desktop-menu.service",
+            "refraction-clock.service",
+            "refraction-focus.service",
+        }
         units = [u for u in m.group(1).split() if u not in retired]
         if "refraction-shell.service" not in units:
             units.insert(0, "refraction-shell.service")
@@ -61,9 +71,13 @@ PYEOF
 rm -f \
   /etc/systemd/user/refraction-osd.service \
   /etc/systemd/user/refraction-battery.service \
-  /etc/systemd/user/refraction-topbar.service
+  /etc/systemd/user/refraction-topbar.service \
+  /etc/systemd/user/refraction-dock.service \
+  /etc/systemd/user/refraction-desktop-menu.service \
+  /etc/systemd/user/refraction-clock.service \
+  /etc/systemd/user/refraction-focus.service
 
-echo "==> [4/4] Installing Stage 1–2 zero-fork compatibility shims..."
+echo "==> [4/4] Installing zero-fork shims for retired Python shell services..."
 cat << 'EOF' > /usr/local/lib/refraction/refraction-osd.py
 #!/bin/bash
 if [ "${1:-}" = "--show" ]; then
@@ -82,11 +96,13 @@ exec /usr/bin/refraction-warmer
 EOF
 chmod 755 /usr/local/lib/refraction/refraction-preloader.py
 
-cat << 'EOF' > /usr/local/lib/refraction/refraction-topbar.py
+for legacy in refraction-topbar.py refraction-dock.py refraction-desktop-menu.py clock-widget.py focus-widget.py; do
+  cat << 'EOF' > "/usr/local/lib/refraction/${legacy}"
 #!/bin/bash
-# Retired in v2.5.0: Top Dynamic Island is now native inside /usr/bin/refraction-shell
+# Retired in v2.6.0: rendered natively inside /usr/bin/refraction-shell
 exit 0
 EOF
-chmod 755 /usr/local/lib/refraction/refraction-topbar.py
+  chmod 755 "/usr/local/lib/refraction/${legacy}"
+done
 
-echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now to boot into the native C++ Top Island! ==="
+echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now to boot into the native C++ Shell! ==="
