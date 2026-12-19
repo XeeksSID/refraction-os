@@ -2,7 +2,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.8.0"
+PKG_VER="2.9.0"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
@@ -11,157 +11,200 @@ USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v${PKG_VER}] Stage 5A: Icons Fix, C++ Task Manager, Clipboard & Native Lock ==="
+echo "=== [Refraction OS v${PKG_VER}] Zero-Python Win10 Peek, MacBook Chrome, Cursor & TaskMon Fix ==="
 
-echo "==> [1/4] Locating ${PKG_NAME} in GitHub Releases..."
-DEB_URL=$(python3 - "$REPO" "$PKG_NAME" << 'PYEOF'
-import json, sys, urllib.request
-repo, target = sys.argv[1], sys.argv[2]
-req = urllib.request.Request(
-    f"https://api.github.com/repos/{repo}/releases?per_page=15",
-    headers={"Accept": "application/vnd.github+json", "User-Agent": "RefractionOTA"},
-)
-with urllib.request.urlopen(req, timeout=20) as r:
-    releases = json.loads(r.read().decode("utf-8"))
-for rel in releases:
-    for asset in rel.get("assets", []):
-        if asset.get("name") == target:
-            print(asset["browser_download_url"])
-            sys.exit(0)
-sys.exit(1)
-PYEOF
-)
+echo "==> [1/6] Ensuring jq, grim, Bibata macOS cursor & Wayfire Window Shadows..."
+apt-get update -qq
+apt-get install -y --no-install-recommends jq grim wl-clipboard bibata-cursor-theme wayfire-plugin-winshadows
 
-if [ -z "$DEB_URL" ]; then
+echo "==> [2/6] Locating & installing ${PKG_NAME} from GitHub Releases..."
+DEB_URL=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: RefractionOTA" \
+  "https://api.github.com/repos/${REPO}/releases?per_page=15" \
+  | jq -r --arg name "$PKG_NAME" '.[].assets[] | select(.name == $name) | .browser_download_url' \
+  | head -n 1)
+
+if [ -z "$DEB_URL" ] || [ "$DEB_URL" = "null" ]; then
   echo "ERROR: Could not find ${PKG_NAME} in GitHub Releases. Run the C++ build workflow for ${PKG_VER} first."
   exit 1
 fi
 
-echo "==> [2/4] Downloading & installing ${PKG_NAME} + swaylock/wl-clipboard..."
 curl -fsSL "$DEB_URL" -o "$DEB_TMP"
 dpkg-deb --info "$DEB_TMP" >/dev/null
-apt-get update -qq
-apt-get install -y --allow-downgrades "$DEB_TMP" swaylock wl-clipboard
+apt-get install -y --allow-downgrades "$DEB_TMP"
 rm -f "$DEB_TMP"
 
-echo "==> [3/4] Installing instant CLI shims & compositor-enforced ext-session-lock-v1 Lock Screen..."
-cat << 'EOF' > /usr/local/bin/refraction-sysmon
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-sysmon
+echo "==> [3/6] Installing cute macOS-style cursor (Bibata-Modern-Classic) system-wide..."
+mkdir -p /usr/share/icons/default
+cat << 'EOF' > /usr/share/icons/default/index.theme
+[Icon Theme]
+Inherits=Bibata-Modern-Classic
 EOF
-chmod 755 /usr/local/bin/refraction-sysmon
 
-cat << 'EOF' > /usr/local/bin/refraction-clipboard
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-clipboard
+for prof in /etc/skel/.bash_profile "$USER_HOME/.bash_profile"; do
+  if [ -f "$prof" ]; then
+    sed -i '/XCURSOR_THEME=/d' "$prof"
+    sed -i '/export XCURSOR_SIZE=/i \  export XCURSOR_THEME=Bibata-Modern-Classic' "$prof"
+  fi
+done
+
+echo "==> [4/6] Applying MacBook Traffic-Light Buttons & Opaque System-Color Titlebars (GTK3/4)..."
+cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
+[org.gnome.desktop.wm.preferences]
+button-layout='close,minimize,maximize:'
+
+[org.gnome.desktop.interface]
+cursor-theme='Bibata-Modern-Classic'
+cursor-size=24
+font-name='Inter 10'
 EOF
-chmod 755 /usr/local/bin/refraction-clipboard
+glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
 
-# Native C ext-session-lock-v1 lock screen (blocks all hotkeys, <20ms lock before sleep, zero lid-wake flash)
-cat << 'EOF' > /usr/local/bin/refraction-lock
-#!/bin/bash
-if pgrep -x swaylock >/dev/null 2>&1; then
-  exit 0
+MODE="dark"
+if [ -f "$USER_CFG/refraction/theme.json" ]; then
+  MODE=$(jq -r '.mode // "dark"' "$USER_CFG/refraction/theme.json" 2>/dev/null || echo "dark")
 fi
 
-eval "$(python3 - << 'PYEOF'
-import json, os
-p = os.path.expanduser("~/.config/refraction/theme.json")
-t = {}
-if os.path.exists(p):
-    try:
-        t = json.load(open(p, encoding="utf-8"))
-    except Exception:
-        pass
-is_light = str(t.get("mode", "dark")).lower() == "light"
-acc = str(t.get("accent", "#73a9c6")).lstrip("#")
-if len(acc) != 6:
-    acc = "73a9c6"
-cands = [os.path.expanduser(t[k]) for k in ("wallpaper_blur", "blurred_wallpaper", "wallpaper") if t.get(k)]
-cands += [
-    os.path.expanduser("~/.config/refraction/wallpaper-blur.png"),
-    os.path.expanduser("~/.config/refraction/wallpaper-blur.jpg"),
-    "/usr/share/refraction/wallpapers/misty-forest-blur.png",
-    "/usr/share/refraction/wallpapers/misty-forest.png",
-]
-wp = next((c for c in cands if os.path.exists(c)), "")
-print(f'WP="{wp}"')
-print(f'ACC="{acc}"')
-print(f'BG="{"f4efe8" if is_light else "0d131a"}"')
-print(f'INSIDE="{"f6f1e9cc" if is_light else "111720cc"}"')
-print(f'RING="{"1e293b44" if is_light else "f0f4f833"}"')
-print(f'TEXT="{"1e293bff" if is_light else "e2e8f0ff"}"')
-PYEOF
-)"
-
-ARGS=(
-  -f
-  -c "$BG"
-  --font Inter
-  --indicator-radius 92
-  --indicator-thickness 7
-  --inside-color "$INSIDE"
-  --ring-color "$RING"
-  --key-hl-color "${ACC}ff"
-  --bs-hl-color "f87171ff"
-  --text-color "$TEXT"
-  --line-color "00000000"
-  --separator-color "00000000"
-  --inside-ver-color "$INSIDE"
-  --ring-ver-color "${ACC}ff"
-  --text-ver-color "$TEXT"
-  --inside-wrong-color "$INSIDE"
-  --ring-wrong-color "f87171ff"
-  --text-wrong-color "f87171ff"
-  --ring-caps-lock-color "fbbf24ff"
-  --text-caps-lock-color "fbbf24ff"
-  --show-failed-attempts
-  --ignore-empty-password
-)
-
-if [ -n "$WP" ]; then
-  ARGS+=(-i "$WP" -s fill)
+if [ "$MODE" = "light" ]; then
+  TB_BG="#ebe4da"
+  TB_INACT="#dfd8ce"
+  TB_FG="#1e293b"
+  TB_BORDER="rgba(30, 41, 59, 0.14)"
+  WF_ACT="#ebe4daff"
+  WF_INACT="#dfd8ceff"
+else
+  TB_BG="#151b24"
+  TB_INACT="#10151d"
+  TB_FG="#e2e8f0"
+  TB_BORDER="rgba(240, 244, 248, 0.10)"
+  WF_ACT="#151b24ff"
+  WF_INACT="#10151dff"
 fi
 
-exec /usr/bin/swaylock "${ARGS[@]}"
+for cfg_root in "$SKEL_CFG" "$USER_CFG"; do
+  for gtkver in gtk-3.0 gtk-4.0; do
+    mkdir -p "$cfg_root/$gtkver"
+
+    # Update settings.ini cursor + font
+    SFILE="$cfg_root/$gtkver/settings.ini"
+    [ -f "$SFILE" ] || printf '[Settings]\n' > "$SFILE"
+    sed -i '/^gtk-cursor-theme-name=/d; /^gtk-cursor-theme-size=/d; /^gtk-decoration-layout=/d' "$SFILE"
+    printf 'gtk-cursor-theme-name=Bibata-Modern-Classic\ngtk-cursor-theme-size=24\ngtk-decoration-layout=close,minimize,maximize:\n' >> "$SFILE"
+
+    # Opaque system-color titlebars + real MacBook Red/Yellow/Green traffic-light buttons
+    cat << EOF > "$cfg_root/$gtkver/gtk.css"
+headerbar, .titlebar {
+    background-color: ${TB_BG};
+    background-image: none;
+    color: ${TB_FG};
+    border-bottom: 1px solid ${TB_BORDER};
+    box-shadow: none;
+    min-height: 34px;
+    padding: 0 10px;
+    font-family: "Inter", sans-serif;
+    font-weight: 500;
+}
+
+headerbar:backdrop, .titlebar:backdrop {
+    background-color: ${TB_INACT};
+    color: alpha(${TB_FG}, 0.65);
+}
+
+headerbar button.titlebutton,
+.titlebar button.titlebutton {
+    min-width: 13px;
+    min-height: 13px;
+    padding: 0;
+    margin: 0 3px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.20);
+    box-shadow: none;
+    background-image: none;
+    color: transparent;
+    -gtk-icon-shadow: none;
+}
+
+headerbar button.titlebutton.close,
+.titlebar button.titlebutton.close {
+    background-color: #ff5f57;
+}
+headerbar button.titlebutton.minimize,
+.titlebar button.titlebutton.minimize {
+    background-color: #febc2e;
+}
+headerbar button.titlebutton.maximize,
+.titlebar button.titlebutton.maximize {
+    background-color: #28c840;
+}
+
+headerbar:backdrop button.titlebutton,
+.titlebar:backdrop button.titlebutton {
+    background-color: alpha(${TB_FG}, 0.22);
+    border-color: transparent;
+}
+
+headerbar button.titlebutton:hover,
+.titlebar button.titlebutton:hover {
+    color: rgba(0, 0, 0, 0.72);
+    opacity: 0.92;
+}
 EOF
-chmod 755 /usr/local/bin/refraction-lock
+  done
+done
 
-echo "==> [4/4] Wiring Win+V Clipboard & Ctrl+Shift+Esc / Ctrl+Alt+Del Task Manager in wayfire.ini..."
-python3 - "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini" << 'PYEOF'
-import os, re, sys
+echo "==> [5/6] Configuring opaque Wayfire titlebars, MacBook order, drop shadows & Win+D..."
+for wf in "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini"; do
+  [ -f "$wf" ] || continue
 
-def upsert_section(txt, section, kv_dict):
-    pattern = rf"(\[{re.escape(section)}\]\n)([\s\S]*?)(?=\n\[|\Z)"
-    m = re.search(pattern, txt)
-    if not m:
-        block = f"\n[{section}]\n" + "\n".join(f"{k} = {v}" for k, v in kv_dict.items()) + "\n"
-        return txt.rstrip() + "\n" + block
-    body = m.group(2)
-    for k, v in kv_dict.items():
-        if re.search(rf"^{re.escape(k)}\s*=", body, flags=re.M):
-            body = re.sub(rf"^{re.escape(k)}\s*=.*$", f"{k} = {v}", body, flags=re.M)
-        else:
-            body = body.rstrip("\n") + f"\n{k} = {v}\n"
-    return txt[:m.start(2)] + body + txt[m.end(2):]
+  # Enable winshadows plugin in [core] if not already enabled
+  if ! grep -q 'winshadows' "$wf"; then
+    sed -i 's/^plugins = \(.*\)$/plugins = \1 winshadows/' "$wf"
+  fi
 
-for path in sys.argv[1:]:
-    if not os.path.exists(path):
-        continue
-    with open(path, "r", encoding="utf-8") as f:
-        txt = f.read()
-    txt = upsert_section(txt, "command", {
-        "binding_clipboard": "<super> KEY_V",
-        "command_clipboard": "/usr/local/bin/refraction-clipboard",
-        "binding_sysmon": "<ctrl> <shift> KEY_ESC",
-        "command_sysmon": "/usr/local/bin/refraction-sysmon",
-        "binding_cad": "<ctrl> <alt> KEY_DELETE",
-        "command_cad": "/usr/local/bin/refraction-sysmon",
-    })
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(txt)
-PYEOF
+  # Remove old [decoration] and [winshadows] sections and write clean opaque system-color ones
+  awk '
+    /^\[decoration\]/ { skip=1; next }
+    /^\[winshadows\]/ { skip=1; next }
+    /^\[/ { skip=0 }
+    !skip { print }
+  ' "$wf" > "${wf}.tmp" && mv "${wf}.tmp" "$wf"
 
-chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
+  # Set Bibata-Modern-Classic cursor in [input]
+  sed -i '/^cursor_theme\s*=/d; /^cursor_size\s*=/d' "$wf"
+  sed -i '/^\[input\]/a cursor_theme = Bibata-Modern-Classic\ncursor_size = 24' "$wf"
 
-echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now! ==="
+  # Wire Win+D Show Desktop in [command]
+  sed -i '/^binding_showdesk\s*=/d; /^command_showdesk\s*=/d' "$wf"
+  sed -i '/^\[command\]/a binding_showdesk = <super> KEY_D\ncommand_showdesk = /usr/bin/refraction-ctl show-desktop' "$wf"
+
+  cat << EOF >> "$wf"
+
+[decoration]
+active_color = ${WF_ACT}
+inactive_color = ${WF_INACT}
+border_size = 1
+title_height = 28
+font = Inter Medium 10
+button_order = close minimize maximize
+
+[winshadows]
+enabled_views = type is "toplevel" & floating is true
+shadow_color = #00000088
+shadow_radius = 28
+vertical_offset = 6
+horizontal_offset = 0
+glow_intensity = 0.0
+EOF
+done
+
+echo "==> [6/6] Fixing ownership & applying live gsettings..."
+chown -R "$USER_NAME:$USER_NAME" "$USER_CFG" "$USER_HOME/.bash_profile" 2>/dev/null || true
+
+su - "$USER_NAME" -c '
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+  gsettings set org.gnome.desktop.wm.preferences button-layout "close,minimize,maximize:" 2>/dev/null || true
+  gsettings set org.gnome.desktop.interface cursor-theme "Bibata-Modern-Classic" 2>/dev/null || true
+  gsettings set org.gnome.desktop.interface cursor-size 24 2>/dev/null || true
+' || true
+
+echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now to apply all MacBook/Win10 upgrades! ==="
