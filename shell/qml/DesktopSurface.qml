@@ -84,8 +84,8 @@ QtObject {
                 id: card
                 width: 236
                 height: menuCol.implicitHeight + 12
-                x: Math.max(10, Math.min(menuOverlay.width - width - 10, Math.round(root.clickX)))
-                y: Math.max(46, Math.min(menuOverlay.height - height - 76, Math.round(root.clickY)))
+                x: Math.max(10, Math.min((menuOverlay.width > 0 ? menuOverlay.width : Screen.width) - width - 10, Math.round(root.clickX)))
+                y: Math.max(46, Math.min((menuOverlay.height > 0 ? menuOverlay.height : Screen.height) - height - 76, Math.round(root.clickY)))
                 radius: 13
                 color: Theme.glassBg
                 border.width: 1
@@ -142,7 +142,7 @@ QtObject {
                                         text: modelData.label || ""
                                         color: Theme.fg
                                         font.family: "Inter"
-                                        font.pixelSize: 12.5
+                                        font.pixelSize: 13
                                         Layout.fillWidth: true
                                     }
                                 }
