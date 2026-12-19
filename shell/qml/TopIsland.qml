@@ -3,8 +3,12 @@ import QtQuick.Window
 
 Window {
     id: win
+    width: 600
     height: 48
-    width: Math.max(280, Math.ceil(pillContent.implicitWidth + 24) + 24)
+    minimumWidth: 600
+    maximumWidth: 600
+    minimumHeight: 48
+    maximumHeight: 48
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -27,28 +31,30 @@ Window {
     function syncInputRegion() {
         if (!win.visible) return
         if (!wantShow) {
-            const tw = Math.min(win.width, 260)
-            const tx = Math.max(0, Math.round((win.width - tw) / 2))
-            Layer.setInputRect(win, tx, 0, tw, 4)
+            Layer.setInputRect(win, Math.round((win.width - 260) / 2), 0, 260, 4)
         } else {
-            Layer.clearInputMask(win)
+            const pw = Math.max(220, Math.min(win.width, Math.ceil(pill.width) + 12))
+            const px = Math.max(0, Math.round((win.width - pw) / 2))
+            Layer.setInputRect(win, px, 0, pw, win.height)
         }
     }
 
     Component.onCompleted: {
         Layer.configure(win, "top", true, false, false, false, 0, 0, 0, 0, 0, "none", "refraction-topbar")
         win.visible = true
-        syncInputRegion()
+        initMaskTimer.start()
     }
 
-    onWidthChanged: {
-        if (!wantShow) syncInputRegion()
+    Timer {
+        id: initMaskTimer
+        interval: 80
+        onTriggered: win.syncInputRegion()
     }
 
     onWantShowChanged: {
         if (wantShow) {
             hideMaskTimer.stop()
-            Layer.clearInputMask(win)
+            syncInputRegion()
         } else {
             hideMaskTimer.restart()
         }
@@ -107,7 +113,7 @@ Window {
 
         Rectangle {
             id: pill
-            width: Math.ceil(pillContent.implicitWidth + 16)
+            width: Math.min(win.width - 16, Math.max(220, Math.ceil(pillContent.implicitWidth + 16)))
             height: 34
             radius: 17
             anchors.horizontalCenter: parent.horizontalCenter
@@ -116,6 +122,10 @@ Window {
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+
+            onWidthChanged: {
+                if (win.visible && win.wantShow) win.syncInputRegion()
+            }
 
             Behavior on y { SpringAnimation { spring: 5.2; damping: 0.44 } }
             Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
