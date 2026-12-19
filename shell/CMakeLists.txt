@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(refraction-shell VERSION 2.8.0 LANGUAGES CXX)
+project(refraction-shell VERSION 2.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,10 @@ add_executable(refraction-shell
     src/core/svg_icon_provider.cpp
     src/core/app_icon_provider.hpp
     src/core/app_icon_provider.cpp
+    src/core/thumbnail_manager.hpp
+    src/core/thumbnail_manager.cpp
+    src/core/thumb_icon_provider.hpp
+    src/core/thumb_icon_provider.cpp
     src/core/wayfire_ipc.hpp
     src/core/wayfire_ipc.cpp
     src/core/app_registry.hpp
