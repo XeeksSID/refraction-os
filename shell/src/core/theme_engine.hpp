@@ -22,6 +22,16 @@ class ThemeEngine : public QObject {
     Q_PROPERTY(QColor sub READ sub NOTIFY changed)
     Q_PROPERTY(QColor winBg READ winBg NOTIFY changed)
 
+    // Unified Fluent 2 + macOS Core Animation Motion Tokens
+    Q_PROPERTY(int durMicro READ durMicro CONSTANT)
+    Q_PROPERTY(int durExit READ durExit CONSTANT)
+    Q_PROPERTY(int durEnter READ durEnter CONSTANT)
+    Q_PROPERTY(int durState READ durState CONSTANT)
+    Q_PROPERTY(double springSnappy READ springSnappy CONSTANT)
+    Q_PROPERTY(double dampSnappy READ dampSnappy CONSTANT)
+    Q_PROPERTY(double springSheet READ springSheet CONSTANT)
+    Q_PROPERTY(double dampSheet READ dampSheet CONSTANT)
+
 public:
     explicit ThemeEngine(QObject* parent = nullptr);
 
@@ -41,6 +51,15 @@ public:
     QColor sub() const { return sub_; }
     QColor winBg() const { return winBg_; }
 
+    int durMicro() const { return 90; }
+    int durExit() const { return 125; }
+    int durEnter() const { return 167; }
+    int durState() const { return 210; }
+    double springSnappy() const { return 8.5; }
+    double dampSnappy() const { return 0.72; }
+    double springSheet() const { return 6.8; }
+    double dampSheet() const { return 0.65; }
+
     Q_INVOKABLE void reload();
     Q_INVOKABLE QString hex(const QColor& c) const { return c.name(QColor::HexRgb).mid(1); }
 
@@ -59,12 +78,12 @@ private:
     int radius_ = 16;
     QColor accent_{"#73a9c6"};
     QColor accentFg_{"#0d131a"};
-    QColor glassBg_{17, 23, 32, 224};
-    QColor cardBg_{240, 244, 248, 16};
-    QColor cardHover_{115, 169, 198, 48};
-    QColor inputBg_{240, 244, 248, 22};
-    QColor border_{240, 244, 248, 34};
+    QColor glassBg_{15, 21, 30, 232};
+    QColor cardBg_{240, 244, 248, 18};
+    QColor cardHover_{115, 169, 198, 52};
+    QColor inputBg_{240, 244, 248, 24};
+    QColor border_{240, 244, 248, 38};
     QColor fg_{"#e2e8f0"};
-    QColor sub_{220, 227, 238, 174};
+    QColor sub_{220, 227, 238, 180};
     QColor winBg_{"#131922"};
 };
