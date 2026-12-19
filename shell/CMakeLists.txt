@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(refraction-shell VERSION 2.5.0 LANGUAGES CXX)
+project(refraction-shell VERSION 2.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,8 +21,14 @@ add_executable(refraction-shell
     src/core/theme_engine.cpp
     src/core/svg_icon_provider.hpp
     src/core/svg_icon_provider.cpp
+    src/core/app_icon_provider.hpp
+    src/core/app_icon_provider.cpp
     src/core/wayfire_ipc.hpp
     src/core/wayfire_ipc.cpp
+    src/core/app_registry.hpp
+    src/core/app_registry.cpp
+    src/core/focus_store.hpp
+    src/core/focus_store.cpp
     src/core/audio_backend.hpp
     src/core/audio_backend.cpp
     src/core/system_telemetry.hpp
