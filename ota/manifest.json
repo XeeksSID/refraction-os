@@ -1,9 +1,10 @@
 {
-  "version": "2.6.1",
-  "title": "Refraction OS 2.6.1 — Fix QML Integer PixelSize Crash",
-  "requires_reboot": false,
+  "version": "2.6.2",
+  "title": "Refraction OS 2.6.2 — TopIsland, FocusCard & Dock Stability Fix",
+  "requires_reboot": true,
   "changelog": [
-    "Fixed Qt6 QML integer pixelSize crash in DesktopSurface, AudioFlyout, DockContextMenu, PeekWindow & FocusCard",
-    "Eliminated QLocalSocket::setServerName() warning in WayfireIpcClient"
+    "Fixed missing Top Dynamic Island & 1px Focus Card sliver by locking LayerShellQt surface dimensions and removing mesa_glthread=true",
+    "Fixed Dock ReferenceError (iconSlot.isHovered) and added self-healing Wayfire IPC watchdog + 2.5s sync so Dock never stays stuck hidden",
+    "Increased dark smoked-glass contrast so pills & cards stay crisp over bright wallpapers"
   ]
 }
