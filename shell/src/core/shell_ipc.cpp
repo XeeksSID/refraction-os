@@ -34,6 +34,10 @@ void ShellIpc::handleLine(const QString& line) {
         emit clipboardHexReceived(line.mid(9).trimmed());
         return;
     }
+    if (line.startsWith(QStringLiteral("clip-img "))) {
+        emit clipboardImageReceived(line.mid(9).trimmed());
+        return;
+    }
     const auto parts = line.split(' ', Qt::SkipEmptyParts);
     if (parts.isEmpty()) return;
     if (parts[0] == "osd" && parts.size() >= 3) {
