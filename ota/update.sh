@@ -2,7 +2,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.9.5"
+PKG_VER="2.9.6"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
@@ -11,9 +11,9 @@ USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v${PKG_VER}] Native C++ Control Center, Peek Fix, Opaque Titlebars & Unified Motion ==="
+echo "=== [Refraction OS v${PKG_VER}] Unified Button Order & Browser Double-Ribbon Fix ==="
 
-echo "==> [1/5] Locating & installing ${PKG_NAME}..."
+echo "==> [1/4] Locating & installing ${PKG_NAME}..."
 DEB_URL=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: RefractionOTA" \
   "https://api.github.com/repos/${REPO}/releases?per_page=15" \
   | jq -r --arg name "$PKG_NAME" '.[].assets[] | select(.name == $name) | .browser_download_url' \
@@ -30,37 +30,48 @@ apt-get update -qq
 apt-get install -y --allow-downgrades "$DEB_TMP"
 rm -f "$DEB_TMP"
 
-echo "==> [2/5] Retiring legacy GTK swaync in favor of native C++20 Control Center & Notifications..."
-if [ -f /etc/systemd/user/refraction-session.target ]; then
-  sed -i 's/\brefraction-swaync\.service\b//g; s/  */ /g' /etc/systemd/user/refraction-session.target
-fi
-rm -f /etc/systemd/user/refraction-swaync.service
-pkill -x swaync 2>/dev/null || true
+echo "==> [2/4] Removing double titlebar ribbon from Edge, Brave & Gemini profiles..."
+pkill -u "$USER_NAME" -f "/opt/microsoft/msedge/msedge" 2>/dev/null || true
+pkill -u "$USER_NAME" -f "/opt/brave.com/brave/brave" 2>/dev/null || true
+sleep 1
 
-cat << 'EOF' > /usr/local/bin/refraction-control-center
-#!/bin/bash
-exec /usr/bin/refraction-ctl toggle-control
+shopt -s nullglob
+for pref in \
+  "$USER_HOME/.config/microsoft-edge/"*/Preferences \
+  "$USER_HOME/.config/BraveSoftware/Brave-Browser/"*/Preferences \
+  "$USER_HOME/.local/share/refraction-gemini/"*/Preferences; do
+  [ -f "$pref" ] || continue
+  if jq -c '.browser = ((.browser // {}) + {"custom_chrome_frame": true})' "$pref" > "${pref}.tmp" 2>/dev/null; then
+    mv "${pref}.tmp" "$pref"
+  else
+    rm -f "${pref}.tmp"
+  fi
+done
+shopt -u nullglob
+
+echo "==> [3/4] Locking GTK3/4 & GSettings globally to :minimize,maximize,close..."
+cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'
+
+[org.gnome.desktop.interface]
+cursor-theme='Bibata-Modern-Classic'
+cursor-size=24
+font-name='Inter 10'
 EOF
-chmod 755 /usr/local/bin/refraction-control-center
+glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
 
-echo "==> [3/5] Ensuring direct non-root sysfs backlight write permission & fast brightness keys..."
-cat << 'EOF' > /etc/udev/rules.d/90-refraction-backlight.rules
-ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
-EOF
-usermod -aG video "$USER_NAME" 2>/dev/null || true
-udevadm control --reload-rules 2>/dev/null || true
-udevadm trigger --subsystem-match=backlight 2>/dev/null || true
+for cfg_root in /etc "$SKEL_CFG" "$USER_CFG"; do
+  for gtkver in gtk-3.0 gtk-4.0; do
+    mkdir -p "$cfg_root/$gtkver"
+    SFILE="$cfg_root/$gtkver/settings.ini"
+    [ -f "$SFILE" ] || printf '[Settings]\n' > "$SFILE"
+    sed -i '/^gtk-decoration-layout=/d' "$SFILE"
+    printf 'gtk-decoration-layout=:minimize,maximize,close\n' >> "$SFILE"
+  done
+done
 
-cat << 'EOF' > /usr/local/bin/refraction-brightness
-#!/bin/bash
-case "${1:-}" in
-  up)   exec /usr/bin/refraction-ctl brightness up ;;
-  down) exec /usr/bin/refraction-ctl brightness down ;;
-esac
-EOF
-chmod 755 /usr/local/bin/refraction-brightness
-
-echo "==> [4/5] Fixing Wayfire opaque titlebar colors (native float RGBA) & crisp 150ms motion..."
+echo "==> [4/4] Fixing Wayfire [decoration] button order & excluding browsers/Terminal..."
 MODE="dark"
 if [ -f "$USER_CFG/refraction/theme.json" ]; then
   MODE=$(jq -r '.mode // "dark"' "$USER_CFG/refraction/theme.json" 2>/dev/null || echo "dark")
@@ -77,13 +88,16 @@ fi
 for wf in "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini"; do
   [ -f "$wf" ] || continue
 
+  # Ensure client-side decorations are preferred in [core]
+  sed -i '/^preferred_decoration_mode\s*=/d' "$wf"
+  sed -i '/^\[core\]/a preferred_decoration_mode = client' "$wf"
+
+  # Replace [decoration] cleanly with Windows button order + browser/terminal ignore_views
   awk '
-    /^\[(decoration|winshadows|animate|switcher)\]/ { skip=1; next }
+    /^\[decoration\]/ { skip=1; next }
     /^\[/ { skip=0 }
     !skip { print }
   ' "$wf" > "${wf}.tmp" && mv "${wf}.tmp" "$wf"
-
-  sed -i 's|refraction-brightness up|/usr/local/bin/refraction-brightness up|g; s|refraction-brightness down|/usr/local/bin/refraction-brightness down|g' "$wf"
 
   cat << EOF >> "$wf"
 
@@ -93,33 +107,17 @@ inactive_color = ${WF_INACT}
 border_size = 1
 title_height = 20
 font = Inter Medium 9
-button_order = close minimize maximize
-
-[winshadows]
-enabled_views = type is "toplevel" & floating is true
-shadow_color = 0.0 0.0 0.0 0.52
-shadow_radius = 28
-vertical_offset = 6
-horizontal_offset = 0
-glow_intensity = 0.0
-
-[animate]
-open_animation = zoom
-close_animation = fade
-duration = 150
-startup_duration = 150
-enabled_for = (type is "toplevel" | (type is "x-or" & focussable is true))
-
-[switcher]
-next_view = <alt> KEY_TAB
-prev_view = <alt> <shift> KEY_TAB
-duration = 120
-initial_animation = 100
-view_thumbnail_scale = 1.0
+button_order = minimize maximize close
+ignore_views = (app_id contains "edge") | (app_id contains "Edge") | (app_id contains "msedge") | (app_id contains "brave") | (app_id contains "Brave") | (app_id contains "gemini") | (app_id contains "Gemini") | (app_id contains "chromium") | (app_id contains "foot")
 EOF
 done
 
-echo "==> [5/5] Restoring ownership..."
-chown -R "$USER_NAME:$USER_NAME" "$USER_CFG"
+chown -R "$USER_NAME:$USER_NAME" "$USER_CFG" "$USER_HOME/.local/share/refraction-gemini" 2>/dev/null || true
+
+su - "$USER_NAME" -c '
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+  gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
+' || true
 
 echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now! ==="
