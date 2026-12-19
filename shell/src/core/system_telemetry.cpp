@@ -3,10 +3,10 @@
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusObjectPath>
-#include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QProcess>
 #include <QVariantMap>
 
 SystemTelemetry::SystemTelemetry(QObject* parent) : QObject(parent) {
@@ -24,7 +24,6 @@ void SystemTelemetry::updateClock() {
     dateText_ = now.toString(QStringLiteral("dddd, dd MMMM"));
     emit clockChanged();
 
-    // Wake cleanly right at the next minute boundary (0% idle wakeups between minutes)
     const int msToNextMinute = (60 - now.time().second()) * 1000 - now.time().msec() + 50;
     clockTimer_.setSingleShot(true);
     clockTimer_.start(qMax(1000, msToNextMinute));
@@ -103,7 +102,7 @@ void SystemTelemetry::pollWifiDBus() {
         QDBusConnection::systemBus());
 
     wifiConnected_ = activeConn.isValid();
-    wifiSsid_ = activeConn.property("Id").toString().left(14);
+    wifiSsid_ = activeConn.property("Id").toString().left(12);
 }
 
 void SystemTelemetry::pollMprisDBus() {
@@ -166,24 +165,21 @@ void SystemTelemetry::mediaNext() {
 }
 
 void SystemTelemetry::toggleCaffeine() {
-    QDBusInterface screenSaver(
-        QStringLiteral("org.freedesktop.ScreenSaver"),
-        QStringLiteral("/org/freedesktop/ScreenSaver"),
-        QStringLiteral("org.freedesktop.ScreenSaver"),
+    QDBusInterface sd(
+        QStringLiteral("org.freedesktop.systemd1"),
+        QStringLiteral("/org/freedesktop/systemd1"),
+        QStringLiteral("org.freedesktop.systemd1.Manager"),
         QDBusConnection::sessionBus());
 
     if (caffeine_) {
-        if (screenSaver.isValid() && caffeineCookie_ != 0) {
-            screenSaver.asyncCall(QStringLiteral("UnInhibit"), caffeineCookie_);
+        if (sd.isValid()) {
+            sd.asyncCall(QStringLiteral("StartUnit"), QStringLiteral("refraction-idle.service"), QStringLiteral("replace"));
         }
-        caffeineCookie_ = 0;
         caffeine_ = false;
         sendNotification("Keep-Awake Off", "Auto-lock resumed.", 0);
     } else {
-        if (screenSaver.isValid()) {
-            QDBusReply<uint32_t> reply = screenSaver.call(
-                QStringLiteral("Inhibit"), QStringLiteral("refraction-shell"), QStringLiteral("Study Keep-Awake"));
-            if (reply.isValid()) caffeineCookie_ = reply.value();
+        if (sd.isValid()) {
+            sd.asyncCall(QStringLiteral("StopUnit"), QStringLiteral("refraction-idle.service"), QStringLiteral("replace"));
         }
         caffeine_ = true;
         sendNotification("Keep-Awake On", "Screen will stay awake during study.", 0);
@@ -198,6 +194,10 @@ void SystemTelemetry::suspendSystem() {
         QStringLiteral("org.freedesktop.login1.Manager"),
         QDBusConnection::systemBus());
     login1.asyncCall(QStringLiteral("Suspend"), false);
+}
+
+void SystemTelemetry::launchDetached(const QString& program, const QStringList& args) {
+    QProcess::startDetached(program, args);
 }
 
 void SystemTelemetry::sendNotification(const QString& title, const QString& body, int urgency) {
