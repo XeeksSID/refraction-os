@@ -1,11 +1,11 @@
 {
-  "version": "2.5.0",
-  "title": "Refraction OS 2.5 — Native C++20 Top Island & Audio Flyout (Stage 2)",
+  "version": "2.6.0",
+  "title": "Refraction OS 2.6 — Native C++20 Dock, Top Island Fix & Right-Click Menus (Stage 3)",
   "requires_reboot": true,
   "changelog": [
-    "Replaced Python Top Dynamic Island with GPU-accelerated C++20/Qt6 island inside refraction-shell",
-    "Replaced all cartoon emojis with crisp monochrome vector SVG icons synced to Dark & Warm Paper Light themes",
-    "Added zero-fork libpulse Audio Flyout (instant volume slider, mute & PipeWire output switcher) and native D-Bus Caffeine",
-    "Fixed top-edge hover-vanish permanently using passive Qt6 HoverHandler + 140ms Intellihide hysteresis"
+    "Fixed Stage 2 invisible Top Dynamic Island (strict pre-show LayerShellQt init, QSG_RENDER_LOOP=basic & QtQuick.Templates runtime)",
+    "Replaced Python Dock, Taskbar Peek, Desktop Menu, Clock & Focus Card with VSync-locked GPU surfaces inside refraction-shell",
+    "Added frosted GPU right-click menus for both empty desktop wallpaper and Dock icons",
+    "Retired 4 more Python/GTK3 daemons (~150 MB RAM freed)"
   ]
 }
