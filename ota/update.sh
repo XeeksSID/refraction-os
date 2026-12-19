@@ -2,7 +2,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.6.0"
+PKG_VER="2.6.1"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
