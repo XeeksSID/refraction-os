@@ -40,7 +40,7 @@ Window {
     Rectangle {
         id: keyTrap
         anchors.fill: parent
-        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.34) : Qt.rgba(0.03, 0.05, 0.08, 0.38)
+        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.34) : Qt.rgba(0.03, 0.05, 0.08, 0.42)
         focus: true
 
         Keys.onPressed: (event) => {
@@ -72,9 +72,8 @@ Window {
         }
 
         Rectangle {
-            id: card
-            width: 640
-            height: 380
+            width: 720
+            height: 450
             anchors.centerIn: parent
             radius: Theme.radius + 2
             color: Theme.glassBg
@@ -130,7 +129,7 @@ Window {
                     Layout.fillHeight: true
                     clip: true
                     cellWidth: Math.floor(width / 3)
-                    cellHeight: 98
+                    cellHeight: 158
                     model: Wayfire.views
 
                     delegate: Item {
@@ -141,6 +140,10 @@ Window {
 
                         readonly property bool isSel: index === win.selectedIdx
                         readonly property bool isAct: modelData.activated && !modelData.minimized
+                        readonly property int thumbRev: {
+                            const _v = Thumbs.version
+                            return Thumbs.revisionFor(modelData.id)
+                        }
 
                         Rectangle {
                             anchors.fill: parent
@@ -169,7 +172,7 @@ Window {
 
                             ColumnLayout {
                                 anchors.fill: parent
-                                anchors.margins: 10
+                                anchors.margins: 8
                                 spacing: 6
 
                                 RowLayout {
@@ -180,22 +183,22 @@ Window {
                                         text: (modelData.title && modelData.title.length > 0) ? modelData.title : (modelData.appId || "Window")
                                         color: Theme.fg
                                         font.family: "Inter"
-                                        font.pixelSize: 13
+                                        font.pixelSize: 12
                                         font.weight: Font.Medium
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
 
                                     Rectangle {
-                                        width: 20; height: 20
-                                        radius: 6
-                                        color: xMa.containsMouse ? "#dc2626" : "transparent"
+                                        width: 18; height: 18
+                                        radius: 9
+                                        color: xMa.containsMouse ? "#ff5f57" : "transparent"
 
                                         Image {
                                             anchors.centerIn: parent
-                                            width: 11; height: 11
-                                            sourceSize: Qt.size(22, 22)
-                                            source: "image://icon/close/" + (xMa.containsMouse ? "ffffff" : Theme.hex(Theme.sub))
+                                            width: 10; height: 10
+                                            sourceSize: Qt.size(20, 20)
+                                            source: "image://icon/close/" + (xMa.containsMouse ? "4d0000" : Theme.hex(Theme.sub))
                                         }
 
                                         MouseArea {
@@ -207,21 +210,29 @@ Window {
                                     }
                                 }
 
-                                Item { Layout.fillHeight: true }
-
-                                RowLayout {
+                                Rectangle {
                                     Layout.fillWidth: true
-                                    spacing: 6
+                                    Layout.fillHeight: true
+                                    radius: 7
+                                    clip: true
+                                    color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.22, 0.08) : Qt.rgba(0.04, 0.06, 0.09, 0.78)
+                                    border.width: 1
+                                    border.color: Theme.border
 
-                                    Rectangle {
-                                        width: 7; height: 7
-                                        radius: 4
-                                        color: isAct ? Theme.accent : Theme.sub
+                                    Image {
+                                        anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        smooth: true
+                                        cache: false
+                                        visible: thumbRev > 0
+                                        source: thumbRev > 0 ? ("image://thumb/" + modelData.id + "/" + thumbRev) : ""
                                     }
 
                                     Text {
+                                        visible: thumbRev === 0
+                                        anchors.centerIn: parent
                                         text: isAct ? "Active" : (modelData.minimized ? "Minimized" : "Open")
-                                        color: isAct ? Theme.accent : Theme.sub
+                                        color: Theme.sub
                                         font.family: "Inter"
                                         font.pixelSize: 11
                                     }
