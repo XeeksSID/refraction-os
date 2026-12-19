@@ -1,0 +1,131 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# ==============================================================================
+# Layer 3: Guarded Boot Layer (Hidden GRUB Without Console-Blanking, LZ4
+#          Compact Initramfs, tty1 Auto-Login & Automatic BOOT_LOCKED=true)
+# ==============================================================================
+MODE_FLAG="${MODE_FLAG:-iso}"
+UNLOCK_BOOT="${UNLOCK_BOOT:-false}"
+BOOT_LOCKED="${BOOT_LOCKED:-false}"
+CHANNEL="${CHANNEL:-stable}"
+MACHINE_CONF="${MACHINE_CONF:-/etc/refraction/machine.conf}"
+USER_NAME="${USER_NAME:-}"
+
+echo "==> [Layer 3/3] Evaluating boot policy (mode=${MODE_FLAG}, boot_locked=${BOOT_LOCKED}, unlock=${UNLOCK_BOOT})..."
+
+mkdir -p /etc/default/grub.d /etc/plymouth /etc/initramfs-tools/conf.d /usr/local/sbin
+
+# Always install the post-install tty1 auto-login helper (never modifies Live ISO chroot)
+cat << 'EOF' > /usr/local/sbin/refraction-enable-autologin
+#!/bin/bash
+set -euo pipefail
+TARGET_USER="${1:-}"
+[ -n "$TARGET_USER" ] || exit 0
+id "$TARGET_USER" >/dev/null 2>&1 || exit 0
+TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+
+mkdir -p /etc/systemd/system/getty@tty1.service.d
+cat << AUTOLOGIN_EOF > /etc/systemd/system/getty@tty1.service.d/autologin.conf
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin ${TARGET_USER} --noclear --skip-login %I \$TERM
+AUTOLOGIN_EOF
+
+: > /etc/motd 2>/dev/null || true
+if [ -n "$TARGET_HOME" ] && [ -d "$TARGET_HOME" ]; then
+  touch "$TARGET_HOME/.hushlogin"
+  chown "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.hushlogin" 2>/dev/null || true
+fi
+EOF
+chmod 755 /usr/local/sbin/refraction-enable-autologin
+
+# ISO chroot mode: set safe ShowDelay=0 Plymouth defaults only (keep MODULES=most & no getty override)
+if [ "$MODE_FLAG" = "iso" ]; then
+  PLY_THEME="refraction"
+  [ -d /usr/share/plymouth/themes/bgrt ] && PLY_THEME="bgrt"
+  cat << EOF > /etc/plymouth/plymouthd.conf
+[Daemon]
+Theme=${PLY_THEME}
+ShowDelay=0
+DeviceTimeout=4
+EOF
+  plymouth-set-default-theme "$PLY_THEME" 2>/dev/null || true
+  echo "==> [Layer 3/3] ISO boot defaults staged (firstboot will optimize & lock installed drive)."
+  exit 0
+fi
+
+# Installed laptop (OTA): always keep userspace tty1 auto-login healthy (zero firmware/GRUB impact)
+if [ -n "$USER_NAME" ] && [ ! -d /run/live/medium ]; then
+  /usr/local/sbin/refraction-enable-autologin "$USER_NAME"
+  systemctl daemon-reload 2>/dev/null || true
+fi
+
+# Respect local machine boot shield unless explicitly unlocked
+if [ "$BOOT_LOCKED" = "true" ] && [ "$UNLOCK_BOOT" != "true" ]; then
+  echo "==> [Layer 3/3] BOOT_LOCKED=true — skipping GRUB, Plymouth & initramfs (clean boot protected)."
+  exit 0
+fi
+
+echo "    Applying flicker-free hidden GRUB & compact LZ4 hardware-matched initramfs..."
+
+# 1. Remove any legacy forced early amdgpu from initramfs (prevents blank screen flash & bloated initrd)
+if [ -f /etc/initramfs-tools/modules ]; then
+  sed -i '/^[[:space:]]*amdgpu[[:space:]]*$/d' /etc/initramfs-tools/modules
+fi
+
+# 2. Hidden GRUB strictly preserving UEFI native framebuffer (NO GRUB_TERMINAL_OUTPUT=console!)
+#    Leaves GRUB_DISABLE_OS_PROBER untouched so Windows dual-boot entries stay intact.
+cat << 'EOF' > /etc/default/grub.d/99-refraction-boot.cfg
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=0
+GRUB_TIMEOUT_STYLE=hidden
+GRUB_RECORDFAIL_TIMEOUT=0
+GRUB_GFXPAYLOAD_LINUX=keep
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
+EOF
+
+# 3. Seamless ShowDelay=0 Plymouth (preserves refraction-clean if present on sister's Lenovo, else bgrt)
+PLY_THEME="refraction"
+if [ -d /usr/share/plymouth/themes/refraction-clean ]; then
+  PLY_THEME="refraction-clean"
+elif [ -d /usr/share/plymouth/themes/bgrt ]; then
+  PLY_THEME="bgrt"
+elif [ -d /usr/share/plymouth/themes/spinner ]; then
+  PLY_THEME="spinner"
+fi
+
+cat << EOF > /etc/plymouth/plymouthd.conf
+[Daemon]
+Theme=${PLY_THEME}
+ShowDelay=0
+DeviceTimeout=4
+EOF
+plymouth-set-default-theme "$PLY_THEME" 2>/dev/null || true
+
+# 4. Compact hardware-only initramfs (MODULES=dep + LZ4 cuts ~12s loader+kernel HDD read time)
+if ! command -v lz4 >/dev/null 2>&1; then
+  apt-get update -qq || true
+  apt-get install -y --no-install-recommends lz4 2>/dev/null || true
+fi
+COMP_ALGO="zstd"
+command -v lz4 >/dev/null 2>&1 && COMP_ALGO="lz4"
+
+rm -f /etc/initramfs-tools/conf.d/refraction-fastboot.conf
+cat << EOF > /etc/initramfs-tools/conf.d/99-refraction-fastboot.conf
+MODULES=dep
+COMPRESS=${COMP_ALGO}
+EOF
+
+update-grub
+if ! update-initramfs -u; then
+  echo "    Fallback: rebuilding initramfs with MODULES=most..."
+  rm -f /etc/initramfs-tools/conf.d/99-refraction-fastboot.conf
+  update-initramfs -u
+fi
+
+# 5. Lock boot layer automatically so future desktop OTAs can never alter GRUB/Plymouth/initramfs
+mkdir -p /etc/refraction
+printf 'CHANNEL=%s\nBOOT_LOCKED=true\n' "$CHANNEL" > "$MACHINE_CONF"
+echo "==> [Layer 3/3] Boot optimized (${COMP_ALGO}, MODULES=dep, theme=${PLY_THEME}) & locked (BOOT_LOCKED=true)."
