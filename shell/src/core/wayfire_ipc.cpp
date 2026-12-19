@@ -262,7 +262,7 @@ void WayfireIpcClient::startDesktopPeek() {
     for (const auto& item : views_) {
         const auto m = item.toMap();
         if (!m.value("minimized").toBool()) {
-            const int id = m.value("id").toInt(-1);
+            const int id = m.value("id", -1).toInt();
             if (id >= 0) {
                 peekVids_.push_back(id);
                 if (m.value("activated").toBool()) peekActiveVid_ = id;
@@ -301,7 +301,7 @@ void WayfireIpcClient::toggleShowDesktop() {
     for (const auto& item : views_) {
         const auto m = item.toMap();
         if (!m.value("minimized").toBool()) {
-            const int id = m.value("id").toInt(-1);
+            const int id = m.value("id", -1).toInt();
             if (id >= 0) {
                 lockedVids_.push_back(id);
                 if (m.value("activated").toBool()) lockedActiveVid_ = id;
