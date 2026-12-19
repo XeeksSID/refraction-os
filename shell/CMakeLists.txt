@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(refraction-shell VERSION 2.7.0 LANGUAGES CXX)
+project(refraction-shell VERSION 2.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,10 @@ add_executable(refraction-shell
     src/core/app_registry.cpp
     src/core/launcher_backend.hpp
     src/core/launcher_backend.cpp
+    src/core/sysmon_backend.hpp
+    src/core/sysmon_backend.cpp
+    src/core/clipboard_store.hpp
+    src/core/clipboard_store.cpp
     src/core/focus_store.hpp
     src/core/focus_store.cpp
     src/core/audio_backend.hpp
