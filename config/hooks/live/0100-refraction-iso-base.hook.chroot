@@ -1,0 +1,296 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+echo "=== [0100] ISO Base: Locales, Network, Plymouth, Browsers, Icons & Wallpapers ==="
+
+SKEL_CFG="/etc/skel/.config"
+ICON_DIR="/usr/share/refraction/icons"
+BG_DIR="/usr/share/backgrounds/refraction"
+mkdir -p \
+  "$SKEL_CFG/vlc" "$ICON_DIR" "$BG_DIR" \
+  /etc/NetworkManager /etc/bluetooth /etc/systemd/system \
+  /usr/share/keyrings /etc/apt/sources.list.d /usr/local/bin /usr/local/share/applications
+
+# 1. Locales, Clock, NetworkManager & Bluetooth Auto-Power
+sed -i 's/^# *en_IN UTF-8/en_IN UTF-8/' /etc/locale.gen || true
+sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen || true
+grep -q '^en_IN UTF-8' /etc/locale.gen || echo 'en_IN UTF-8' >> /etc/locale.gen
+grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen
+locale-gen || true
+systemctl enable systemd-timesyncd.service || true
+
+cat << 'EOF' > /etc/NetworkManager/NetworkManager.conf
+[main]
+plugins=ifupdown,keyfile
+
+[ifupdown]
+managed=true
+EOF
+rm -f /etc/NetworkManager/system-connections/* 2>/dev/null || true
+systemctl enable NetworkManager.service || true
+systemctl enable wpa_supplicant.service || true
+
+if [ -f /etc/bluetooth/main.conf ]; then
+  sed -i 's/^#*AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
+  grep -q '^AutoEnable=true' /etc/bluetooth/main.conf || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
+else
+  printf '[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
+fi
+systemctl enable bluetooth.service || true
+systemctl enable tlp.service || true
+
+cat << 'EOF' > /etc/systemd/system/refraction-rfkill.service
+[Unit]
+Description=Unblock Wi-Fi and Bluetooth radios at boot
+After=systemd-rfkill.service
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/rfkill unblock all
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable refraction-rfkill.service || true
+
+# 2. Silent Minimal Prism Plymouth Boot Splash
+PLY_DIR="/usr/share/plymouth/themes/refraction"
+mkdir -p "$PLY_DIR"
+python3 - "$PLY_DIR" << 'PYEOF'
+import os, sys
+from PIL import Image, ImageDraw
+img = Image.new("RGBA", (180, 180), (0, 0, 0, 0))
+d = ImageDraw.Draw(img)
+d.polygon([(90, 22), (156, 146), (24, 146)], fill=(115, 169, 198, 40), outline=(145, 200, 230, 235), width=4)
+d.line([(90, 22), (90, 146)], fill=(185, 224, 245, 130), width=2)
+img.save(os.path.join(sys.argv[1], "logo.png"))
+PYEOF
+
+cat << 'EOF' > "$PLY_DIR/refraction.plymouth"
+[Plymouth Theme]
+Name=Refraction OS
+Description=Quiet minimal prism splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/refraction
+ScriptFile=/usr/share/plymouth/themes/refraction/refraction.script
+EOF
+
+cat << 'EOF' > "$PLY_DIR/refraction.script"
+Window.SetBackgroundTopColor(0.03, 0.05, 0.07);
+Window.SetBackgroundBottomColor(0.03, 0.05, 0.07);
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(Window.GetWidth() / 2 - logo.image.GetWidth() / 2);
+logo.sprite.SetY(Window.GetHeight() / 2 - logo.image.GetHeight() / 2);
+logo.sprite.SetOpacity(0.92);
+EOF
+plymouth-set-default-theme -R refraction 2>/dev/null || plymouth-set-default-theme refraction || true
+
+# 3. Brave, Microsoft Edge & SumatraPDF (with Evince fallback)
+curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg \
+  https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg arch=amd64] https://brave-browser-apt-release.s3.brave.com/ stable main" \
+  > /etc/apt/sources.list.d/brave-browser-release.list
+
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor \
+  > /usr/share/keyrings/microsoft.gpg
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/edge stable main" \
+  > /etc/apt/sources.list.d/microsoft-edge.list
+
+apt-get update -qq
+apt-get install -y --no-install-recommends brave-browser microsoft-edge-stable
+
+PDF_DESKTOP="org.gnome.Evince.desktop"
+SUMATRA_URL=$(python3 - << 'PYEOF' || true
+import re, urllib.parse, urllib.request
+page = "https://www.sumatrapdfreader.org/linux/download-free-pdf-viewer"
+try:
+    req = urllib.request.Request(page, headers={"User-Agent": "RefractionISO/2.9.6"})
+    html = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", errors="ignore")
+    for m in re.finditer(r'href=["\']([^"\']+\.deb)["\']', html, flags=re.I):
+        u = urllib.parse.urljoin(page, m.group(1))
+        if any(k in u.lower() for k in ("trixie", "debian-13", "debian13", "deb13")):
+            print(u); break
+except Exception:
+    pass
+PYEOF
+)
+
+if [ -n "$SUMATRA_URL" ] && curl -fL --retry 2 --connect-timeout 15 -o /tmp/sumatrapdf.deb "$SUMATRA_URL" && dpkg-deb -I /tmp/sumatrapdf.deb >/dev/null 2>&1; then
+  if apt-get install -y /tmp/sumatrapdf.deb; then
+    SUMATRA_BIN=$(command -v sumatrapdf || true)
+    if [ -n "$SUMATRA_BIN" ] && [ -x "$SUMATRA_BIN" ]; then
+      apt-get purge -y evince evince-common 2>/dev/null || true
+      cat << EOF > /usr/local/bin/refraction-pdf
+#!/bin/bash
+if [ -z "\${DISPLAY:-}" ]; then
+  XDISP=\$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="\${XDISP:-:0}"
+fi
+exec "$SUMATRA_BIN" "\$@"
+EOF
+      chmod 755 /usr/local/bin/refraction-pdf
+      PDF_DESKTOP="sumatrapdf.desktop"
+      cat << 'EOF' > /usr/local/share/applications/sumatrapdf.desktop
+[Desktop Entry]
+Version=1.0
+Name=SumatraPDF
+GenericName=PDF & eBook Viewer
+Exec=/usr/local/bin/refraction-pdf %U
+Icon=/usr/share/refraction/icons/pdf.svg
+Terminal=false
+Type=Application
+StartupWMClass=SumatraPDF
+Categories=Office;Viewer;
+MimeType=application/pdf;application/x-pdf;application/epub+zip;image/vnd.djvu;application/oxps;application/vnd.ms-xpsdocument;
+EOF
+    fi
+  fi
+fi
+rm -f /tmp/sumatrapdf.deb
+
+cat << 'EOF' > "$SKEL_CFG/vlc/vlcrc"
+[avcodec]
+avcodec-hw=vaapi_drm
+[qt]
+qt-continue=2
+EOF
+
+cat << EOF > "$SKEL_CFG/mimeapps.list"
+[Default Applications]
+application/pdf=${PDF_DESKTOP};
+application/x-pdf=${PDF_DESKTOP};
+application/epub+zip=${PDF_DESKTOP};
+video/mp4=vlc.desktop;
+video/x-matroska=vlc.desktop;
+video/webm=vlc.desktop;
+video/x-msvideo=vlc.desktop;
+text/html=brave-browser.desktop;
+x-scheme-handler/http=brave-browser.desktop;
+x-scheme-handler/https=brave-browser.desktop;
+inode/directory=thunar.desktop;
+EOF
+
+# 4. Dock Icons
+for src in /opt/brave.com/brave/product_logo_128.png /opt/brave.com/brave/product_logo_64.png /usr/share/icons/hicolor/128x128/apps/brave-browser.png; do
+  [ -f "$src" ] && cp "$src" "$ICON_DIR/brave.png" && break
+done
+for src in /opt/microsoft/msedge/product_logo_128.png /opt/microsoft/msedge/product_logo_64.png /usr/share/icons/hicolor/128x128/apps/microsoft-edge.png; do
+  [ -f "$src" ] && cp "$src" "$ICON_DIR/edge.png" && break
+done
+
+cat << 'EOF' > "$ICON_DIR/start.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="w1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#60efff"/><stop offset="100%" stop-color="#00a8ff"/></linearGradient>
+    <linearGradient id="w2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#2563eb"/></linearGradient>
+    <linearGradient id="w3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient>
+    <linearGradient id="w4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#9333ea"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="24" height="24" rx="5.5" fill="url(#w1)"/>
+  <rect x="34" y="6" width="24" height="24" rx="5.5" fill="url(#w2)"/>
+  <rect x="6" y="34" width="24" height="24" rx="5.5" fill="url(#w3)"/>
+  <rect x="34" y="34" width="24" height="24" rx="5.5" fill="url(#w4)"/>
+</svg>
+EOF
+
+cat << 'EOF' > "$ICON_DIR/gemini.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="gbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1b2638"/><stop offset="100%" stop-color="#0f1724"/></linearGradient>
+    <linearGradient id="gsp" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#60a5fa"/><stop offset="50%" stop-color="#818cf8"/><stop offset="100%" stop-color="#c084fc"/></linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#gbg)" stroke="#73a9c6" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M32 13 C34 25 39 30 51 32 C39 34 34 39 32 51 C30 39 25 34 13 32 C25 30 30 25 32 13 Z" fill="url(#gsp)"/>
+</svg>
+EOF
+
+cat << 'EOF' > "$ICON_DIR/studio.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="stbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6b6b"/><stop offset="35%" stop-color="#feca57"/><stop offset="68%" stop-color="#48dbfb"/><stop offset="100%" stop-color="#8b5cf6"/></linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#stbg)"/>
+  <circle cx="32" cy="32" r="18" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-opacity="0.75" stroke-width="2"/>
+  <circle cx="25" cy="28" r="6" fill="#ff4d6d"/><circle cx="39" cy="28" r="6" fill="#00d2d3"/><circle cx="32" cy="39" r="6" fill="#ffd166"/><circle cx="32" cy="32" r="4.2" fill="#ffffff"/>
+</svg>
+EOF
+
+cat << 'EOF' > "$ICON_DIR/pdf.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="pdfbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6b6b"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#pdfbg)"/>
+  <path d="M20 14h16l10 10v24a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4z" fill="#ffffff" fill-opacity="0.94"/>
+  <rect x="20" y="33" width="24" height="12" rx="3.5" fill="#dc2626"/>
+  <text x="32" y="42" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="bold" fill="#ffffff">PDF</text>
+</svg>
+EOF
+
+cat << 'EOF' > "$ICON_DIR/video.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="vidbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a855f7"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient></defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#vidbg)"/>
+  <circle cx="32" cy="32" r="18" fill="#ffffff" fill-opacity="0.16"/>
+  <polygon points="27,21 45,32 27,43" fill="#ffffff"/>
+</svg>
+EOF
+
+cat << 'EOF' > "$ICON_DIR/files.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="flback" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0284c7"/></linearGradient>
+    <linearGradient id="flfront" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7dd3fc"/><stop offset="100%" stop-color="#0ea5e9"/></linearGradient>
+  </defs>
+  <path d="M8 16a6 6 0 0 1 6-6h13l6 6h17a6 6 0 0 1 6 6v26a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V16z" fill="url(#flback)"/>
+  <rect x="8" y="22" width="48" height="32" rx="6" fill="url(#flfront)"/>
+</svg>
+EOF
+
+# 5. Preset Wallpapers + Pre-Blurred Lock-Screen Canvases
+python3 - "$BG_DIR" << 'PYEOF'
+import math, os, sys
+from PIL import Image, ImageDraw, ImageFilter
+
+out_dir = sys.argv[1]
+W, H = 1920, 1080
+THEMES = {
+    "misty-forest": ((118, 146, 162), (24, 38, 48), [
+        (0.50, 75, 0.0022, (74, 98, 112)), (0.62, 65, 0.0028, (46, 66, 78)),
+        (0.75, 55, 0.0034, (27, 41, 51)), (0.87, 35, 0.0040, (16, 25, 33)),
+    ]),
+    "warm-paper": ((247, 239, 224), (218, 198, 170), [
+        (0.55, 65, 0.0020, (228, 211, 185)), (0.68, 55, 0.0026, (206, 183, 152)),
+        (0.80, 45, 0.0033, (176, 150, 118)), (0.90, 30, 0.0040, (144, 119, 90)),
+    ]),
+    "midnight-oled": ((15, 22, 36), (5, 8, 14), [
+        (0.56, 70, 0.0023, (22, 33, 52)), (0.70, 55, 0.0030, (14, 21, 34)), (0.84, 40, 0.0036, (8, 13, 22)),
+    ]),
+    "pastel-blossom": ((238, 222, 236), (178, 150, 194), [
+        (0.55, 65, 0.0021, (214, 192, 218)), (0.69, 55, 0.0028, (186, 158, 198)), (0.82, 42, 0.0035, (150, 122, 168)),
+    ]),
+}
+for name, (top_c, bot_c, ridges) in THEMES.items():
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    for y in range(H):
+        t = y / (H - 1)
+        r = int(top_c[0] + (bot_c[0] - top_c[0]) * t)
+        g = int(top_c[1] + (bot_c[1] - top_c[1]) * t)
+        b = int(top_c[2] + (bot_c[2] - top_c[2]) * t)
+        for x in range(W):
+            px[x, y] = (r, g, b)
+    d = ImageDraw.Draw(img)
+    for idx, (base_f, amp, freq, col) in enumerate(ridges):
+        pts = [(0, H)]
+        for x in range(0, W + 24, 24):
+            y = int(H * base_f + math.sin(x * freq + idx * 1.7) * amp + math.cos(x * freq * 0.55 - idx) * (amp * 0.45))
+            pts.append((x, y))
+        pts.append((W, H))
+        d.polygon(pts, fill=col)
+    img.save(os.path.join(out_dir, f"{name}.png"), optimize=True)
+    img.filter(ImageFilter.GaussianBlur(radius=22)).save(os.path.join(out_dir, f"{name}-blur.png"), optimize=True)
+PYEOF
+
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+echo "=== [0100] Complete ==="
