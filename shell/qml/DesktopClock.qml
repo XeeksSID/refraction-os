@@ -32,15 +32,19 @@ Window {
                 font.family: "Inter"
                 font.pixelSize: 64
                 font.weight: Font.Light
+                font.letterSpacing: -1.8
+                font.features: ({ "tnum": 1 })
             }
 
             Text {
                 id: timeFg
                 text: Telemetry.clockText
-                color: Theme.isLight ? Qt.rgba(0.11, 0.15, 0.22, 0.90) : Qt.rgba(0.95, 0.97, 0.99, 0.94)
+                color: Theme.isLight ? Qt.rgba(0.11, 0.15, 0.22, 0.92) : Qt.rgba(0.96, 0.97, 0.99, 0.95)
                 font.family: "Inter"
                 font.pixelSize: 64
                 font.weight: Font.Light
+                font.letterSpacing: -1.8
+                font.features: ({ "tnum": 1 })
             }
         }
 
@@ -55,15 +59,17 @@ Window {
                 font.family: "Inter"
                 font.pixelSize: 15
                 font.weight: Font.Normal
+                font.letterSpacing: -0.2
             }
 
             Text {
                 id: dateFg
                 text: Telemetry.dateText
-                color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.23, 0.78) : Qt.rgba(0.86, 0.89, 0.94, 0.84)
+                color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.23, 0.80) : Qt.rgba(0.88, 0.91, 0.95, 0.86)
                 font.family: "Inter"
                 font.pixelSize: 15
                 font.weight: Font.Normal
+                font.letterSpacing: -0.2
             }
         }
     }
