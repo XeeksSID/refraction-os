@@ -3,28 +3,50 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
 #include <QTextStream>
 #include <QUrl>
 
 AppRegistry::AppRegistry(WayfireIpcClient* wayfire, QObject* parent)
     : QObject(parent), wayfire_(wayfire) {
+    dockConfigPath_ = QDir::homePath() + QStringLiteral("/.config/refraction/dock.json");
+    initBuiltinCatalog();
+    indexDesktopFiles();
+    loadPinnedOrder();
+
+    if (wayfire_) {
+        connect(wayfire_, &WayfireIpcClient::viewsChanged, this, &AppRegistry::rebuildDockItems);
+    }
+    rebuildDockItems();
+}
+
+void AppRegistry::initBuiltinCatalog() {
     const QString ico = QStringLiteral("/usr/share/refraction/icons");
     const QString pdfBin = QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf"))
         ? QStringLiteral("/usr/bin/sumatrapdf")
         : QStringLiteral("evince");
 
-    pinned_ = {
+    const std::vector<PinnedApp> defaults = {
         {"start", "Start", "/usr/local/bin/refraction-launcher", {}, ico + "/start.svg", true},
         {"brave", "Brave", "/usr/local/bin/refraction-brave", {}, ico + "/brave.png", false},
         {"edge", "Microsoft Edge", "/usr/local/bin/refraction-edge", {}, ico + "/edge.png", false},
         {"gemini", "Gemini", "/usr/local/bin/refraction-gemini", {}, ico + "/gemini.svg", false},
-        {"pdf", "PDF Reader", pdfBin, {}, ico + "/pdf.svg", false},
+        {"pdf", QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf")) ? "SumatraPDF" : "PDF Reader", pdfBin, {}, ico + "/pdf.svg", false},
         {"vlc", "VLC Media Player", "vlc", {}, ico + "/video.svg", false},
         {"thunar", "Files", "/usr/local/bin/refraction-files", {}, ico + "/files.svg", false},
-        {"refraction-studio", "Refraction Studio", "/usr/local/bin/refraction-studio", {}, ico + "/studio.svg", false}
+        {"refraction-studio", "Refraction Studio", "/usr/local/bin/refraction-studio", {}, ico + "/studio.svg", false},
+        {"foot", "Terminal", "foot", {}, "utilities-terminal", false},
+        {"refraction-update", "Updates", "/usr/local/bin/refraction-update", {}, "system-software-update", false},
+        {"refraction-wifi", "Wi-Fi", "/usr/local/bin/refraction-wifi", {}, "network-wireless", false},
+        {"refraction-bluetooth", "Bluetooth", "/usr/local/bin/refraction-bluetooth", {}, "bluetooth-active", false}
     };
+    for (const auto& a : defaults) catalog_.insert(a.key, a);
 
     builtinIcons_ = {
         {"foot", "utilities-terminal"},
@@ -34,13 +56,37 @@ AppRegistry::AppRegistry(WayfireIpcClient* wayfire, QObject* parent)
         {"refraction-sysmon", "utilities-system-monitor"},
         {"pavucontrol", "audio-volume-high"}
     };
+}
 
-    indexDesktopFiles();
-
-    if (wayfire_) {
-        connect(wayfire_, &WayfireIpcClient::viewsChanged, this, &AppRegistry::rebuildDockItems);
+void AppRegistry::loadPinnedOrder() {
+    pinnedKeys_.clear();
+    QFile f(dockConfigPath_);
+    if (f.open(QIODevice::ReadOnly)) {
+        const auto doc = QJsonDocument::fromJson(f.readAll());
+        QJsonArray arr;
+        if (doc.isObject() && doc.object().value("pinned").isArray()) arr = doc.object().value("pinned").toArray();
+        else if (doc.isArray()) arr = doc.array();
+        for (const auto& v : arr) {
+            const QString k = v.toString().trimmed();
+            if (!k.isEmpty() && !pinnedKeys_.contains(k)) pinnedKeys_.push_back(k);
+        }
     }
-    rebuildDockItems();
+    if (pinnedKeys_.isEmpty()) {
+        pinnedKeys_ = {"start", "brave", "edge", "gemini", "pdf", "vlc", "thunar", "refraction-studio"};
+    } else if (!pinnedKeys_.contains(QStringLiteral("start"))) {
+        pinnedKeys_.prepend(QStringLiteral("start"));
+    }
+}
+
+void AppRegistry::savePinnedOrder() const {
+    QDir().mkpath(QFileInfo(dockConfigPath_).absolutePath());
+    QJsonArray arr;
+    for (const QString& k : pinnedKeys_) arr.push_back(k);
+    QSaveFile out(dockConfigPath_);
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(QJsonDocument(QJsonObject{{"pinned", arr}}).toJson(QJsonDocument::Indented));
+        out.commit();
+    }
 }
 
 QStringList AppRegistry::splitExecCommand(const QString& execRaw) {
@@ -55,15 +101,10 @@ QStringList AppRegistry::splitExecCommand(const QString& execRaw) {
     bool inDouble = false;
     for (int i = 0; i < cleaned.size(); ++i) {
         const QChar c = cleaned[i];
-        if (c == '\'' && !inDouble) {
-            inSingle = !inSingle;
-        } else if (c == '"' && !inSingle) {
-            inDouble = !inDouble;
-        } else if (c.isSpace() && !inSingle && !inDouble) {
-            if (!cur.isEmpty()) {
-                out.push_back(cur);
-                cur.clear();
-            }
+        if (c == '\'' && !inDouble) inSingle = !inSingle;
+        else if (c == '"' && !inSingle) inDouble = !inDouble;
+        else if (c.isSpace() && !inSingle && !inDouble) {
+            if (!cur.isEmpty()) { out.push_back(cur); cur.clear(); }
         } else {
             cur.push_back(c);
         }
@@ -119,12 +160,7 @@ void AppRegistry::indexDesktopFiles() {
                 meta.args = parts.mid(1);
             }
 
-            const QStringList keys = {
-                stem,
-                stem.section('.', -1),
-                wmClass,
-                name.toLower()
-            };
+            const QStringList keys = {stem, stem.section('.', -1), wmClass, name.toLower()};
             for (const QString& k : keys) {
                 if (!k.isEmpty() && !desktopMeta_.contains(k)) {
                     desktopMeta_.insert(k, meta);
@@ -134,9 +170,9 @@ void AppRegistry::indexDesktopFiles() {
     }
 }
 
-QString AppRegistry::matchPinnedKey(const QString& appId, const QString& title) const {
-    const QString a = appId.toLower();
-    const QString t = title.toLower();
+QString AppRegistry::matchKnownKey(const QString& appId, const QString& title) const {
+    const QString a = appId.trimmed().toLower();
+    const QString t = title.trimmed().toLower();
 
     if (a.contains(QStringLiteral("refraction-gemini")) || a == QStringLiteral("gemini")) return QStringLiteral("gemini");
     if (a.contains(QStringLiteral("brave"))) return QStringLiteral("brave");
@@ -147,19 +183,10 @@ QString AppRegistry::matchPinnedKey(const QString& appId, const QString& title) 
     }
     if (a.contains(QStringLiteral("vlc"))) return QStringLiteral("vlc");
     if (a.contains(QStringLiteral("thunar"))) return QStringLiteral("thunar");
-    if (a.contains(QStringLiteral("refraction-studio")) || t.contains(QStringLiteral("refraction studio"))) {
-        return QStringLiteral("refraction-studio");
-    }
-    return {};
-}
-
-QString AppRegistry::normalizeAppKey(const QString& appId, const QString& title) const {
-    const QString a = appId.trimmed().toLower();
-    const QString t = title.trimmed().toLower();
+    if (a.contains(QStringLiteral("refraction-studio")) || t.contains(QStringLiteral("refraction studio"))) return QStringLiteral("refraction-studio");
     if (a.contains(QStringLiteral("refraction-update")) || t.contains(QStringLiteral("refraction update"))) return QStringLiteral("refraction-update");
     if (a.contains(QStringLiteral("refraction-wifi")) || t == QStringLiteral("wi-fi networks")) return QStringLiteral("refraction-wifi");
     if (a.contains(QStringLiteral("refraction-bluetooth")) || t == QStringLiteral("bluetooth")) return QStringLiteral("refraction-bluetooth");
-    if (a.contains(QStringLiteral("refraction-sysmon")) || t == QStringLiteral("task manager")) return QStringLiteral("refraction-sysmon");
     if (!a.isEmpty()) return a.section('.', -1);
     return (t.isEmpty() ? QStringLiteral("app") : t).left(24);
 }
@@ -176,34 +203,47 @@ QString AppRegistry::resolveIconRef(const QString& explicitIcon, const QString& 
 void AppRegistry::rebuildDockItems() {
     const QVariantList views = wayfire_ ? wayfire_->views() : QVariantList{};
 
-    QHash<QString, QVariantList> pinnedViews;
-    QHash<QString, QVariantList> dynGroups;
-    QStringList dynOrder;
-
+    QHash<QString, QVariantList> groupedViews;
+    QStringList viewOrder;
     for (const QVariant& item : views) {
         const QVariantMap v = item.toMap();
-        const QString appId = v.value(QStringLiteral("appId")).toString();
-        const QString title = v.value(QStringLiteral("title")).toString();
-        const QString pkey = matchPinnedKey(appId, title);
-        if (!pkey.isEmpty()) {
-            pinnedViews[pkey].push_back(v);
-        } else {
-            const QString ukey = normalizeAppKey(appId, title);
-            if (!dynGroups.contains(ukey)) dynOrder.push_back(ukey);
-            dynGroups[ukey].push_back(v);
-        }
+        const QString k = matchKnownKey(v.value(QStringLiteral("appId")).toString(),
+                                        v.value(QStringLiteral("title")).toString());
+        if (!groupedViews.contains(k)) viewOrder.push_back(k);
+        groupedViews[k].push_back(v);
     }
 
+    QSet<QString> pinnedSet(pinnedKeys_.begin(), pinnedKeys_.end());
     QVariantList result;
-    result.reserve(static_cast<qsizetype>(pinned_.size()) + dynOrder.size());
+    result.reserve(pinnedKeys_.size() + viewOrder.size());
 
-    for (const auto& p : pinned_) {
-        const QVariantList vs = pinnedViews.value(p.key);
+    auto buildEntry = [this, &groupedViews](const QString& rawKey, bool isPinned) -> QVariantMap {
+        const QVariantList vs = groupedViews.value(rawKey);
         const bool isOpen = !vs.isEmpty();
         bool isActive = false;
         bool allMin = isOpen;
-        QString tip = p.name;
 
+        QString name, iconRef, prog;
+        QStringList args;
+        bool isStart = false;
+
+        if (catalog_.contains(rawKey)) {
+            const auto& c = catalog_.value(rawKey);
+            name = c.name;
+            iconRef = c.icon;
+            prog = c.program;
+            args = c.args;
+            isStart = c.isStart;
+        } else {
+            const DesktopMeta meta = desktopMeta_.value(rawKey);
+            const QString fallbackName = (!vs.isEmpty() ? vs.first().toMap().value(QStringLiteral("title")).toString().left(24) : rawKey);
+            name = !meta.name.isEmpty() ? meta.name : fallbackName;
+            iconRef = meta.icon;
+            prog = meta.program;
+            args = meta.args;
+        }
+
+        QString tip = name;
         for (const QVariant& vv : vs) {
             const auto vm = vv.toMap();
             const bool min = vm.value(QStringLiteral("minimized")).toBool();
@@ -214,67 +254,35 @@ void AppRegistry::rebuildDockItems() {
                 if (!t.isEmpty() && t.size() <= 34) tip = t;
             }
         }
-        if (isOpen && tip == p.name && vs.size() > 1) {
-            tip = QString("%1 (%2)").arg(p.name).arg(vs.size());
+        if (isOpen && tip == name && vs.size() > 1) {
+            tip = QString("%1 (%2)").arg(name).arg(vs.size());
         }
 
         QVariantMap m;
-        m["key"] = p.key;
-        m["name"] = p.name;
+        m["key"] = rawKey;
+        m["name"] = name;
         m["tip"] = tip;
-        m["icon"] = resolveIconRef(p.icon, p.key);
-        m["pinned"] = true;
-        m["isStart"] = p.isStart;
-        m["hasCmd"] = !p.program.isEmpty();
-        m["program"] = p.program;
-        m["args"] = p.args;
+        m["icon"] = resolveIconRef(iconRef, rawKey);
+        m["pinned"] = isPinned;
+        m["isStart"] = isStart;
+        m["canUnpin"] = isPinned && !isStart;
+        m["hasCmd"] = !prog.isEmpty();
+        m["program"] = prog;
+        m["args"] = args;
         m["open"] = isOpen;
         m["active"] = isActive;
         m["minimized"] = allMin;
         m["views"] = vs;
-        result.push_back(m);
+        return m;
+    };
+
+    for (const QString& pk : pinnedKeys_) {
+        result.push_back(buildEntry(pk, true));
     }
-
-    for (const QString& ukey : dynOrder) {
-        const QVariantList vs = dynGroups.value(ukey);
-        const DesktopMeta meta = desktopMeta_.value(ukey);
-        const QVariantMap firstV = vs.first().toMap();
-
-        QString appName = !meta.name.isEmpty()
-            ? meta.name
-            : firstV.value(QStringLiteral("title")).toString().left(24);
-        if (appName.isEmpty()) appName = ukey;
-
-        bool isActive = false;
-        bool allMin = true;
-        QString tip = appName;
-        for (const QVariant& vv : vs) {
-            const auto vm = vv.toMap();
-            const bool min = vm.value(QStringLiteral("minimized")).toBool();
-            if (!min) allMin = false;
-            if (vm.value(QStringLiteral("activated")).toBool() && !min) {
-                isActive = true;
-                tip = vm.value(QStringLiteral("title")).toString().trimmed();
-            }
+    for (const QString& dk : viewOrder) {
+        if (!pinnedSet.contains(dk)) {
+            result.push_back(buildEntry(dk, false));
         }
-        if (tip.isEmpty()) tip = appName;
-        if (tip.size() > 34) tip = tip.left(33) + QStringLiteral("…");
-
-        QVariantMap m;
-        m["key"] = QString("dyn:%1").arg(ukey);
-        m["name"] = appName;
-        m["tip"] = tip;
-        m["icon"] = resolveIconRef(meta.icon, ukey);
-        m["pinned"] = false;
-        m["isStart"] = false;
-        m["hasCmd"] = !meta.program.isEmpty();
-        m["program"] = meta.program;
-        m["args"] = meta.args;
-        m["open"] = true;
-        m["active"] = isActive;
-        m["minimized"] = allMin;
-        m["views"] = vs;
-        result.push_back(m);
     }
 
     dockItems_ = std::move(result);
@@ -289,12 +297,22 @@ QVariantMap AppRegistry::findDockItem(const QString& key) const {
     return {};
 }
 
+void AppRegistry::togglePin(const QString& key) {
+    if (key.isEmpty() || key == QStringLiteral("start")) return;
+    if (pinnedKeys_.contains(key)) {
+        pinnedKeys_.removeAll(key);
+    } else {
+        pinnedKeys_.push_back(key);
+    }
+    savePinnedOrder();
+    rebuildDockItems();
+}
+
 void AppRegistry::launchNewWindow(const QString& key) {
     const QVariantMap item = findDockItem(key);
     const QString prog = item.value(QStringLiteral("program")).toString();
     if (prog.isEmpty()) return;
-    const QStringList args = item.value(QStringLiteral("args")).toStringList();
-    QProcess::startDetached(prog, args);
+    QProcess::startDetached(prog, item.value(QStringLiteral("args")).toStringList());
 }
 
 void AppRegistry::activateItem(const QString& key) {
