@@ -3,20 +3,44 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Layer 2: Hardware-Adaptive Kernel, Storage, Memory, Audio & Service Tuning
+# Layer 2: Hardware-Adaptive Kernel, Storage, NTFS, Memory, Audio & Services
 # Auto-detects HDD (ROTA=1) vs SSD (ROTA=0) and RAM size at runtime.
 # Strictly NEVER touches GRUB, Plymouth, or initramfs.
 # ==============================================================================
 MODE_FLAG="${MODE_FLAG:-iso}"
 
-echo "==> [Layer 2/3] Running hardware-adaptive kernel, storage & service tuning..."
+echo "==> [Layer 2/3] Running hardware-adaptive kernel, storage, NTFS & service tuning..."
 
 mkdir -p \
   /etc/polkit-1/rules.d /etc/sudoers.d /etc/systemd/journald.conf.d \
   /etc/systemd/user.conf.d /etc/sysctl.d /etc/udev/rules.d \
+  /etc/modprobe.d /etc/udisks2 \
   /etc/pipewire/pipewire.conf.d /etc/fonts /etc/tlp.d /etc/tmpfiles.d /etc/refraction
 
-# 1. Polkit & Scoped Passwordless Sudoers
+# 1. Force udisks2/Thunar to mount Windows NTFS via ntfs-3g & hard-block strict ntfs3
+cat << 'EOF' > /etc/udisks2/mount_options.conf
+[defaults]
+ntfs_drivers=ntfs
+EOF
+
+cat << 'EOF' > /etc/modprobe.d/99-refraction-ntfs.conf
+blacklist ntfs3
+install ntfs3 /bin/false
+EOF
+
+# Hide leftover Windows Recovery & MSR partitions in Thunar (keeps real NTFS data drives visible)
+cat << 'EOF' > /etc/udev/rules.d/80-refraction-hide-winre.rules
+ENV{ID_PART_ENTRY_TYPE}=="de94bba4-06d1-4d40-a16a-bfd50179d6ac", ENV{UDISKS_IGNORE}="1"
+ENV{ID_PART_ENTRY_TYPE}=="e3c9e316-0b5c-4db8-817d-f92df00215ae", ENV{UDISKS_IGNORE}="1"
+EOF
+
+# 2. Wallpaper path compatibility symlink (keeps older sister theme.json paths working forever)
+mkdir -p /usr/share/refraction /usr/share/backgrounds/refraction
+if [ ! -e /usr/share/refraction/wallpapers ]; then
+  ln -s /usr/share/backgrounds/refraction /usr/share/refraction/wallpapers
+fi
+
+# 3. Polkit & Scoped Passwordless Sudoers
 cat << 'EOF' > /etc/polkit-1/rules.d/50-refraction-hardware.rules
 polkit.addRule(function(action, subject) {
   if (subject.local && subject.active) {
@@ -43,7 +67,7 @@ ALL ALL=(root) NOPASSWD: /usr/local/bin/refraction-power-action
 EOF
 chmod 440 /etc/sudoers.d/refraction-power
 
-# 2. RAM-Adaptive LZ4 ZRAM + /dev/shm Browser Cache Sizing
+# 4. RAM-Adaptive LZ4 ZRAM + /dev/shm Browser Cache Sizing
 MEM_MB=$(awk '/^MemTotal:/ { printf "%d", $2 / 1024 }' /proc/meminfo 2>/dev/null || echo 8192)
 if [ "$MEM_MB" -ge 8500 ]; then
   cat << 'EOF' > /etc/refraction/mem-profile.env
@@ -66,7 +90,7 @@ compression-algorithm = lz4
 swap-priority = 100
 EOF
 
-# 3. SMR-Safe Memory, Dirty Writeback & Interactive Autogroup Sysctl
+# 5. SMR-Safe Memory, Dirty Writeback & Interactive Autogroup Sysctl
 cat << 'EOF' > /etc/sysctl.d/99-refraction-perf.conf
 vm.swappiness = 100
 vm.page-cluster = 0
@@ -93,8 +117,7 @@ cat << 'EOF' > /etc/systemd/user.conf.d/99-refraction-nice.conf
 DefaultLimitNICE=-10
 EOF
 
-# 4. Storage-Adaptive Tuning (HDD BFQ + nr_requests=64 vs SSD Native Scheduler)
-# Udev rule strictly targets rotational disks (ROTA=1) and leaves SSDs/NVMe untouched
+# 6. Storage-Adaptive Tuning (HDD BFQ + nr_requests=64 vs SSD Native Scheduler)
 cat << 'EOF' > /etc/udev/rules.d/60-refraction-hdd-scheduler.rules
 ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq", ATTR{queue/nr_requests}="64", ATTR{queue/read_ahead_kb}="1024"
 EOF
@@ -128,7 +151,7 @@ cat << 'EOF' > /etc/tmpfiles.d/refraction-cpu.conf
 w /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us - - - - 1000
 EOF
 
-# 5. Anti-Crackle PipeWire Audio & Crisp ClearType-Grade Subpixel Fontconfig
+# 7. Anti-Crackle PipeWire Audio & Crisp ClearType-Grade Subpixel Fontconfig
 cat << 'EOF' > /etc/pipewire/pipewire.conf.d/99-refraction-audio.conf
 context.properties = {
   default.clock.min-quantum = 1024
@@ -150,20 +173,20 @@ cat << 'EOF' > /etc/fonts/local.conf
 EOF
 fc-cache -f >/dev/null 2>&1 || true
 
-# 6. Enable AppArmor Binary Policy Cache (Cuts apparmor.service from ~4.1s to <0.5s)
+# 8. Enable AppArmor Binary Policy Cache
 if [ -f /etc/apparmor/parser.conf ]; then
   sed -i 's/^#[[:space:]]*write-cache/write-cache/' /etc/apparmor/parser.conf
   grep -q '^write-cache' /etc/apparmor/parser.conf || echo 'write-cache' >> /etc/apparmor/parser.conf
   grep -q '^Optimize=compress-fast' /etc/apparmor/parser.conf || echo 'Optimize=compress-fast' >> /etc/apparmor/parser.conf
 fi
 
-# 7. Mask Boot-Stalling & Disk-Thrashing Background Services
-#    blueman-mechanism.service alone burned 11.44s on boot; e2scrub_reap burned 4.73s
+# 9. Mask Boot-Stalling & Disk-Thrashing Background Services
 for unit in \
   blueman-mechanism.service \
   e2scrub_reap.service \
   e2scrub_all.timer \
-  NetworkManager-wait-online.service; do
+  NetworkManager-wait-online.service \
+  ModemManager.service; do
   systemctl mask "$unit" 2>/dev/null || true
 done
 
@@ -171,8 +194,13 @@ for t in man-db.timer apt-daily-upgrade.timer apt-daily.timer; do
   systemctl disable "$t" 2>/dev/null || true
 done
 
-# 8. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 via Pure awk + Live Queue Apply)
+# 10. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 via Pure awk + Live Reload)
 if [ "$MODE_FLAG" = "ota" ]; then
+  modprobe -r ntfs3 2>/dev/null || true
+  udevadm control --reload-rules 2>/dev/null || true
+  udevadm trigger 2>/dev/null || true
+  systemctl restart udisks2.service 2>/dev/null || true
+
   if [ -f /etc/fstab ]; then
     TMP_FSTAB=$(mktemp /tmp/refraction-fstab.XXXXXX)
     awk '
