@@ -1,10 +1,10 @@
 {
-  "version": "2.6.2",
-  "title": "Refraction OS 2.6.2 — TopIsland, FocusCard & Dock Stability Fix",
+  "version": "2.7.0",
+  "title": "Refraction OS 2.7 — Native C++20 Start Menu, Spotlight, TaskView & Power (Stage 4)",
   "requires_reboot": true,
   "changelog": [
-    "Fixed missing Top Dynamic Island & 1px Focus Card sliver by locking LayerShellQt surface dimensions and removing mesa_glthread=true",
-    "Fixed Dock ReferenceError (iconSlot.isHovered) and added self-healing Wayfire IPC watchdog + 2.5s sync so Dock never stays stuck hidden",
-    "Increased dark smoked-glass contrast so pills & cards stay crisp over bright wallpapers"
+    "Replaced Python Start Menu, Alt+Space Spotlight, Win+Tab TaskView & Power Overlay with GPU-accelerated C++20 overlays inside refraction-shell",
+    "Added pure-C++ live math calculator, RAM-cached .desktop index, and lazy ~/Data file search in Spotlight with zero boot HDD overhead",
+    "Retired refraction-launcher.service and wired sub-1.5ms refraction-ctl IPC shims across all overlays with mutual exclusion"
   ]
 }
