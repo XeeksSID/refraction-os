@@ -66,27 +66,27 @@ void ThemeEngine::reload() {
     radius_ = rad;
     accent_ = acc;
 
-    const int glassAlpha = static_cast<int>(std::clamp(op + 0.08, 0.65, 0.96) * 255.0);
+    const int glassAlpha = static_cast<int>(std::clamp(op + 0.14, 0.80, 0.96) * 255.0);
     if (isLight_) {
         accentFg_ = QColor("#ffffff");
         winBg_ = QColor("#f4efe8");
         glassBg_ = QColor(246, 241, 233, glassAlpha);
-        cardBg_ = QColor(30, 41, 59, 14);
+        cardBg_ = QColor(30, 41, 59, 16);
         cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 46);
-        inputBg_ = QColor(30, 41, 59, 18);
-        border_ = QColor(30, 41, 59, 36);
+        inputBg_ = QColor(30, 41, 59, 20);
+        border_ = QColor(30, 41, 59, 40);
         fg_ = QColor("#1e293b");
-        sub_ = QColor(30, 41, 59, 164);
+        sub_ = QColor(30, 41, 59, 170);
     } else {
         accentFg_ = QColor("#0d131a");
         winBg_ = QColor("#131922");
-        glassBg_ = QColor(17, 23, 32, glassAlpha);
-        cardBg_ = QColor(240, 244, 248, 16);
-        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 48);
-        inputBg_ = QColor(240, 244, 248, 22);
-        border_ = QColor(240, 244, 248, 34);
+        glassBg_ = QColor(15, 21, 30, glassAlpha);
+        cardBg_ = QColor(240, 244, 248, 18);
+        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 52);
+        inputBg_ = QColor(240, 244, 248, 24);
+        border_ = QColor(240, 244, 248, 38);
         fg_ = QColor("#e2e8f0");
-        sub_ = QColor(220, 227, 238, 174);
+        sub_ = QColor(220, 227, 238, 180);
     }
 
     emit changed();
