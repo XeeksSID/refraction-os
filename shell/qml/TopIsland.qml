@@ -44,6 +44,22 @@ Window {
         return appId
     }
 
+    function resolveActiveLabel() {
+        if (!hasActiveWin) return ""
+        const appId = (Wayfire.activeWindow.appId || "").toLowerCase()
+        if (appId.indexOf("gemini") >= 0) return "Gemini"
+        if (appId.indexOf("brave") >= 0) return "Brave"
+        if (appId.indexOf("edge") >= 0 || appId.indexOf("msedge") >= 0) return "Edge"
+        if (appId.indexOf("sumatrapdf") >= 0) return "SumatraPDF"
+        if (appId.indexOf("evince") >= 0) return "PDF"
+        if (appId.indexOf("vlc") >= 0) return "VLC"
+        if (appId.indexOf("thunar") >= 0) return "Files"
+        if (appId.indexOf("studio") >= 0) return "Studio"
+        if (appId.indexOf("foot") >= 0) return "Terminal"
+        const raw = (Wayfire.activeWindow.appId || Wayfire.activeWindow.title || "App").split(".").pop()
+        return raw.length > 14 ? raw.substring(0, 13) + "…" : raw
+    }
+
     function syncInputRegion() {
         if (!win.visible) return
         if (!wantShow) {
@@ -127,7 +143,7 @@ Window {
             }
         }
 
-        Rectangle {
+        GlassSurface {
             id: pill
             width: Math.min(win.width - 16, Math.max(240, Math.ceil(pillContent.implicitWidth + 18)))
             height: 34
@@ -135,9 +151,6 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             y: win.wantShow ? 7 : -44
             opacity: win.wantShow ? 1.0 : 0.0
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
 
             onWidthChanged: {
                 if (win.visible && win.wantShow) win.syncInputRegion()
@@ -151,11 +164,11 @@ Window {
                 anchors.centerIn: parent
                 spacing: 4
 
-                // Active App Icon + Unified Windows-Sequence Traffic Lights (Minimize -> Maximize -> Close)
+                // Clean macOS Menu-Bar Style Active App Identity (no duplicate traffic lights!)
                 Row {
                     visible: win.hasActiveWin
                     height: 26
-                    spacing: 7
+                    spacing: 6
                     leftPadding: 6
                     rightPadding: 6
 
@@ -167,42 +180,14 @@ Window {
                         source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
                     }
 
-                    Row {
+                    Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
-
-                        // Minimize (Yellow)
-                        Rectangle {
-                            width: 11; height: 11; radius: 6
-                            color: "#febc2e"
-                            border.width: 1
-                            border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMinMa.pressed ? 0.88 : (btnMinMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnMinMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true) }
-                        }
-
-                        // Maximize / Restore (Green)
-                        Rectangle {
-                            width: 11; height: 11; radius: 6
-                            color: "#28c840"
-                            border.width: 1
-                            border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMaxMa.pressed ? 0.88 : (btnMaxMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnMaxMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id) }
-                        }
-
-                        // Close (Red)
-                        Rectangle {
-                            width: 11; height: 11; radius: 6
-                            color: "#ff5f57"
-                            border.width: 1
-                            border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
-                        }
+                        text: win.resolveActiveLabel()
+                        color: Theme.fg
+                        font.family: "Inter"
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: -0.2
                     }
 
                     Rectangle {
@@ -339,6 +324,7 @@ Window {
                             font.family: "Inter"
                             font.pixelSize: 12
                             font.weight: Font.Medium
+                            font.features: ({ "tnum": 1 })
                         }
                     }
 
@@ -384,13 +370,14 @@ Window {
                             font.family: "Inter"
                             font.pixelSize: 12
                             font.weight: Font.Medium
+                            font.features: ({ "tnum": 1 })
                         }
                     }
 
                     MouseArea { id: batMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
                 }
 
-                // Clock + Native Control Center Trigger
+                // Clock + Centered Control Center Trigger
                 Rectangle {
                     height: 26
                     width: clkRow.implicitWidth + 16
@@ -409,6 +396,7 @@ Window {
                             font.family: "Inter"
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
+                            font.features: ({ "tnum": 1 })
                         }
                         Image {
                             width: 13; height: 13
