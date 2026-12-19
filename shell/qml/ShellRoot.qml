@@ -6,8 +6,9 @@ QtObject {
 
     function closeAllOverlays() {
         audioFlyout.closeFlyout()
+        controlCenter.closePanel()
         dockMenu.closeNow()
-        peekWindow.closeNow()
+        peekWindow.closeNow(false)
         startMenu.closeMenu()
         spotlight.closeSpotlight()
         taskView.closeTaskView()
@@ -16,23 +17,51 @@ QtObject {
         clipboardPopup.closeClipboard()
     }
 
+    function viewsSignature(views) {
+        if (!views) return ""
+        let sig = ""
+        for (let i = 0; i < views.length; ++i) {
+            sig += views[i].id + ":" + (views[i].title || "") + "|"
+        }
+        return sig
+    }
+
     property DesktopSurface desktopSurface: DesktopSurface {}
     property DesktopClock desktopClock: DesktopClock {}
     property FocusCard focusCard: FocusCard {}
+    property NotificationToast notificationToast: NotificationToast {}
 
     property TopIsland topIsland: TopIsland {
         id: topBar
         flyoutOpen: audioFlyout.visible
+        controlOpen: controlCenter.visible
         onToggleAudioFlyout: {
             const wasOpen = audioFlyout.visible
             root.closeAllOverlays()
             if (!wasOpen) audioFlyout.openFlyout()
+        }
+        onToggleControlCenter: {
+            const wasOpen = controlCenter.visible
+            root.closeAllOverlays()
+            if (!wasOpen) controlCenter.openPanel()
         }
     }
 
     property AudioFlyout audioFlyout: AudioFlyout {
         id: audioFlyout
         onRequestClose: audioFlyout.closeFlyout()
+    }
+
+    property ControlCenter controlCenter: ControlCenter {
+        id: controlCenter
+        onRequestPowerOverlay: {
+            root.closeAllOverlays()
+            powerOverlay.openPower()
+        }
+        onRequestAudioFlyout: {
+            root.closeAllOverlays()
+            audioFlyout.openFlyout()
+        }
     }
 
     property Dock dock: Dock {
@@ -98,6 +127,10 @@ QtObject {
                 const wasOpen = clipboardPopup.visible
                 root.closeAllOverlays()
                 if (!wasOpen) clipboardPopup.openClipboard()
+            } else if (cmd === "toggle-control") {
+                const wasOpen = controlCenter.visible
+                root.closeAllOverlays()
+                if (!wasOpen) controlCenter.openPanel()
             } else if (cmd === "close-overlays") {
                 root.closeAllOverlays()
             }
@@ -109,18 +142,21 @@ QtObject {
         function onDockItemsChanged() {
             if (!peekWindow.visible || !peekWindow.currentItem) return
             const targetKey = peekWindow.currentItem.key
+            const oldSig = root.viewsSignature(peekWindow.currentItem.views)
             for (let i = 0; i < Apps.dockItems.length; ++i) {
                 const it = Apps.dockItems[i]
                 if (it.key === targetKey) {
                     if (it.views && it.views.length > 0) {
-                        peekWindow.currentItem = it
+                        if (root.viewsSignature(it.views) !== oldSig) {
+                            peekWindow.currentItem = it
+                        }
                     } else {
-                        peekWindow.closeNow()
+                        peekWindow.closeNow(false)
                     }
                     return
                 }
             }
-            peekWindow.closeNow()
+            peekWindow.closeNow(false)
         }
     }
 
@@ -175,9 +211,9 @@ QtObject {
             opacity: osd.shown ? 1.0 : 0.0
             transform: Translate {
                 y: osd.shown ? 0 : 8
-                Behavior on y { SpringAnimation { spring: 5.0; damping: 0.42 } }
+                Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
             }
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: osd.shown ? Theme.durEnter : Theme.durExit; easing.type: osd.shown ? Easing.OutQuint : Easing.InCubic } }
 
             Row {
                 anchors.fill: parent
@@ -208,7 +244,7 @@ QtObject {
                         height: parent.height
                         radius: 3
                         color: Theme.accent
-                        Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: Theme.durMicro; easing.type: Easing.OutCubic } }
                     }
                 }
 
