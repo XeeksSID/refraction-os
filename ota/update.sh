@@ -108,7 +108,7 @@ EOF
 done
 
 echo "==> [4/4] Ensuring Alt+Space Spotlight & Win+Tab TaskView shortcuts in wayfire.ini..."
-python3 "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini" << 'PYEOF'
+python3 - "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini" << 'PYEOF'
 import os, re, sys
 
 def upsert_section(txt, section, kv_dict):
