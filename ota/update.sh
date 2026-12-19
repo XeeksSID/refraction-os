@@ -2,7 +2,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-PKG_VER="2.9.6"
+PKG_VER="2.9.7"
 PKG_NAME="refraction-shell_${PKG_VER}_amd64.deb"
 REPO="XeeksSID/refraction-os"
 DEB_TMP="/tmp/${PKG_NAME}"
@@ -11,7 +11,7 @@ USER_HOME="${REFRACTION_HOME:-/home/$USER_NAME}"
 USER_CFG="$USER_HOME/.config"
 SKEL_CFG="/etc/skel/.config"
 
-echo "=== [Refraction OS v${PKG_VER}] Unified Button Order & Browser Double-Ribbon Fix ==="
+echo "=== [Refraction OS v${PKG_VER}] Apple Liquid Glass, Dock Wave, Centered Control Center & Universal Traffic Lights ==="
 
 echo "==> [1/4] Locating & installing ${PKG_NAME}..."
 DEB_URL=$(curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: RefractionOTA" \
@@ -30,7 +30,7 @@ apt-get update -qq
 apt-get install -y --allow-downgrades "$DEB_TMP"
 rm -f "$DEB_TMP"
 
-echo "==> [2/4] Removing double titlebar ribbon from Edge, Brave & Gemini profiles..."
+echo "==> [2/4] Enabling GTK traffic-light window controls across Brave, Edge & Gemini..."
 pkill -u "$USER_NAME" -f "/opt/microsoft/msedge/msedge" 2>/dev/null || true
 pkill -u "$USER_NAME" -f "/opt/brave.com/brave/brave" 2>/dev/null || true
 sleep 1
@@ -41,7 +41,10 @@ for pref in \
   "$USER_HOME/.config/BraveSoftware/Brave-Browser/"*/Preferences \
   "$USER_HOME/.local/share/refraction-gemini/"*/Preferences; do
   [ -f "$pref" ] || continue
-  if jq -c '.browser = ((.browser // {}) + {"custom_chrome_frame": true})' "$pref" > "${pref}.tmp" 2>/dev/null; then
+  if jq -c '
+      .browser = ((.browser // {}) + {"custom_chrome_frame": true})
+      | .extensions = ((.extensions // {}) + {"theme": (((.extensions // {}).theme // {}) + {"system_theme": 1, "id": ""})})
+    ' "$pref" > "${pref}.tmp" 2>/dev/null; then
     mv "${pref}.tmp" "$pref"
   else
     rm -f "${pref}.tmp"
@@ -49,75 +52,115 @@ for pref in \
 done
 shopt -u nullglob
 
-echo "==> [3/4] Locking GTK3/4 & GSettings globally to :minimize,maximize,close..."
-cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
-[org.gnome.desktop.wm.preferences]
-button-layout=':minimize,maximize,close'
-
-[org.gnome.desktop.interface]
-cursor-theme='Bibata-Modern-Classic'
-cursor-size=24
-font-name='Inter 10'
-EOF
-glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
-
-for cfg_root in /etc "$SKEL_CFG" "$USER_CFG"; do
-  for gtkver in gtk-3.0 gtk-4.0; do
-    mkdir -p "$cfg_root/$gtkver"
-    SFILE="$cfg_root/$gtkver/settings.ini"
-    [ -f "$SFILE" ] || printf '[Settings]\n' > "$SFILE"
-    sed -i '/^gtk-decoration-layout=/d' "$SFILE"
-    printf 'gtk-decoration-layout=:minimize,maximize,close\n' >> "$SFILE"
-  done
-done
-
-echo "==> [4/4] Fixing Wayfire [decoration] button order & excluding browsers/Terminal..."
+echo "==> [3/4] Installing macOS hover-symbol Traffic Lights CSS (GTK3 & GTK4)..."
 MODE="dark"
 if [ -f "$USER_CFG/refraction/theme.json" ]; then
   MODE=$(jq -r '.mode // "dark"' "$USER_CFG/refraction/theme.json" 2>/dev/null || echo "dark")
 fi
 
 if [ "$MODE" = "light" ]; then
-  WF_ACT="0.922 0.894 0.855 1.0"
-  WF_INACT="0.875 0.847 0.808 1.0"
+  TB_BG="#ebe4da"
+  TB_INACT="#dfd8ce"
+  TB_FG="#1e293b"
+  TB_BORDER="rgba(30, 41, 59, 0.14)"
 else
-  WF_ACT="0.082 0.106 0.141 1.0"
-  WF_INACT="0.063 0.082 0.114 1.0"
+  TB_BG="#151b24"
+  TB_INACT="#10151d"
+  TB_FG="#e2e8f0"
+  TB_BORDER="rgba(240, 244, 248, 0.10)"
 fi
 
+for cfg_root in "$SKEL_CFG" "$USER_CFG"; do
+  for gtkver in gtk-3.0 gtk-4.0; do
+    mkdir -p "$cfg_root/$gtkver"
+    cat << EOF > "$cfg_root/$gtkver/gtk.css"
+headerbar, .titlebar {
+    background-color: ${TB_BG};
+    background-image: none;
+    color: ${TB_FG};
+    border-bottom: 1px solid ${TB_BORDER};
+    box-shadow: none;
+    min-height: 34px;
+    padding: 0 10px;
+    font-family: "Inter", sans-serif;
+    font-weight: 500;
+}
+
+headerbar:backdrop, .titlebar:backdrop {
+    background-color: ${TB_INACT};
+    color: alpha(${TB_FG}, 0.65);
+}
+
+headerbar button.titlebutton,
+.titlebar button.titlebutton {
+    min-width: 13px;
+    min-height: 13px;
+    padding: 0;
+    margin: 0 3px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    box-shadow: none;
+    background-image: none;
+    color: transparent;
+    -gtk-icon-shadow: none;
+    transition: all 100ms ease;
+}
+
+headerbar button.titlebutton.minimize,
+.titlebar button.titlebutton.minimize {
+    background-color: #febc2e;
+}
+headerbar button.titlebutton.maximize,
+.titlebar button.titlebutton.maximize {
+    background-color: #28c840;
+}
+headerbar button.titlebutton.close,
+.titlebar button.titlebutton.close {
+    background-color: #ff5f57;
+}
+
+headerbar:backdrop button.titlebutton,
+.titlebar:backdrop button.titlebutton {
+    background-color: alpha(${TB_FG}, 0.22);
+    border-color: transparent;
+    color: transparent;
+}
+
+headerbar:hover button.titlebutton,
+.titlebar:hover button.titlebutton {
+    color: rgba(0, 0, 0, 0.65);
+}
+
+headerbar button.titlebutton:hover,
+.titlebar button.titlebutton:hover {
+    color: rgba(0, 0, 0, 0.85);
+    opacity: 0.94;
+}
+EOF
+  done
+done
+
+echo "==> [4/4] Enabling artifact-free Wayfire GPU Kawase blur strictly on fullscreen modal overlays..."
 for wf in "$SKEL_CFG/wayfire.ini" "$USER_CFG/wayfire.ini"; do
   [ -f "$wf" ] || continue
 
-  # Ensure client-side decorations are preferred in [core]
-  sed -i '/^preferred_decoration_mode\s*=/d' "$wf"
-  sed -i '/^\[core\]/a preferred_decoration_mode = client' "$wf"
-
-  # Replace [decoration] cleanly with Windows button order + browser/terminal ignore_views
   awk '
-    /^\[decoration\]/ { skip=1; next }
+    /^\[blur\]/ { skip=1; next }
     /^\[/ { skip=0 }
     !skip { print }
   ' "$wf" > "${wf}.tmp" && mv "${wf}.tmp" "$wf"
 
-  cat << EOF >> "$wf"
+  cat << 'EOF' >> "$wf"
 
-[decoration]
-active_color = ${WF_ACT}
-inactive_color = ${WF_INACT}
-border_size = 1
-title_height = 20
-font = Inter Medium 9
-button_order = minimize maximize close
-ignore_views = (app_id contains "edge") | (app_id contains "Edge") | (app_id contains "msedge") | (app_id contains "brave") | (app_id contains "Brave") | (app_id contains "gemini") | (app_id contains "Gemini") | (app_id contains "chromium") | (app_id contains "foot")
+[blur]
+method = kawase
+kawase_degrade = 3
+kawase_iterations = 2
+kawase_offset = 2.5
+blur_by_default = (app_id is "refraction-control-center") | (app_id is "refraction-launcher") | (app_id is "refraction-spotlight") | (app_id is "refraction-taskview") | (app_id is "refraction-power") | (app_id is "refraction-sysmon") | (app_id is "refraction-clipboard")
 EOF
 done
 
 chown -R "$USER_NAME:$USER_NAME" "$USER_CFG" "$USER_HOME/.local/share/refraction-gemini" 2>/dev/null || true
-
-su - "$USER_NAME" -c '
-  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
-  gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
-' || true
 
 echo "=== [Refraction OS v${PKG_VER}] Installed cleanly — click Restart Now! ==="
