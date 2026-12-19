@@ -1,11 +1,9 @@
 {
-  "version": "2.9.5",
-  "title": "Refraction OS 2.9.5 — Native macOS Control Center, Fixed Aero Peek & Unified Motion",
+  "version": "2.9.6",
+  "title": "Refraction OS 2.9.6 — Unified Window Buttons & Browser Ribbon Removal",
   "requires_reboot": true,
   "changelog": [
-    "Fixed Aero Peek snap-back flicker (180ms compositor focus-leave guard + stable card sync) and removed all text overlays from Peek thumbnails",
-    "Replaced legacy GTK swaync with a native C++20 macOS-style Control Center (2x2 Wi-Fi/BT/Night Shift/DND bento tiles, thick 28px Display & Sound capsule sliders, Now Playing & native D-Bus Notifications)",
-    "Fixed Wayfire # comment bug using native float RGBA for 100% opaque system-colored titlebars, slim 20px title height & working window drop shadows",
-    "Unified every animation across the OS onto Fluent 2 (167ms/125ms) + macOS Core Animation critically damped spring tokens with 0.96 tactile press feedback"
+    "Locked button sequence globally to Minimize (Yellow) -> Maximize (Green) -> Close (Red) on the top-right across Wayfire, GTK3/4, browsers, and Top Dynamic Island",
+    "Restored Wayfire decoration ignore_views + enabled custom_chrome_frame across Edge, Brave & Gemini so the extra 'New Window' ribbon is completely gone"
   ]
 }
