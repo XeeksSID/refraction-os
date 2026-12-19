@@ -1,0 +1,87 @@
+name: Build Refraction Shell C++ (.deb)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Debian package version (e.g. 3.0.0-alpha1)"
+        required: true
+        default: "3.0.0-alpha1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile C++20 Shell & Package .deb in Debian 13 (Trixie)
+        run: |
+          mkdir -p dist
+          docker run --rm \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e PKG_VERSION="${{ inputs.version }}" \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            debian:trixie \
+            bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential cmake ninja-build pkg-config dpkg-dev \
+                qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-svg-dev \
+                liblayershellqtinterface-dev libpulse-dev libsystemd-dev
+
+              cmake -S shell -B build-shell -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/usr
+              cmake --build build-shell --parallel
+
+              STAGE="/tmp/refraction-shell-pkg"
+              rm -rf "$STAGE"
+              DESTDIR="$STAGE" cmake --install build-shell
+
+              mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
+              cat << EOF > "$STAGE/DEBIAN/control"
+Package: refraction-shell
+Version: ${PKG_VERSION}
+Section: x11
+Priority: optional
+Architecture: amd64
+Maintainer: Refraction OS <refraction@local>
+Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, liblayershellqtinterface6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, libpulse0, libsystemd0
+Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
+ Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell,
+ zero-fork PipeWire/D-Bus telemetry, Wayfire IPC engine, and HDD warmer.
+EOF
+
+              cat << EOF > "$STAGE/etc/systemd/user/refraction-shell.service"
+[Unit]
+Description=Refraction OS 3.0 Native C++20 GPU Shell
+PartOf=graphical-session.target
+
+[Service]
+Type=notify
+Nice=-5
+Environment=QT_QPA_PLATFORM=wayland
+Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+Environment=QSG_RENDER_LOOP=threaded
+ExecStart=/usr/bin/refraction-shell
+Restart=on-failure
+RestartSec=1
+EOF
+
+              dpkg-deb --build --root-owner-group "$STAGE" "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
+              ls -lh dist/
+              dpkg-deb --contents "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
+            '
+
+      - name: Publish .deb to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "shell-v${{ inputs.version }}-b${{ github.run_number }}"
+          name: "Refraction Shell C++ v${{ inputs.version }} (#${{ github.run_number }})"
+          body: "Compiled native C++20 Refraction Shell package for Debian 13 (Trixie) amd64."
+          files: dist/*.deb
