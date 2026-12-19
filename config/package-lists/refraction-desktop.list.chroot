@@ -1,7 +1,6 @@
-# Wayfire 60 FPS Compositor & Shell Components
+# Wayfire 60 FPS Compositor & Core Wayland Components
 wayfire
-waybar
-sway-notification-center
+qt6-wayland
 swaybg
 swaylock
 swayidle
@@ -21,28 +20,27 @@ xdg-desktop-portal-gtk
 xdg-desktop-portal-wlr
 xdg-user-dirs
 
-# Phase 5 Graphical Installer (D-Drive-Safe Calamares)
+# Graphical Installer (D-Drive-Safe Calamares)
 calamares
 calamares-settings-debian
 dosfstools
 e2fsprogs
 os-prober
 
-# Screenshot-to-Gemini & Notifications
+# Screenshot, Clipboard & Notifications
 grim
 slurp
 wl-clipboard
 libnotify-bin
 
-# Python + GTK3 Layer-Shell (Widgets, Menus, Wi-Fi, Bluetooth, Update & Studio)
+# Standalone Settings Helpers (Studio, Wi-Fi, Update Center & Build-Time Wallpapers)
 python3
 python3-gi
 python3-gi-cairo
 gir1.2-gtk-3.0
-gir1.2-gtklayershell-0.1
 python3-pil
 
-# Study Apps & Minimal Utilities (VLC replaces Celluloid)
+# Core Study Apps & Utilities
 evince
 vlc
 thunar
@@ -51,10 +49,11 @@ foot
 playerctl
 jq
 
-# Typography & Icons
+# Typography, Cursors & Icons
 fonts-inter
 fonts-jetbrains-mono
 fonts-noto-core
 fonts-font-awesome
+bibata-cursor-theme
 papirus-icon-theme
 adwaita-icon-theme
