@@ -1,0 +1,131 @@
+#!/bin/bash
+set -euo pipefail
+
+SKEL_CFG="/etc/skel/.config"
+echo "=== [0200] Executing Unified System Script, Calamares & Release Gate ==="
+
+# 1. Execute the Single Source of Truth injected by build.sh
+bash /usr/local/lib/refraction/apply-refraction.sh --mode=iso
+
+# 2. Live-Only Calamares Launcher + First-Boot Cleanup
+cat << 'EOF' > /usr/local/bin/refraction-install
+#!/bin/bash
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+xhost +SI:localuser:root >/dev/null 2>&1 || true
+exec pkexec env DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-}" QT_QPA_PLATFORM=xcb /usr/bin/calamares
+EOF
+chmod 755 /usr/local/bin/refraction-install
+
+cat << 'EOF' > /usr/local/share/applications/install-refraction.desktop
+[Desktop Entry]
+Version=1.0
+Name=Install Refraction OS
+Comment=Install Refraction OS permanently to disk
+Exec=/usr/local/bin/refraction-install
+Icon=system-software-install
+Terminal=false
+Type=Application
+Categories=System;
+EOF
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+
+cat << 'EOF' > /usr/local/bin/refraction-firstboot
+#!/bin/bash
+[ -d /run/live/medium ] && exit 0
+rm -f /usr/local/share/applications/install-refraction.desktop
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+for u in $(ls -1 /home 2>/dev/null || true); do
+  id "$u" >/dev/null 2>&1 && usermod -aG video "$u" 2>/dev/null || true
+done
+systemctl disable refraction-firstboot.service 2>/dev/null || true
+EOF
+chmod 755 /usr/local/bin/refraction-firstboot
+
+cat << 'EOF' > /etc/systemd/system/refraction-firstboot.service
+[Unit]
+Description=Refraction OS Post-Install Cleanup
+ConditionPathExists=!/run/live/medium
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/refraction-firstboot
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable refraction-firstboot.service || true
+
+# ==============================================================================
+# 3. STRICT RELEASE & LIVE-LOGIN VERIFICATION GATE
+# ==============================================================================
+echo "==> Running Automated Release & Live-Login Verification Gate..."
+
+for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-wayland; do
+  if ! dpkg -s "$livepkg" >/dev/null 2>&1; then
+    echo "GATE FAILED: required live/runtime package missing: $livepkg"
+    exit 1
+  fi
+done
+
+if [ -d /etc/systemd/system/getty@tty1.service.d ]; then
+  echo "GATE FAILED: hardcoded getty@tty1 override found (conflicts with live-config)!"
+  exit 1
+fi
+
+for forbidden in waybar swaync wf-shell wofi wlogout greetd preload celluloid; do
+  if command -v "$forbidden" >/dev/null 2>&1; then
+    echo "GATE FAILED: forbidden legacy binary still installed: $forbidden"
+    exit 1
+  fi
+done
+
+for req in \
+  /usr/bin/refraction-shell /usr/bin/refraction-ctl /usr/bin/refraction-warmer \
+  /usr/bin/wayfire /usr/bin/swaylock /usr/bin/vlc /usr/bin/calamares \
+  /usr/bin/brave-browser /usr/bin/microsoft-edge-stable \
+  /usr/local/bin/refraction-session-start /usr/local/bin/refraction-apply-theme \
+  /usr/local/bin/refraction-studio /usr/local/bin/refraction-wifi \
+  /usr/local/bin/refraction-bluetooth /usr/local/bin/refraction-update \
+  /usr/local/bin/refraction-apply-ota /usr/local/bin/refraction-install; do
+  [ -x "$req" ] || { echo "GATE FAILED: missing executable: $req"; exit 1; }
+done
+
+if ldd /usr/bin/refraction-shell | grep -q "not found"; then
+  echo "GATE FAILED: refraction-shell has missing shared libraries!"
+  ldd /usr/bin/refraction-shell | grep "not found"
+  exit 1
+fi
+
+for asset in \
+  /usr/share/backgrounds/refraction/misty-forest.png \
+  /usr/share/backgrounds/refraction/misty-forest-blur.png \
+  /usr/share/backgrounds/refraction/warm-paper.png \
+  /usr/share/backgrounds/refraction/midnight-oled.png \
+  /usr/share/backgrounds/refraction/pastel-blossom.png \
+  /usr/share/refraction/icons/start.svg /usr/share/refraction/icons/brave.png \
+  /usr/share/refraction/icons/edge.png /usr/share/refraction/icons/gemini.svg \
+  /usr/share/refraction/icons/pdf.svg /usr/share/refraction/icons/video.svg \
+  /usr/share/refraction/icons/files.svg /usr/share/refraction/icons/studio.svg; do
+  [ -s "$asset" ] || { echo "GATE FAILED: missing asset: $asset"; exit 1; }
+done
+
+jq empty "$SKEL_CFG/refraction/theme.json"
+visudo -cf /etc/sudoers.d/refraction-ota
+visudo -cf /etc/sudoers.d/refraction-power
+python3 -m py_compile \
+  /usr/local/lib/refraction/refraction-wifi.py \
+  /usr/local/lib/refraction/refraction-studio.py \
+  /usr/local/lib/refraction/refraction-update.py
+
+if grep -qE "waybar|swaync|autohide|celluloid" "$SKEL_CFG/wayfire.ini" "$SKEL_CFG/mimeapps.list"; then
+  echo "GATE FAILED: legacy reference found in wayfire.ini or mimeapps.list!"
+  exit 1
+fi
+
+if [ -n "$(ls -A /etc/NetworkManager/system-connections 2>/dev/null || true)" ]; then
+  echo "GATE FAILED: Wi-Fi credentials leaked into /etc/NetworkManager/system-connections!"
+  exit 1
+fi
+
+echo "=== [0200] ALL RELEASE & LIVE-LOGIN GATES PASSED ==="
