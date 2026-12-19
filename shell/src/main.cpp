@@ -1,11 +1,15 @@
 #include <LayerShellQt/Shell>
+#include <QDebug>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <systemd/sd-daemon.h>
 
+#include "core/app_icon_provider.hpp"
+#include "core/app_registry.hpp"
 #include "core/audio_backend.hpp"
+#include "core/focus_store.hpp"
 #include "core/layer_bridge.hpp"
 #include "core/shell_ipc.hpp"
 #include "core/svg_icon_provider.hpp"
@@ -19,10 +23,12 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.5.0"));
+    app.setApplicationVersion(QStringLiteral("2.6.0"));
 
     ThemeEngine theme;
     WayfireIpcClient wayfire;
+    AppRegistry apps(&wayfire);
+    FocusStore focus;
     AudioBackend audio;
     SystemTelemetry telemetry;
     LayerBridge layerBridge;
@@ -34,17 +40,23 @@ int main(int argc, char* argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new SvgIconProvider());
+    engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider());
 
     auto* ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("Theme"), &theme);
     ctx->setContextProperty(QStringLiteral("Wayfire"), &wayfire);
+    ctx->setContextProperty(QStringLiteral("Apps"), &apps);
+    ctx->setContextProperty(QStringLiteral("Focus"), &focus);
     ctx->setContextProperty(QStringLiteral("Audio"), &audio);
     ctx->setContextProperty(QStringLiteral("Telemetry"), &telemetry);
     ctx->setContextProperty(QStringLiteral("Layer"), &layerBridge);
     ctx->setContextProperty(QStringLiteral("ShellIpc"), &shellIpc);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/ShellRoot.qml")));
-    if (engine.rootObjects().isEmpty()) return 1;
+    if (engine.rootObjects().isEmpty()) {
+        qCritical() << "refraction-shell: failed to load qrc:/qml/ShellRoot.qml";
+        return 1;
+    }
 
     sd_notify(0, "READY=1");
     return app.exec();
