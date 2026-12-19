@@ -3,8 +3,12 @@ import QtQuick.Window
 
 Window {
     id: win
+    width: 760
     height: 96
-    width: Math.max(480, Math.ceil(pill.width) + 32)
+    minimumWidth: 760
+    maximumWidth: 760
+    minimumHeight: 96
+    maximumHeight: 96
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -36,11 +40,12 @@ Window {
 
     function syncInputRegion() {
         if (!win.visible) return
+        const pw = Math.max(380, Math.min(win.width, Math.ceil(pill.width) + 16))
+        const px = Math.max(0, Math.round((win.width - pw) / 2))
         if (!wantShow) {
-            const px = Math.max(0, Math.round((win.width - pill.width) / 2))
-            Layer.setInputRect(win, px, win.height - 4, Math.max(1, Math.round(pill.width)), 4)
+            Layer.setInputRect(win, px, win.height - 4, pw, 4)
         } else {
-            Layer.clearInputMask(win)
+            Layer.setInputRect(win, px, win.height - 70, pw, 70)
         }
     }
 
@@ -52,17 +57,19 @@ Window {
     Component.onCompleted: {
         Layer.configure(win, "top", false, true, false, false, 0, 0, 0, 0, 0, "none", "refraction-dock")
         win.visible = true
-        syncInputRegion()
+        initMaskTimer.start()
     }
 
-    onWidthChanged: {
-        if (!wantShow) syncInputRegion()
+    Timer {
+        id: initMaskTimer
+        interval: 80
+        onTriggered: win.syncInputRegion()
     }
 
     onWantShowChanged: {
         if (wantShow) {
             hideMaskTimer.stop()
-            Layer.clearInputMask(win)
+            syncInputRegion()
         } else {
             hideMaskTimer.restart()
         }
@@ -163,7 +170,7 @@ Window {
         Rectangle {
             id: pill
             height: 56
-            width: Math.ceil(dockRow.implicitWidth + 24)
+            width: Math.min(win.width - 16, Math.max(380, Math.ceil(dockRow.implicitWidth + 24)))
             radius: Theme.radius
             anchors.horizontalCenter: parent.horizontalCenter
             y: win.wantShow ? (win.height - height - 10) : (win.height + 8)
@@ -171,6 +178,10 @@ Window {
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+
+            onWidthChanged: {
+                if (win.visible) win.syncInputRegion()
+            }
 
             Behavior on y { SpringAnimation { spring: 5.0; damping: 0.44 } }
             Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -216,8 +227,8 @@ Window {
                                 height: 44
                                 radius: 11
                                 color: modelData.active
-                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, isHovered ? 0.24 : 0.16)
-                                    : (isHovered ? Theme.cardBg : "transparent")
+                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, iconSlot.isHovered ? 0.24 : 0.16)
+                                    : (iconSlot.isHovered ? Theme.cardBg : "transparent")
                                 Behavior on color { ColorAnimation { duration: 110 } }
                             }
 
