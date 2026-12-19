@@ -1,7 +1,8 @@
 #include "core/sysmon_backend.hpp"
 #include <QDir>
 #include <QFile>
-#include <QTextStream>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QVariantMap>
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,9 @@ void SystemMonitorBackend::refreshNow() {
 void SystemMonitorBackend::sampleCpu() {
     QFile f(QStringLiteral("/proc/stat"));
     if (!f.open(QIODevice::ReadOnly)) return;
-    const QList<QByteArray> parts = f.readLine().simplified().split(' ');
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    if (lines.isEmpty()) return;
+    const QList<QByteArray> parts = lines.first().simplified().split(' ');
     if (parts.size() < 5 || parts[0] != "cpu") return;
 
     uint64_t total = 0;
@@ -67,8 +70,8 @@ void SystemMonitorBackend::sampleMemoryAndSwap() {
     uint64_t memAvailKb = 0;
     QFile f(QStringLiteral("/proc/meminfo"));
     if (f.open(QIODevice::ReadOnly)) {
-        while (!f.atEnd()) {
-            const QByteArray line = f.readLine();
+        const QList<QByteArray> lines = f.readAll().split('\n');
+        for (const QByteArray& line : lines) {
             if (line.startsWith("MemTotal:")) {
                 const auto p = line.simplified().split(' ');
                 if (p.size() >= 2) memTotalKb = p[1].toULongLong();
@@ -91,9 +94,9 @@ void SystemMonitorBackend::sampleMemoryAndSwap() {
     uint64_t swUsedKb = 0;
     QFile sf(QStringLiteral("/proc/swaps"));
     if (sf.open(QIODevice::ReadOnly)) {
-        sf.readLine(); // skip header
-        while (!sf.atEnd()) {
-            const auto p = sf.readLine().simplified().split(' ');
+        const QList<QByteArray> lines = sf.readAll().split('\n');
+        for (int i = 1; i < lines.size(); ++i) {
+            const auto p = lines[i].simplified().split(' ');
             if (p.size() >= 4) {
                 swTotalKb += p[2].toULongLong();
                 swUsedKb += p[3].toULongLong();
@@ -107,14 +110,15 @@ void SystemMonitorBackend::sampleMemoryAndSwap() {
 void SystemMonitorBackend::sampleDisk() {
     QFile f(QStringLiteral("/proc/diskstats"));
     if (!f.open(QIODevice::ReadOnly)) return;
+
+    static const QRegularExpression wholeDisk(QStringLiteral("^(sd[a-z]|nvme[0-9]+n[0-9]+|vd[a-z])$"));
     uint64_t totalSectors = 0;
-    while (!f.atEnd()) {
-        const auto p = f.readLine().simplified().split(' ');
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    for (const QByteArray& line : lines) {
+        const auto p = line.simplified().split(' ');
         if (p.size() < 10) continue;
-        const QByteArray dev = p[2];
-        if (dev == "sda" || dev == "nvme0n1" || dev == "vda") {
-            totalSectors = p[5].toULongLong() + p[9].toULongLong();
-            break;
+        if (wholeDisk.match(QString::fromLatin1(p[2])).hasMatch()) {
+            totalSectors += p[5].toULongLong() + p[9].toULongLong();
         }
     }
     if (prevDiskSectors_ > 0 && totalSectors >= prevDiskSectors_) {
@@ -165,7 +169,6 @@ void SystemMonitorBackend::sampleProcesses() {
         const QList<QByteArray> fields = statRaw.mid(rpar + 2).simplified().split(' ');
         if (fields.size() < 22) continue;
 
-        // fields[11]=utime, fields[12]=stime, fields[21]=rss pages
         const uint64_t ticks = fields[11].toULongLong() + fields[12].toULongLong();
         const uint64_t rssPages = fields[21].toULongLong();
         const int rssMb = static_cast<int>((rssPages * static_cast<uint64_t>(pageSize)) / (1024ULL * 1024ULL));
