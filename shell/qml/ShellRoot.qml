@@ -4,6 +4,16 @@ import QtQuick.Window
 QtObject {
     id: root
 
+    function closeAllOverlays() {
+        audioFlyout.closeFlyout()
+        dockMenu.closeNow()
+        peekWindow.closeNow()
+        startMenu.closeMenu()
+        spotlight.closeSpotlight()
+        taskView.closeTaskView()
+        powerOverlay.closePower()
+    }
+
     property DesktopSurface desktopSurface: DesktopSurface {}
     property DesktopClock desktopClock: DesktopClock {}
     property FocusCard focusCard: FocusCard {}
@@ -12,8 +22,9 @@ QtObject {
         id: topBar
         flyoutOpen: audioFlyout.visible
         onToggleAudioFlyout: {
-            if (audioFlyout.visible) audioFlyout.closeFlyout()
-            else audioFlyout.openFlyout()
+            const wasOpen = audioFlyout.visible
+            root.closeAllOverlays()
+            if (!wasOpen) audioFlyout.openFlyout()
         }
     }
 
@@ -26,12 +37,15 @@ QtObject {
         id: dockBar
         peekOpen: peekWindow.visible
         pointerInPeek: peekWindow.pointerInside
-        contextMenuOpen: dockMenu.visible
+        contextMenuOpen: dockMenu.visible || startMenu.visible
         activePeekKey: peekWindow.currentItem ? peekWindow.currentItem.key : ""
 
         onOpenPeekRequested: (itemData, screenCenterX) => peekWindow.openFor(itemData, screenCenterX)
         onClosePeekRequested: peekWindow.scheduleClose()
-        onOpenContextMenuRequested: (itemData, screenCenterX) => dockMenu.openFor(itemData, screenCenterX)
+        onOpenContextMenuRequested: (itemData, screenCenterX) => {
+            root.closeAllOverlays()
+            dockMenu.openFor(itemData, screenCenterX)
+        }
     }
 
     property PeekWindow peekWindow: PeekWindow {
@@ -41,6 +55,51 @@ QtObject {
 
     property DockContextMenu dockMenu: DockContextMenu {
         id: dockMenu
+    }
+
+    property StartMenu startMenu: StartMenu {
+        id: startMenu
+        onRequestPowerOverlay: {
+            root.closeAllOverlays()
+            powerOverlay.openPower()
+        }
+    }
+
+    property Spotlight spotlight: Spotlight {
+        id: spotlight
+    }
+
+    property TaskView taskView: TaskView {
+        id: taskView
+    }
+
+    property PowerOverlay powerOverlay: PowerOverlay {
+        id: powerOverlay
+    }
+
+    property Connections overlayRouter: Connections {
+        target: ShellIpc
+        function onCommandReceived(cmd) {
+            if (cmd === "toggle-start") {
+                const wasOpen = startMenu.visible
+                root.closeAllOverlays()
+                if (!wasOpen) startMenu.openMenu()
+            } else if (cmd === "toggle-spotlight") {
+                const wasOpen = spotlight.visible
+                root.closeAllOverlays()
+                if (!wasOpen) spotlight.openSpotlight()
+            } else if (cmd === "toggle-taskview") {
+                const wasOpen = taskView.visible
+                root.closeAllOverlays()
+                if (!wasOpen) taskView.openTaskView()
+            } else if (cmd === "toggle-power") {
+                const wasOpen = powerOverlay.visible
+                root.closeAllOverlays()
+                if (!wasOpen) powerOverlay.openPower()
+            } else if (cmd === "close-overlays") {
+                root.closeAllOverlays()
+            }
+        }
     }
 
     property Connections livePeekSync: Connections {
@@ -67,6 +126,10 @@ QtObject {
         id: osd
         width: 256
         height: 56
+        minimumWidth: 256
+        maximumWidth: 256
+        minimumHeight: 56
+        maximumHeight: 56
         color: "transparent"
         flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput
         visible: false
