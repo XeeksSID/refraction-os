@@ -14,6 +14,7 @@ public:
 signals:
     void osdTriggered(const QString& kind, int percent, bool muted);
     void clipboardHexReceived(const QString& hexPayload);
+    void clipboardImageReceived(const QString& imgPath);
     void commandReceived(const QString& command);
 
 private:
