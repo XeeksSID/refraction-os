@@ -3,6 +3,8 @@
         <file>ShellRoot.qml</file>
         <file>TopIsland.qml</file>
         <file>AudioFlyout.qml</file>
+        <file>ControlCenter.qml</file>
+        <file>NotificationToast.qml</file>
         <file>Dock.qml</file>
         <file>PeekWindow.qml</file>
         <file>DockContextMenu.qml</file>
