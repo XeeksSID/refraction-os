@@ -216,12 +216,12 @@ void LauncherBackend::loadDesktopApps() {
         {"vlc", "VLC Player", ico + "/video.svg", false, "vlc", {}, "vlc", "video lecture media player", true},
         {"files", "Files", ico + "/files.svg", false, "/usr/local/bin/refraction-files", {}, "thunar", "explorer folder thunar", true},
         {"studio", "Refraction Studio", ico + "/studio.svg", false, "/usr/local/bin/refraction-studio", {}, "refraction-studio", "theme wallpaper personalize settings", true},
-        {"terminal", "Terminal", "utilities-terminal", false, "foot", {}, "foot", "shell bash console", true},
-        {"updates", "Updates", "system-software-update", false, "/usr/local/bin/refraction-update", {}, "refraction-update", "ota patch upgrade", true},
-        {"wifi", "Wi-Fi", "network-wireless", false, "/usr/local/bin/refraction-wifi", {}, "refraction-wifi", "network internet", true},
-        {"bluetooth", "Bluetooth", "bluetooth-active", false, "/usr/local/bin/refraction-bluetooth", {}, "refraction-bluetooth", "earbuds audio pair", true},
-        {"sysmon", "Task Manager", "utilities-system-monitor", false, "/usr/local/bin/refraction-sysmon", {}, "refraction-sysmon", "cpu ram kill process monitor", true},
-        {"clipboard", "Clipboard", "clipboard", true, "/usr/local/bin/refraction-clipboard", {}, "", "copy paste history win+v", true},
+        {"terminal", "Terminal", "terminal", true, "foot", {}, "foot", "shell bash console", true},
+        {"updates", "Updates", "refresh", true, "/usr/local/bin/refraction-update", {}, "refraction-update", "ota patch upgrade", true},
+        {"wifi", "Wi-Fi", "wifi", true, "/usr/local/bin/refraction-wifi", {}, "refraction-wifi", "network internet", true},
+        {"bluetooth", "Bluetooth", "bluetooth", true, "/usr/local/bin/refraction-bluetooth", {}, "refraction-bluetooth", "earbuds audio pair", true},
+        {"sysmon", "Task Manager", "activity", true, "/usr/bin/refraction-ctl", {"toggle-sysmon"}, "", "cpu ram kill process monitor", true},
+        {"clipboard", "Clipboard", "clipboard", true, "/usr/bin/refraction-ctl", {"toggle-clipboard"}, "", "copy paste history win+v", true},
         {"snip", "Snip Screen", "camera", true, "bash", {"-c", "sleep 0.2 && /usr/local/bin/refraction-screenshot area"}, "", "screenshot capture area", true}
     };
 
