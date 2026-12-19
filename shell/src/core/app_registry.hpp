@@ -21,6 +21,7 @@ public:
     Q_INVOKABLE void launchNewWindow(const QString& key);
     Q_INVOKABLE void toggleMinimizeItem(const QString& key);
     Q_INVOKABLE void closeAllItem(const QString& key);
+    Q_INVOKABLE void togglePin(const QString& key);
     Q_INVOKABLE void createDesktopFolder();
     Q_INVOKABLE QString encodeIcon(const QString& iconRef) const;
 
@@ -44,16 +45,20 @@ private:
         QStringList args;
     };
 
+    void initBuiltinCatalog();
+    void loadPinnedOrder();
+    void savePinnedOrder() const;
     void indexDesktopFiles();
     void rebuildDockItems();
-    QString matchPinnedKey(const QString& appId, const QString& title) const;
-    QString normalizeAppKey(const QString& appId, const QString& title) const;
+    QString matchKnownKey(const QString& appId, const QString& title) const;
     QString resolveIconRef(const QString& explicitIcon, const QString& appKey) const;
     QVariantMap findDockItem(const QString& key) const;
     static QStringList splitExecCommand(const QString& execRaw);
 
     WayfireIpcClient* wayfire_;
-    std::vector<PinnedApp> pinned_;
+    QString dockConfigPath_;
+    QHash<QString, PinnedApp> catalog_;
+    QStringList pinnedKeys_;
     QHash<QString, DesktopMeta> desktopMeta_;
     QHash<QString, QString> builtinIcons_;
     QVariantList dockItems_;
