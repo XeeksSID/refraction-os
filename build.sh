@@ -4,11 +4,15 @@ set -euo pipefail
 echo "=== Cleaning previous build state & stale lb config ==="
 lb clean --purge || true
 rm -f config/binary config/bootstrap config/chroot config/common config/source
-mkdir -p dist config/includes.chroot/usr/local/lib/refraction
+mkdir -p dist config/includes.chroot/usr/local/lib/refraction/system
 
-echo "=== Injecting Single Source of Truth (system/apply-refraction.sh) ==="
-cp system/apply-refraction.sh config/includes.chroot/usr/local/lib/refraction/apply-refraction.sh
-chmod 755 config/includes.chroot/usr/local/lib/refraction/apply-refraction.sh
+echo "=== Injecting Modular Single Source of Truth (system/*.sh) ==="
+cp system/apply-refraction.sh \
+   system/01-core-os.sh \
+   system/02-hardware-adapt.sh \
+   system/03-boot-policy.sh \
+   config/includes.chroot/usr/local/lib/refraction/system/
+chmod 755 config/includes.chroot/usr/local/lib/refraction/system/*.sh
 
 echo "=== Configuring Refraction OS (Debian 13 Trixie) ==="
 lb config \
@@ -21,7 +25,7 @@ lb config \
   --iso-application "Refraction OS" \
   --iso-publisher "Refraction OS Project" \
   --iso-volume "REFRACTION_OS" \
-  --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata username=refraction hostname=refraction-os"
+  --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata keyboard-layouts=us username=refraction hostname=refraction-os"
 
 echo "=== Building ISO ==="
 lb build
