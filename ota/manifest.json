@@ -1,9 +1,10 @@
 {
-  "version": "2.2.3",
-  "title": "Refraction OS 2.2.3 — Native SumatraPDF Viewer",
-  "requires_reboot": false,
+  "version": "2.4.0",
+  "title": "Refraction OS 2.4 — Native C++20 Core Engine (Stage 1)",
+  "requires_reboot": true,
   "changelog": [
-    "Installed official native Linux SumatraPDF (Debian 13 Trixie .deb) and completely purged Evince",
-    "Updated Dock, Start Menu, RAM preloader, and default PDF/EPUB/DjVu/XPS file associations to SumatraPDF"
+    "Installed native C++20 GPU shell package (refraction-shell, refraction-ctl, refraction-warmer) via cloud-compiled .deb",
+    "Replaced Python OSD, Low-Battery Guard & HDD Preloader with zero-fork C++20 / PipeWire / D-Bus native implementations",
+    "Eliminated Python interpreter forks on app launches while keeping Dock & Top Island intact for Stage 2+"
   ]
 }
