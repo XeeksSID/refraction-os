@@ -54,19 +54,17 @@ void LayerBridge::setMargins(QQuickWindow* win, int top, int bottom, int left, i
 void LayerBridge::setClickThrough(QQuickWindow* win, bool clickThrough) {
     if (!win) return;
     win->setFlag(Qt::WindowTransparentForInput, clickThrough);
-    if (clickThrough) {
-        win->setMask(QRegion(-1, -1, 1, 1));
-    } else {
-        win->setMask(QRegion());
-    }
+    win->requestUpdate();
 }
 
 void LayerBridge::setInputRect(QQuickWindow* win, int x, int y, int w, int h) {
     if (!win) return;
-    win->setMask(QRegion(x, y, qMax(1, w), qMax(1, h)));
+    win->setMask(QRegion(qMax(0, x), qMax(0, y), qMax(1, w), qMax(1, h)));
+    win->requestUpdate();
 }
 
 void LayerBridge::clearInputMask(QQuickWindow* win) {
     if (!win) return;
     win->setMask(QRegion());
+    win->requestUpdate();
 }
