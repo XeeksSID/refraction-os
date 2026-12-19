@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/qml">
+        <file>GlassSurface.qml</file>
         <file>ShellRoot.qml</file>
         <file>TopIsland.qml</file>
         <file>AudioFlyout.qml</file>
