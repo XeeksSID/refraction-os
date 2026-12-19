@@ -11,17 +11,14 @@ Window {
 
     signal requestClose()
 
-    function configureLayer() {
+    function openFlyout() {
         Layer.configure(flyout, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-audio-flyout")
+        visible = true
+        keyTrap.forceActiveFocus()
     }
 
-    Component.onCompleted: configureLayer()
-
-    onVisibleChanged: {
-        if (visible) {
-            configureLayer()
-            keyTrap.forceActiveFocus()
-        }
+    function closeFlyout() {
+        visible = false
     }
 
     Item {
