@@ -35,16 +35,13 @@ Window {
             onClicked: menuWin.closeNow()
         }
 
-        Rectangle {
+        GlassSurface {
             id: card
-            width: 204
-            height: col.implicitHeight + 12
+            width: 214
+            height: col.implicitHeight + 14
             x: Math.max(12, Math.min((menuWin.width > 0 ? menuWin.width : Screen.width) - width - 12, Math.round(menuWin.anchorX - width / 2)))
-            y: (menuWin.height > 0 ? menuWin.height : Screen.height) - height - 74
-            radius: 13
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
+            y: (menuWin.height > 0 ? menuWin.height : Screen.height) - height - 76
+            radius: 14
 
             MouseArea { anchors.fill: parent }
 
@@ -53,15 +50,18 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 6
+                anchors.margins: 7
                 spacing: 3
 
+                // 1. Open / New Window
                 Rectangle {
                     visible: menuWin.currentItem && menuWin.currentItem.hasCmd
                     Layout.fillWidth: true
                     height: 32
                     radius: 8
                     color: m1.containsMouse ? Theme.cardHover : "transparent"
+                    scale: m1.pressed ? 0.97 : 1.0
+                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -86,12 +86,57 @@ Window {
                     }
                 }
 
+                // 2. Pin / Unpin to Dock (persists in ~/.config/refraction/dock.json)
+                Rectangle {
+                    visible: menuWin.currentItem && !menuWin.currentItem.isStart
+                    Layout.fillWidth: true
+                    height: 32
+                    radius: 8
+                    color: mPin.containsMouse ? Theme.cardHover : "transparent"
+                    scale: mPin.pressed ? 0.97 : 1.0
+                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        Image {
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
+                            source: "image://icon/" + (menuWin.currentItem && menuWin.currentItem.pinned ? "pin-off" : "pin") + "/" + Theme.hex(mPin.containsMouse ? Theme.accent : Theme.sub)
+                        }
+
+                        Text {
+                            text: (menuWin.currentItem && menuWin.currentItem.pinned) ? "Unpin from Dock" : "Pin to Dock"
+                            color: Theme.fg
+                            font.family: "Inter"
+                            font.pixelSize: 13
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    MouseArea {
+                        id: mPin
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (menuWin.currentItem) Apps.togglePin(menuWin.currentItem.key)
+                            menuWin.closeNow()
+                        }
+                    }
+                }
+
+                // 3. Minimize / Restore
                 Rectangle {
                     visible: menuWin.currentItem && menuWin.currentItem.open
                     Layout.fillWidth: true
                     height: 32
                     radius: 8
                     color: m2.containsMouse ? Theme.cardHover : "transparent"
+                    scale: m2.pressed ? 0.97 : 1.0
+                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -114,12 +159,15 @@ Window {
                     }
                 }
 
+                // 4. Close / Close All
                 Rectangle {
                     visible: menuWin.currentItem && menuWin.currentItem.open
                     Layout.fillWidth: true
                     height: 32
                     radius: 8
                     color: m3.containsMouse ? Qt.rgba(0.86, 0.18, 0.18, 0.24) : "transparent"
+                    scale: m3.pressed ? 0.97 : 1.0
+                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
