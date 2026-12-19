@@ -9,5 +9,9 @@
         <file>DesktopSurface.qml</file>
         <file>DesktopClock.qml</file>
         <file>FocusCard.qml</file>
+        <file>StartMenu.qml</file>
+        <file>Spotlight.qml</file>
+        <file>TaskView.qml</file>
+        <file>PowerOverlay.qml</file>
     </qresource>
 </RCC>
