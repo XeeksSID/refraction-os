@@ -3,6 +3,7 @@
 #include <QDBusInterface>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -11,11 +12,13 @@
 #include "core/app_icon_provider.hpp"
 #include "core/app_registry.hpp"
 #include "core/audio_backend.hpp"
+#include "core/clipboard_store.hpp"
 #include "core/focus_store.hpp"
 #include "core/launcher_backend.hpp"
 #include "core/layer_bridge.hpp"
 #include "core/shell_ipc.hpp"
 #include "core/svg_icon_provider.hpp"
+#include "core/sysmon_backend.hpp"
 #include "core/system_telemetry.hpp"
 #include "core/theme_engine.hpp"
 #include "core/wayfire_ipc.hpp"
@@ -26,12 +29,18 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.7.0"));
+    app.setApplicationVersion(QStringLiteral("2.8.0"));
+
+    // Fix freedesktop icon lookup on standalone Wayfire sessions
+    QIcon::setThemeName(QStringLiteral("Papirus-Dark"));
+    QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
 
     ThemeEngine theme;
     WayfireIpcClient wayfire;
     AppRegistry apps(&wayfire);
     LauncherBackend launcher(&wayfire);
+    SystemMonitorBackend sysmon;
+    ClipboardStore clip;
     FocusStore focus;
     AudioBackend audio;
     SystemTelemetry telemetry;
@@ -41,6 +50,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&shellIpc, &ShellIpc::commandReceived, &theme, [&theme](const QString& cmd) {
         if (cmd == "reload-theme") theme.reload();
     });
+    QObject::connect(&shellIpc, &ShellIpc::clipboardHexReceived, &clip, &ClipboardStore::pushHexPayload);
 
     QObject::connect(&launcher, &LauncherBackend::toastRequested, &app, [](const QString& title, const QString& body) {
         QDBusInterface notif(
@@ -63,6 +73,8 @@ int main(int argc, char* argv[]) {
     ctx->setContextProperty(QStringLiteral("Wayfire"), &wayfire);
     ctx->setContextProperty(QStringLiteral("Apps"), &apps);
     ctx->setContextProperty(QStringLiteral("Launcher"), &launcher);
+    ctx->setContextProperty(QStringLiteral("SysMon"), &sysmon);
+    ctx->setContextProperty(QStringLiteral("Clip"), &clip);
     ctx->setContextProperty(QStringLiteral("Focus"), &focus);
     ctx->setContextProperty(QStringLiteral("Audio"), &audio);
     ctx->setContextProperty(QStringLiteral("Telemetry"), &telemetry);
