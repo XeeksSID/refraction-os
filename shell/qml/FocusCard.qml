@@ -45,7 +45,7 @@ Window {
                     text: "Focus"
                     color: Theme.fg
                     font.family: "Inter"
-                    font.pixelSize: 14.5
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
@@ -96,7 +96,7 @@ Window {
                             radius: 8.5
                             Layout.alignment: Qt.AlignVCenter
                             color: modelData.done ? Theme.accent : "transparent"
-                            border.width: 1.5
+                            border.width: 2
                             border.color: modelData.done ? Theme.accent : Theme.sub
 
                             Image {
@@ -142,7 +142,7 @@ Window {
                             Layout.fillWidth: true
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             background: Rectangle {
                                 radius: 7
                                 color: Theme.inputBg
@@ -189,7 +189,7 @@ Window {
                 placeholderTextColor: Theme.sub
                 color: Theme.fg
                 font.family: "Inter"
-                font.pixelSize: 12.5
+                font.pixelSize: 13
                 background: Rectangle {
                     radius: 8
                     color: Theme.inputBg
