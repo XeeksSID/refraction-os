@@ -7,6 +7,8 @@
 class ThemeEngine : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool isLight READ isLight NOTIFY changed)
+    Q_PROPERTY(bool showClock READ showClock NOTIFY changed)
+    Q_PROPERTY(bool showFocus READ showFocus NOTIFY changed)
     Q_PROPERTY(double opacity READ opacity NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
     Q_PROPERTY(QColor accent READ accent NOTIFY changed)
@@ -24,6 +26,8 @@ public:
     explicit ThemeEngine(QObject* parent = nullptr);
 
     bool isLight() const { return isLight_; }
+    bool showClock() const { return showClock_; }
+    bool showFocus() const { return showFocus_; }
     double opacity() const { return opacity_; }
     int radius() const { return radius_; }
     QColor accent() const { return accent_; }
@@ -49,6 +53,8 @@ private:
     QFileSystemWatcher watcher_;
     QString themePath_;
     bool isLight_ = false;
+    bool showClock_ = true;
+    bool showFocus_ = true;
     double opacity_ = 0.84;
     int radius_ = 16;
     QColor accent_{"#73a9c6"};
