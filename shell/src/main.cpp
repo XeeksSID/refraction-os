@@ -1,6 +1,4 @@
 #include <LayerShellQt/Shell>
-#include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDebug>
 #include <QGuiApplication>
 #include <QIcon>
@@ -13,9 +11,11 @@
 #include "core/app_registry.hpp"
 #include "core/audio_backend.hpp"
 #include "core/clipboard_store.hpp"
+#include "core/control_backend.hpp"
 #include "core/focus_store.hpp"
 #include "core/launcher_backend.hpp"
 #include "core/layer_bridge.hpp"
+#include "core/notification_server.hpp"
 #include "core/shell_ipc.hpp"
 #include "core/svg_icon_provider.hpp"
 #include "core/sysmon_backend.hpp"
@@ -31,7 +31,7 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-shell"));
-    app.setApplicationVersion(QStringLiteral("2.9.0"));
+    app.setApplicationVersion(QStringLiteral("2.9.5"));
 
     QIcon::setThemeName(QStringLiteral("Papirus-Dark"));
     QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
@@ -43,6 +43,8 @@ int main(int argc, char* argv[]) {
     LauncherBackend launcher(&wayfire);
     SystemMonitorBackend sysmon;
     ClipboardStore clip;
+    ControlBackend control;
+    NotificationServer notifs(&control);
     FocusStore focus;
     AudioBackend audio;
     SystemTelemetry telemetry;
@@ -55,19 +57,17 @@ int main(int argc, char* argv[]) {
     QObject::connect(&shellIpc, &ShellIpc::commandReceived, &wayfire, [&wayfire](const QString& cmd) {
         if (cmd == "show-desktop") wayfire.toggleShowDesktop();
     });
+    QObject::connect(&shellIpc, &ShellIpc::commandReceived, &control, [&control](const QString& cmd) {
+        if (cmd == "brightness up") control.adjustBrightness(8);
+        else if (cmd == "brightness down") control.adjustBrightness(-8);
+    });
+    QObject::connect(&control, &ControlBackend::brightnessOsd, &shellIpc, [&shellIpc](int pct) {
+        emit shellIpc.osdTriggered(QStringLiteral("brightness"), pct, false);
+    });
     QObject::connect(&shellIpc, &ShellIpc::clipboardHexReceived, &clip, &ClipboardStore::pushHexPayload);
     QObject::connect(&shellIpc, &ShellIpc::clipboardImageReceived, &clip, &ClipboardStore::pushImagePath);
-
-    QObject::connect(&launcher, &LauncherBackend::toastRequested, &app, [](const QString& title, const QString& body) {
-        QDBusInterface notif(
-            QStringLiteral("org.freedesktop.Notifications"),
-            QStringLiteral("/org/freedesktop/Notifications"),
-            QStringLiteral("org.freedesktop.Notifications"),
-            QDBusConnection::sessionBus());
-        if (notif.isValid()) {
-            notif.asyncCall(QStringLiteral("Notify"), QStringLiteral("Refraction OS"),
-                            static_cast<uint>(0), QString(), title, body, QStringList(), QVariantMap(), 2200);
-        }
+    QObject::connect(&launcher, &LauncherBackend::toastRequested, &notifs, [&notifs](const QString& title, const QString& body) {
+        notifs.handleNotify(QStringLiteral("Refraction OS"), 0, title, body, 2200);
     });
 
     QQmlApplicationEngine engine;
@@ -83,6 +83,8 @@ int main(int argc, char* argv[]) {
     ctx->setContextProperty(QStringLiteral("Launcher"), &launcher);
     ctx->setContextProperty(QStringLiteral("SysMon"), &sysmon);
     ctx->setContextProperty(QStringLiteral("Clip"), &clip);
+    ctx->setContextProperty(QStringLiteral("Control"), &control);
+    ctx->setContextProperty(QStringLiteral("Notifs"), &notifs);
     ctx->setContextProperty(QStringLiteral("Focus"), &focus);
     ctx->setContextProperty(QStringLiteral("Audio"), &audio);
     ctx->setContextProperty(QStringLiteral("Telemetry"), &telemetry);
