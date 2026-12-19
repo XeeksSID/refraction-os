@@ -3,8 +3,8 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Layer 3: Guarded Boot Layer (Hidden GRUB Without Console-Blanking, LZ4
-#          Compact Initramfs, tty1 Auto-Login & Automatic BOOT_LOCKED=true)
+# Layer 3: Guarded Boot Layer (Silent GRUB 10_linux Without Console Blank,
+#          LZ4 Compact Initramfs, tty1 Auto-Login & Automatic BOOT_LOCKED=true)
 # ==============================================================================
 MODE_FLAG="${MODE_FLAG:-iso}"
 UNLOCK_BOOT="${UNLOCK_BOOT:-false}"
@@ -41,7 +41,7 @@ fi
 EOF
 chmod 755 /usr/local/sbin/refraction-enable-autologin
 
-# ISO chroot mode: set safe ShowDelay=0 Plymouth defaults only (keep MODULES=most & no getty override)
+# ISO chroot mode: stage BGRT ShowDelay=0 Plymouth & rebuild ISO initramfs cleanly
 if [ "$MODE_FLAG" = "iso" ]; then
   PLY_THEME="refraction"
   [ -d /usr/share/plymouth/themes/bgrt ] && PLY_THEME="bgrt"
@@ -51,12 +51,12 @@ Theme=${PLY_THEME}
 ShowDelay=0
 DeviceTimeout=4
 EOF
-  plymouth-set-default-theme "$PLY_THEME" 2>/dev/null || true
-  echo "==> [Layer 3/3] ISO boot defaults staged (firstboot will optimize & lock installed drive)."
+  plymouth-set-default-theme -R "$PLY_THEME" 2>/dev/null || plymouth-set-default-theme "$PLY_THEME" 2>/dev/null || true
+  echo "==> [Layer 3/3] ISO boot defaults staged (theme=${PLY_THEME}; firstboot will optimize & lock installed drive)."
   exit 0
 fi
 
-# Installed laptop (OTA): always keep userspace tty1 auto-login healthy (zero firmware/GRUB impact)
+# Installed laptop (OTA): always keep userspace tty1 auto-login healthy
 if [ -n "$USER_NAME" ] && [ ! -d /run/live/medium ]; then
   /usr/local/sbin/refraction-enable-autologin "$USER_NAME"
   systemctl daemon-reload 2>/dev/null || true
@@ -68,15 +68,19 @@ if [ "$BOOT_LOCKED" = "true" ] && [ "$UNLOCK_BOOT" != "true" ]; then
   exit 0
 fi
 
-echo "    Applying flicker-free hidden GRUB & compact LZ4 hardware-matched initramfs..."
+echo "    Applying silent GRUB (10_linux quiet_boot=1), UEFI framebuffer keep & compact LZ4 initramfs..."
 
 # 1. Remove any legacy forced early amdgpu from initramfs (prevents blank screen flash & bloated initrd)
 if [ -f /etc/initramfs-tools/modules ]; then
   sed -i '/^[[:space:]]*amdgpu[[:space:]]*$/d' /etc/initramfs-tools/modules
 fi
 
-# 2. Hidden GRUB strictly preserving UEFI native framebuffer (NO GRUB_TERMINAL_OUTPUT=console!)
-#    Leaves GRUB_DISABLE_OS_PROBER untouched so Windows dual-boot entries stay intact.
+# 2. Silence Debian 10_linux "Loading Linux / Loading initial ramdisk" echo lines so Lenovo logo stays untouched
+if [ -f /etc/grub.d/10_linux ]; then
+  sed -i -e 's/^quiet_boot="0"/quiet_boot="1"/' -e 's/^vt_handoff="0"/vt_handoff="1"/' /etc/grub.d/10_linux
+fi
+
+# 3. Hidden GRUB preserving UEFI native framebuffer (NO GRUB_TERMINAL_OUTPUT=console!)
 cat << 'EOF' > /etc/default/grub.d/99-refraction-boot.cfg
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=0
@@ -86,7 +90,7 @@ GRUB_GFXPAYLOAD_LINUX=keep
 GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
 EOF
 
-# 3. Seamless ShowDelay=0 Plymouth (preserves refraction-clean if present on sister's Lenovo, else bgrt)
+# 4. Seamless ShowDelay=0 Plymouth
 PLY_THEME="refraction"
 if [ -d /usr/share/plymouth/themes/refraction-clean ]; then
   PLY_THEME="refraction-clean"
@@ -104,7 +108,7 @@ DeviceTimeout=4
 EOF
 plymouth-set-default-theme "$PLY_THEME" 2>/dev/null || true
 
-# 4. Compact hardware-only initramfs (MODULES=dep + LZ4 cuts ~12s loader+kernel HDD read time)
+# 5. Compact hardware-only initramfs (MODULES=dep + LZ4)
 if ! command -v lz4 >/dev/null 2>&1; then
   apt-get update -qq || true
   apt-get install -y --no-install-recommends lz4 2>/dev/null || true
@@ -125,7 +129,7 @@ if ! update-initramfs -u; then
   update-initramfs -u
 fi
 
-# 5. Lock boot layer automatically so future desktop OTAs can never alter GRUB/Plymouth/initramfs
+# 6. Auto-lock boot layer so future desktop OTAs can never touch GRUB/Plymouth/initramfs
 mkdir -p /etc/refraction
 printf 'CHANNEL=%s\nBOOT_LOCKED=true\n' "$CHANNEL" > "$MACHINE_CONF"
-echo "==> [Layer 3/3] Boot optimized (${COMP_ALGO}, MODULES=dep, theme=${PLY_THEME}) & locked (BOOT_LOCKED=true)."
+echo "==> [Layer 3/3] Boot optimized (${COMP_ALGO}, MODULES=dep, quiet_boot=1, theme=${PLY_THEME}) & locked (BOOT_LOCKED=true)."
