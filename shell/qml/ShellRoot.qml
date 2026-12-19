@@ -4,15 +4,63 @@ import QtQuick.Window
 QtObject {
     id: root
 
+    property DesktopSurface desktopSurface: DesktopSurface {}
+    property DesktopClock desktopClock: DesktopClock {}
+    property FocusCard focusCard: FocusCard {}
+
     property TopIsland topIsland: TopIsland {
         id: topBar
         flyoutOpen: audioFlyout.visible
-        onToggleAudioFlyout: audioFlyout.visible = !audioFlyout.visible
+        onToggleAudioFlyout: {
+            if (audioFlyout.visible) audioFlyout.closeFlyout()
+            else audioFlyout.openFlyout()
+        }
     }
 
     property AudioFlyout audioFlyout: AudioFlyout {
         id: audioFlyout
-        onRequestClose: audioFlyout.visible = false
+        onRequestClose: audioFlyout.closeFlyout()
+    }
+
+    property Dock dock: Dock {
+        id: dockBar
+        peekOpen: peekWindow.visible
+        pointerInPeek: peekWindow.pointerInside
+        contextMenuOpen: dockMenu.visible
+        activePeekKey: peekWindow.currentItem ? peekWindow.currentItem.key : ""
+
+        onOpenPeekRequested: (itemData, screenCenterX) => peekWindow.openFor(itemData, screenCenterX)
+        onClosePeekRequested: peekWindow.scheduleClose()
+        onOpenContextMenuRequested: (itemData, screenCenterX) => dockMenu.openFor(itemData, screenCenterX)
+    }
+
+    property PeekWindow peekWindow: PeekWindow {
+        id: peekWindow
+        dockHovered: dockBar.hoverKey.length > 0
+    }
+
+    property DockContextMenu dockMenu: DockContextMenu {
+        id: dockMenu
+    }
+
+    property Connections livePeekSync: Connections {
+        target: Apps
+        function onDockItemsChanged() {
+            if (!peekWindow.visible || !peekWindow.currentItem) return
+            const targetKey = peekWindow.currentItem.key
+            for (let i = 0; i < Apps.dockItems.length; ++i) {
+                const it = Apps.dockItems[i]
+                if (it.key === targetKey) {
+                    if (it.views && it.views.length > 0) {
+                        peekWindow.currentItem = it
+                    } else {
+                        peekWindow.closeNow()
+                    }
+                    return
+                }
+            }
+            peekWindow.closeNow()
+        }
     }
 
     property Window osdWindow: Window {
@@ -21,7 +69,7 @@ QtObject {
         height: 56
         color: "transparent"
         flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput
-        visible: true
+        visible: false
 
         property string kind: "volume"
         property int pct: 50
@@ -31,6 +79,7 @@ QtObject {
         Component.onCompleted: {
             Layer.configure(osd, "overlay", false, true, false, false, 0, 0, 84, 0, 0, "none", "refraction-osd")
             Layer.setClickThrough(osd, true)
+            osd.visible = true
         }
 
         Timer {
