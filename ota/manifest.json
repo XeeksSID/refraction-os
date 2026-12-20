@@ -1,8 +1,11 @@
 {
-  "version": "2.9.6",
-  "title": "Refraction OS 2.9.6 (Unified Gold Master)",
+  "version": "2.9.6.3",
+  "title": "Refraction OS 2.9.6.3 — Win11 Snap Layouts, Snap Assist, 16px Cursor & Display Scaling",
   "requires_reboot": false,
   "changelog": [
-    "Unified ISO + OTA single-source-of-truth architecture (v2.9.6)"
+    "Added full Windows 11 Snap Layouts (Win+Z with all 6 grid layouts) + automatic Snap Assist to fill remaining zones",
+    "Added progressive Win+Arrow multitasking (halves, quarters, maximize, restore, minimize), Win+Alt+Up/Down halves & native drag-to-edge snapping",
+    "Reduced default pointer cursor to crisp native 16 px (configurable 16/20/24 px in Refraction Studio)",
+    "Added Display, Scale & Snap tab in Refraction Studio with live Display Scale (80%–150% + native 100%) and zero-blur Compact UI Density"
   ]
 }
