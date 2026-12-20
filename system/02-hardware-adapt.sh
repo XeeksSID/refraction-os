@@ -13,8 +13,9 @@ echo "==> [Layer 2/3] Running hardware-adaptive kernel, storage, NTFS & service 
 
 mkdir -p \
   /etc/polkit-1/rules.d /etc/sudoers.d /etc/systemd/journald.conf.d \
-  /etc/systemd/user.conf.d /etc/sysctl.d /etc/udev/rules.d /etc/modprobe.d \
-  /etc/pipewire/pipewire.conf.d /etc/fonts /etc/tlp.d /etc/tmpfiles.d /etc/refraction
+  /etc/systemd/coredump.conf.d /etc/systemd/user.conf.d /etc/sysctl.d \
+  /etc/udev/rules.d /etc/modprobe.d /etc/pipewire/pipewire.conf.d \
+  /etc/fonts /etc/tlp.d /etc/tmpfiles.d /etc/refraction
 
 # 1. Blacklist strict kernel ntfs3 so udisks2/Thunar always mount Windows NTFS cleanly via ntfs-3g
 cat << 'EOF' > /etc/modprobe.d/99-refraction-ntfs.conf
@@ -77,7 +78,7 @@ compression-algorithm = lz4
 swap-priority = 100
 EOF
 
-# 5. Low-Latency Desktop Memory, Zero-Compaction-Stutter & BBR Wi-Fi Sysctl
+# 5. Low-Latency Desktop Memory, Zero-Compaction-Stutter, MGLRU & BBR Wi-Fi Sysctl
 cat << 'EOF' > /etc/sysctl.d/99-refraction-perf.conf
 vm.swappiness = 100
 vm.page-cluster = 0
@@ -94,6 +95,18 @@ kernel.sched_autogroup_enabled = 1
 kernel.printk = 0 0 0 0
 net.core.default_qdisc = fq_codel
 net.ipv4.tcp_congestion_control = bbr
+EOF
+
+# Disable core dumps to disk (prevents 10+ second HDD freezes if a browser tab crashes)
+cat << 'EOF' > /etc/systemd/coredump.conf.d/99-refraction.conf
+[Coredump]
+Storage=none
+ProcessSizeMax=0
+EOF
+
+# Enable Multi-Gen LRU (MGLRU) on Linux 6.x for smarter foreground tab/PDF memory retention
+cat << 'EOF' > /etc/tmpfiles.d/refraction-mglru.conf
+w /sys/kernel/mm/lru_gen/enabled - - - - y
 EOF
 
 cat << 'EOF' > /etc/systemd/journald.conf.d/99-refraction-ram.conf
@@ -185,10 +198,11 @@ for t in man-db.timer apt-daily-upgrade.timer apt-daily.timer; do
   systemctl disable "$t" 2>/dev/null || true
 done
 
-# 10. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 + BBR + Live Queue Apply)
+# 10. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 + MGLRU + BBR + Live Queue Apply)
 if [ "$MODE_FLAG" = "ota" ]; then
   modprobe -r ntfs3 2>/dev/null || true
   modprobe tcp_bbr 2>/dev/null || true
+  [ -w /sys/kernel/mm/lru_gen/enabled ] && echo y > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true
 
   if [ -f /etc/fstab ]; then
     TMP_FSTAB=$(mktemp /tmp/refraction-fstab.XXXXXX)
