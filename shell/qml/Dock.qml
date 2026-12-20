@@ -79,19 +79,19 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 240
+        interval: 200
         onTriggered: win.syncInputRegion()
     }
 
     Timer {
         id: barPeekTimer
-        interval: 3200
+        interval: 1800
         onTriggered: win.peekingBar = false
     }
 
     Timer {
         id: dwellPeekTimer
-        interval: 220
+        interval: 180
         property var pendingItem: null
         property real pendingScreenX: 0
         onTriggered: {
@@ -103,7 +103,7 @@ Window {
 
     Timer {
         id: desktopPeekTimer
-        interval: 300
+        interval: 260
         onTriggered: {
             if (win.hoverDesktopSliver && !win.desktopLocked) {
                 Wayfire.startDesktopPeek()
@@ -160,16 +160,16 @@ Window {
             opacity: tipActive ? 1.0 : 0.0
             scale: tipActive ? 1.0 : 0.94
 
-            Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutQuint } }
+            Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutQuint } }
             Behavior on y {
                 NumberAnimation {
-                    duration: 160
+                    duration: 150
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
-            Behavior on opacity { NumberAnimation { duration: tipActive ? 140 : 100; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
+            Behavior on opacity { NumberAnimation { duration: tipActive ? 130 : 95; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
 
             Text {
                 id: tipLbl
@@ -223,26 +223,25 @@ Window {
 
             Behavior on width {
                 NumberAnimation {
-                    duration: 240
+                    duration: 220
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on y {
                 NumberAnimation {
-                    duration: win.wantShow ? 260 : 190
+                    duration: win.wantShow ? 235 : 175
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on opacity {
                 NumberAnimation {
-                    duration: win.wantShow ? 210 : 150
+                    duration: win.wantShow ? 190 : 140
                     easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic
                 }
             }
 
-            // Optical top-to-bottom specular lensing sheen
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -310,13 +309,12 @@ Window {
                                 readonly property bool isPressed: slotMa.pressed
                                 property real bounceY: 0
 
-                                // Authentic macOS Dock ballistic two-hop launch bounce
                                 SequentialAnimation {
                                     id: launchBounce
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 150; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 165; easing.type: Easing.InQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5;  duration: 115; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 130; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 145; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 160; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5;  duration: 110; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 125; easing.type: Easing.InQuad }
                                 }
 
                                 Image {
@@ -335,16 +333,15 @@ Window {
                                     transform: [
                                         Translate {
                                             y: iconSlot.isPressed ? 2 : (-6.0 * slotWrap.wave)
-                                            Behavior on y { SpringAnimation { spring: 6.2; damping: 0.48; epsilon: 0.002 } }
+                                            Behavior on y { SpringAnimation { spring: 6.4; damping: 0.48; epsilon: 0.002 } }
                                         },
                                         Translate {
                                             y: iconSlot.bounceY
                                         }
                                     ]
-                                    Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.48; epsilon: 0.002 } }
+                                    Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.48; epsilon: 0.002 } }
                                 }
 
-                                // Crisp 4px macOS running indicator dot
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
@@ -358,8 +355,8 @@ Window {
                                         ? (Theme.isLight ? "#0f172a" : "#ffffff")
                                         : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.52))
 
-                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.46; epsilon: 0.002 } }
+                                    Behavior on opacity { NumberAnimation { duration: 165; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { SpringAnimation { spring: 5.8; damping: 0.46; epsilon: 0.002 } }
                                 }
 
                                 MouseArea {
@@ -417,7 +414,6 @@ Window {
                         }
                     }
 
-                    // Slim macOS hairline + quiet Desktop Peek sliver
                     Item {
                         id: deskSliver
                         width: 12
@@ -440,7 +436,7 @@ Window {
                             color: (win.hoverDesktopSliver || win.desktopLocked)
                                 ? Theme.accent
                                 : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.22))
-                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Behavior on color { ColorAnimation { duration: 140 } }
                         }
 
                         MouseArea {
