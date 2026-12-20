@@ -5,20 +5,20 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.10"
-export SHELL_DEB_VER="2.9.6.10"
+export OS_VER="2.9.6.11"
+export SHELL_DEB_VER="2.9.6.11"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 MODE_FLAG="iso"
 UNLOCK_BOOT="false"
+
 for arg in "$@"; do
   case "$arg" in
-    --mode=ota)    MODE_FLAG="ota" ;;
-    --mode=iso)    MODE_FLAG="iso" ;;
+    --mode=ota) MODE_FLAG="ota" ;;
+    --mode=iso) MODE_FLAG="iso" ;;
     --unlock-boot) UNLOCK_BOOT="true" ;;
   esac
 done
@@ -43,6 +43,7 @@ CHANNEL=stable
 BOOT_LOCKED=true
 EOF
 fi
+
 CHANNEL="stable"
 BOOT_LOCKED="true"
 if [ -f "$MACHINE_CONF" ]; then
@@ -92,10 +93,34 @@ fi
 
 bash "$SCRIPT_DIR/01-core-os.sh"
 
-# Pure-Bash Uniform Crisp 16px Bibata Cursor Sync (Wayfire + GTK3/4 + GSettings + Qt6 + XWayland)
-echo "==> Syncing uniform ${CURSOR_PX}px macOS-proportioned cursor across all toolkits..."
+# ==============================================================================
+# Unconditional 16px Cursor Lock + macOS Wayfire Zoom/Sigmoid Compositor Curves
+# (Pure Bash + awk — stops Qt6 DesktopSurface & GTK portals reverting to 24px)
+# ==============================================================================
+echo "==> Locking ${CURSOR_PX}px cursor unconditionally & applying macOS Wayfire animations..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
+# 1. System-wide PAM & systemd --user defaults (prevents any service inheriting 24)
+sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
+printf 'XCURSOR_THEME=Bibata-Modern-Classic\nXCURSOR_SIZE=%s\n' "${CURSOR_PX}" >> /etc/environment
+
+mkdir -p /etc/systemd/user.conf.d /etc/systemd/user/refraction-shell.service.d
+cat << EOF > /etc/systemd/user.conf.d/99-refraction-cursor.conf
+[Manager]
+DefaultEnvironment="XCURSOR_THEME=Bibata-Modern-Classic" "XCURSOR_SIZE=${CURSOR_PX}"
+EOF
+
+cat << EOF > /etc/systemd/user/refraction-shell.service.d/99-refraction-prio.conf
+[Service]
+Nice=-5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+KillMode=process
+Environment=XCURSOR_THEME=Bibata-Modern-Classic
+Environment=XCURSOR_SIZE=${CURSOR_PX}
+EOF
+
+# 2. GSettings Schema + Live Theme & Session Scripts (unconditional export, no :- fallback)
 if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
   sed -i "s/^cursor-size=.*/cursor-size=${CURSOR_PX}/" /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
   glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
@@ -109,10 +134,15 @@ if [ -f /usr/local/bin/refraction-apply-theme ]; then
 fi
 
 if [ -f /usr/local/bin/refraction-session-start ]; then
-  sed -i "s/XCURSOR_SIZE:-[0-9]\+/XCURSOR_SIZE:-${CURSOR_PX}/g" /usr/local/bin/refraction-session-start
-  if ! grep -q 'xrdb -merge' /usr/local/bin/refraction-session-start; then
-    sed -i '/^export XCURSOR_SIZE=/a [ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true' \
+  sed -i \
+    -e "s|^export XCURSOR_THEME=.*|export XCURSOR_THEME=Bibata-Modern-Classic|" \
+    -e "s|^export XCURSOR_SIZE=.*|export XCURSOR_SIZE=${CURSOR_PX}|" \
+    /usr/local/bin/refraction-session-start
+  if ! grep -q 'gsettings set org.gnome.desktop.interface cursor-size' /usr/local/bin/refraction-session-start; then
+    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true\ngsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true\n[ -f \"\$HOME/.Xresources\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"\$HOME/.Xresources\" >/dev/null 2>&1 || true" \
       /usr/local/bin/refraction-session-start
+  else
+    sed -i "s/cursor-size [0-9]\+/cursor-size ${CURSOR_PX}/g" /usr/local/bin/refraction-session-start
   fi
 fi
 
@@ -120,28 +150,66 @@ for gtkver in gtk-3.0 gtk-4.0; do
   [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
 done
 
-sync_cursor_home() {
+# 3. Sync Cursor (16px) + macOS Wayfire Zoom/Sigmoid Curves (updates & inserts missing keys)
+sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
+
   [ -f "$H/.bash_profile" ] && sed -i "s/export XCURSOR_SIZE=[0-9]\+/export XCURSOR_SIZE=${CURSOR_PX}/g" "$H/.bash_profile"
   for gtkver in gtk-3.0 gtk-4.0; do
     [ -f "$H/.config/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "$H/.config/$gtkver/settings.ini"
   done
+
   if [ -f "$H/.config/wayfire.ini" ]; then
     local WF_TMP
     WF_TMP=$(mktemp "$H/.config/wayfire.ini.XXXXXX")
-    sed "s/^cursor_size = .*/cursor_size = ${CURSOR_PX}/" "$H/.config/wayfire.ini" > "$WF_TMP"
+    awk -v cpx="${CURSOR_PX}" '
+      function flush_missing(s) {
+        if (s == "[input]") {
+          if (!seen_cursor_size) print "cursor_size = " cpx
+        } else if (s == "[animate]") {
+          if (!seen_open) print "open_animation = zoom"
+          if (!seen_close) print "close_animation = zoom"
+          if (!seen_min) print "minimize_animation = zoom"
+          if (!seen_anim_dur) print "duration = 240ms sigmoid"
+          if (!seen_startup) print "startup_duration = 240"
+        } else if (s == "[grid]") {
+          if (!seen_grid_dur) print "duration = 220ms sigmoid"
+        } else if (s == "[switcher]") {
+          if (!seen_sw_dur) print "duration = 180ms sigmoid"
+          if (!seen_sw_init) print "initial_animation = 160ms sigmoid"
+        }
+      }
+      /^\[/ {
+        flush_missing(sec)
+        sec = $0
+        print
+        next
+      }
+      sec == "[input]" && /^cursor_size[[:space:]]*=/ { print "cursor_size = " cpx; seen_cursor_size=1; next }
+      sec == "[animate]" && /^open_animation[[:space:]]*=/ { print "open_animation = zoom"; seen_open=1; next }
+      sec == "[animate]" && /^close_animation[[:space:]]*=/ { print "close_animation = zoom"; seen_close=1; next }
+      sec == "[animate]" && /^minimize_animation[[:space:]]*=/ { print "minimize_animation = zoom"; seen_min=1; next }
+      sec == "[animate]" && /^duration[[:space:]]*=/ { print "duration = 240ms sigmoid"; seen_anim_dur=1; next }
+      sec == "[animate]" && /^startup_duration[[:space:]]*=/ { print "startup_duration = 240"; seen_startup=1; next }
+      sec == "[grid]" && /^duration[[:space:]]*=/ { print "duration = 220ms sigmoid"; seen_grid_dur=1; next }
+      sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 180ms sigmoid"; seen_sw_dur=1; next }
+      sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 160ms sigmoid"; seen_sw_init=1; next }
+      { print }
+      END { flush_missing(sec) }
+    ' "$H/.config/wayfire.ini" > "$WF_TMP"
     mv -f "$WF_TMP" "$H/.config/wayfire.ini"
   fi
+
   printf 'Xcursor.theme: Bibata-Modern-Classic\nXcursor.size: %s\n' "${CURSOR_PX}" > "$H/.Xresources"
 }
 
-sync_cursor_home "/etc/skel"
+sync_home_cursor_and_motion "/etc/skel"
 
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
-    sync_cursor_home "$uhome"
+    sync_home_cursor_and_motion "$uhome"
     chown "$uname:$uname" "$uhome/.Xresources" "$uhome/.bash_profile" "$uhome/.config/wayfire.ini" 2>/dev/null || true
     chown -R "$uname:$uname" "$uhome/.config/gtk-3.0" "$uhome/.config/gtk-4.0" 2>/dev/null || true
 
@@ -151,9 +219,14 @@ if [ "$MODE_FLAG" = "ota" ]; then
         export XDG_RUNTIME_DIR=/run/user/$uid
         export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
         export DISPLAY='${LIVE_XD}'
+        export XCURSOR_THEME=Bibata-Modern-Classic
         export XCURSOR_SIZE=${CURSOR_PX}
+        gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true
         gsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true
-        systemctl --user import-environment XCURSOR_SIZE 2>/dev/null || true
+        dbus-update-activation-environment --systemd XCURSOR_THEME XCURSOR_SIZE 2>/dev/null || true
+        systemctl --user set-environment XCURSOR_THEME=Bibata-Modern-Classic XCURSOR_SIZE=${CURSOR_PX} 2>/dev/null || true
+        systemctl --user daemon-reload 2>/dev/null || true
+        systemctl --user try-restart xdg-desktop-portal-gtk.service 2>/dev/null || true
         [ -n \"\$DISPLAY\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"\$HOME/.Xresources\" >/dev/null 2>&1 || true
       " >/dev/null 2>&1 || true
     fi
