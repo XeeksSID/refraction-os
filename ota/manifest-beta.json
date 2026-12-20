@@ -1,10 +1,12 @@
 {
-  "version": "2.9.6.8",
-  "title": "Refraction OS 2.9.6.8 (Beta) — macOS 27 Golden Gate Liquid Glass",
+  "version": "2.9.6.9",
+  "title": "Refraction OS 2.9.6.9 (Beta) — Full macOS 27 Proportions, GPU Dock Wave & 16px Cursor",
   "requires_reboot": false,
   "changelog": [
-    "Upgraded ThemeEngine across Control Center, Top Island, Start Menu, Spotlight & Focus Card to macOS 27 Golden Gate Liquid Glass",
-    "Mapped Refraction Studio Glass Opacity slider (60%–96%) into a live Clear-to-Tinted Liquid Glass clarity curve",
-    "Synced macOS Glass Dock with optical top-and-bottom specular rim lensing"
+    "Resized Dock to authentic macOS 27 laptop dimensions (48px tray, 34px icons in tight 42px slots) with 60 FPS GPU cosine neighbor magnification wave",
+    "Slimmed Top Dynamic Island to 28px macOS bar height with tabular numerals (tnum), 13px icons, 10px traffic lights & Liquid Glass specular sheen",
+    "Fixed Start Menu 4th-row label clipping (492x468, 78px cells) and refined Desktop Clock & Focus Card to macOS 27 widget proportions",
+    "Tuned macOS 27 Golden Gate Liquid Glass opacity curve for higher legibility across Control Center, Start Menu & panels",
+    "Reduced pointer cursor uniformly to crisp native 16px across Wayfire, GTK3/4, Qt6 & XWayland (pure Bash, zero Python)"
   ]
 }
