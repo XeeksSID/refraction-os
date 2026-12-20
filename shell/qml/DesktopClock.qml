@@ -38,7 +38,6 @@ Window {
                 font.pixelSize: 56
                 font.weight: Font.Light
                 font.letterSpacing: -1.8
-                font.features: ({ "tnum": 1 })
             }
 
             Text {
@@ -49,7 +48,6 @@ Window {
                 font.pixelSize: 56
                 font.weight: Font.Light
                 font.letterSpacing: -1.8
-                font.features: ({ "tnum": 1 })
             }
         }
 
@@ -58,11 +56,11 @@ Window {
             height: dateFg.implicitHeight
 
             Text {
-                x: 0; y: 1.5
+                x: 0; y: 2
                 text: Telemetry.dateText
                 color: Theme.isLight ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(0, 0, 0, 0.42)
                 font.family: "Inter"
-                font.pixelSize: 13.5
+                font.pixelSize: 14
                 font.weight: Font.Normal
             }
 
@@ -71,7 +69,7 @@ Window {
                 text: Telemetry.dateText
                 color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.23, 0.80) : Qt.rgba(0.90, 0.93, 0.97, 0.86)
                 font.family: "Inter"
-                font.pixelSize: 13.5
+                font.pixelSize: 14
                 font.weight: Font.Normal
             }
         }
