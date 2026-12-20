@@ -1,8 +1,12 @@
 {
-  "version": "2.9.6",
-  "title": "Refraction OS 2.9.6 — Stable Baseline",
-  "requires_reboot": false,
+  "version": "2.9.6.14",
+  "title": "Refraction OS 2.9.6.14 — macOS 27 Liquid Glass, Zero-Stutter Engine & Native Wi-Fi/BT",
+  "requires_reboot": true,
   "changelog": [
-    "Stable C++20 desktop shell baseline"
+    "macOS 27 Golden Gate Liquid Glass UI: 48px GPU-wave Dock with launch bounce, 28px Dynamic Island, unclipped 4-row Start Menu, Focus Card & live Studio Glass Clarity slider",
+    "Native C++20/Qt6 Liquid Glass Wi-Fi & Bluetooth flyouts with Windows 11 parity: live Bluetooth battery % badges, automatic Trusted reconnect, 5GHz/2.4GHz Wi-Fi badges, Hidden Networks, Properties & Show Password",
+    "Full macOS animation physics (BezierSpline enter/exit sheets, Wayfire zoom + sigmoid window/snap/switcher curves) and unconditional 16px Bibata cursor lock across OS & browsers",
+    "Async zero-stutter C++20 telemetry & controls, Dock Repeater dirty-checking, auto-unmapping OSD, CPUWeight=200 shell priority & 40% lighter Kawase blur",
+    "Hardware-adaptive HDD/RAM tuning: BFQ + nr_requests=64, ext4 noatime/commit=60, ntfs3 blacklist for clean D: access, vm.compaction_proactiveness=0, BBR Wi-Fi & legacy package cleanup"
   ]
 }
