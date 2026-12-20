@@ -5,7 +5,7 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.3"
+export OS_VER="2.9.6.4"
 export SHELL_DEB_VER="2.9.6"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
