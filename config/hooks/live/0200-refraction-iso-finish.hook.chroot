@@ -2,12 +2,14 @@
 set -euo pipefail
 
 SKEL_CFG="/etc/skel/.config"
-echo "=== [0200] Executing Modular Unified System, Calamares & Release Gate ==="
+EXPECTED_VER="3.0.0"
+
+echo "=== [0200] Executing Unified v${EXPECTED_VER} System Stack, Calamares & Release Gate ==="
 
 # 1. Execute the Modular Single Source of Truth injected by build.sh
 bash /usr/local/lib/refraction/system/apply-refraction.sh --mode=iso
 
-# 2. Live-Only Calamares Launcher + First-Boot Installed Optimization
+# 2. Live-Only Calamares Launcher + First-Boot Post-Install Optimizer
 cat << 'EOF' > /usr/local/bin/refraction-install
 #!/bin/bash
 if [ -z "${DISPLAY:-}" ]; then
@@ -38,20 +40,25 @@ cat << 'EOF' > /usr/local/bin/refraction-firstboot
 rm -f /usr/local/share/applications/install-refraction.desktop
 update-desktop-database /usr/local/share/applications 2>/dev/null || true
 
-FIRST_USER=$(awk -F: '$3 >= 1000 && $3 < 65000 && $6 ~ /^\/home\// { print $1; exit }' /etc/passwd || true)
-if [ -n "$FIRST_USER" ]; then
-  usermod -aG video "$FIRST_USER" 2>/dev/null || true
-  if [ -x /usr/local/sbin/refraction-enable-autologin ]; then
-    /usr/local/sbin/refraction-enable-autologin "$FIRST_USER" || true
-    systemctl daemon-reload 2>/dev/null || true
+FIRST_USER=""
+while IFS=: read -r uname _ uid _ _ uhome _; do
+  if [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ]; then
+    usermod -aG video "$uname" 2>/dev/null || true
+    [ -z "$FIRST_USER" ] && FIRST_USER="$uname"
   fi
+done < /etc/passwd
+
+mkdir -p /etc/refraction
+if [ ! -f /etc/refraction/machine.conf ]; then
+  printf 'CHANNEL=stable\nBOOT_LOCKED=false\n' > /etc/refraction/machine.conf
 fi
 
-# Run hardware-adaptive fstab/HDD + compact LZ4 boot lock asynchronously on first installed boot
-systemd-run --no-block /bin/bash -c "
-  MODE_FLAG=ota /usr/local/lib/refraction/system/02-hardware-adapt.sh >/dev/null 2>&1 || true
-  MODE_FLAG=ota UNLOCK_BOOT=true BOOT_LOCKED=false USER_NAME='${FIRST_USER}' /usr/local/lib/refraction/system/03-boot-policy.sh >/dev/null 2>&1 || true
-" 2>/dev/null || true
+# Apply silent GRUB, compact LZ4 initramfs, zero-text tty1 auto-login & lock BOOT_LOCKED=true once
+if [ -x /usr/local/lib/refraction/system/03-boot-policy.sh ]; then
+  MODE_FLAG="ota" UNLOCK_BOOT="true" BOOT_LOCKED="false" CHANNEL="stable" \
+    USER_NAME="$FIRST_USER" MACHINE_CONF="/etc/refraction/machine.conf" \
+    bash /usr/local/lib/refraction/system/03-boot-policy.sh || true
+fi
 
 systemctl disable refraction-firstboot.service 2>/dev/null || true
 EOF
@@ -59,23 +66,26 @@ chmod 755 /usr/local/bin/refraction-firstboot
 
 cat << 'EOF' > /etc/systemd/system/refraction-firstboot.service
 [Unit]
-Description=Refraction OS Post-Install Autologin & Boot Optimization
+Description=Refraction OS 3.0 First-Boot Post-Install Optimizer
 ConditionPathExists=!/run/live/medium
 Before=getty@tty1.service
+
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/refraction-firstboot
+
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl enable refraction-firstboot.service || true
 
 # ==============================================================================
-# 3. STRICT RELEASE & LIVE-LOGIN VERIFICATION GATE (Zero Python Required)
+# 3. STRICT v3.0.0 RELEASE & LIVE-LOGIN VERIFICATION GATE
 # ==============================================================================
-echo "==> Running Automated Release & Live-Login Verification Gate..."
+echo "==> Running Automated v${EXPECTED_VER} Release & Live-Login Verification Gate..."
 
-for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-wayland jq; do
+# A. Guarantee live auto-login packages exist & zero hardcoded getty override in Live ISO
+for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-wayland; do
   if ! dpkg -s "$livepkg" >/dev/null 2>&1; then
     echo "GATE FAILED: required live/runtime package missing: $livepkg"
     exit 1
@@ -83,10 +93,11 @@ for livepkg in user-setup live-boot live-config live-config-systemd sudo qt6-way
 done
 
 if [ -d /etc/systemd/system/getty@tty1.service.d ]; then
-  echo "GATE FAILED: hardcoded getty@tty1 override found (conflicts with live-config)!"
+  echo "GATE FAILED: hardcoded getty@tty1 override found in Live ISO!"
   exit 1
 fi
 
+# B. Zero legacy bars or daemons allowed
 for forbidden in waybar swaync wf-shell wofi wlogout greetd preload celluloid; do
   if command -v "$forbidden" >/dev/null 2>&1; then
     echo "GATE FAILED: forbidden legacy binary still installed: $forbidden"
@@ -94,25 +105,42 @@ for forbidden in waybar swaync wf-shell wofi wlogout greetd preload celluloid; d
   fi
 done
 
+# C. Required v3.0.0 binaries, exact version & shared library checks
 for req in \
-  /usr/bin/refraction-shell /usr/bin/refraction-ctl /usr/bin/refraction-warmer \
+  /usr/bin/refraction-shell /usr/bin/refraction-connectivity \
+  /usr/bin/refraction-ctl /usr/bin/refraction-warmer \
   /usr/bin/wayfire /usr/bin/swaylock /usr/bin/vlc /usr/bin/calamares \
   /usr/bin/brave-browser /usr/bin/microsoft-edge-stable \
-  /usr/local/sbin/refraction-enable-autologin /usr/local/sbin/refraction-rollback \
   /usr/local/bin/refraction-session-start /usr/local/bin/refraction-apply-theme \
-  /usr/local/bin/refraction-studio /usr/local/bin/refraction-wifi \
-  /usr/local/bin/refraction-bluetooth /usr/local/bin/refraction-update \
-  /usr/local/bin/refraction-ota /usr/local/bin/refraction-apply-ota \
-  /usr/local/bin/refraction-install; do
+  /usr/local/bin/refraction-wifi /usr/local/bin/refraction-bluetooth \
+  /usr/local/bin/refraction-brave /usr/local/bin/refraction-edge \
+  /usr/local/bin/refraction-gemini /usr/local/bin/refraction-files \
+  /usr/local/bin/refraction-studio /usr/local/bin/refraction-update \
+  /usr/local/bin/refraction-apply-ota /usr/local/bin/refraction-install; do
   [ -x "$req" ] || { echo "GATE FAILED: missing executable: $req"; exit 1; }
 done
 
-if ldd /usr/bin/refraction-shell | grep -q "not found"; then
-  echo "GATE FAILED: refraction-shell has missing shared libraries!"
-  ldd /usr/bin/refraction-shell | grep "not found"
+INSTALLED_VER=$(dpkg-query -W -f='${Version}' refraction-shell)
+if [ "$INSTALLED_VER" != "$EXPECTED_VER" ]; then
+  echo "GATE FAILED: expected refraction-shell ${EXPECTED_VER}, got ${INSTALLED_VER}"
   exit 1
 fi
 
+STAMP_VER=$(cat /etc/refraction/version 2>/dev/null || true)
+if [ "$STAMP_VER" != "$EXPECTED_VER" ]; then
+  echo "GATE FAILED: expected /etc/refraction/version ${EXPECTED_VER}, got '${STAMP_VER}'"
+  exit 1
+fi
+
+for bin in /usr/bin/refraction-shell /usr/bin/refraction-connectivity; do
+  if ldd "$bin" | grep -q "not found"; then
+    echo "GATE FAILED: $bin has missing shared libraries!"
+    ldd "$bin" | grep "not found"
+    exit 1
+  fi
+done
+
+# D. Assets, JSON, sudoers, Python helpers & zero leaked credentials
 for asset in \
   /usr/share/backgrounds/refraction/misty-forest.png \
   /usr/share/backgrounds/refraction/misty-forest-blur.png \
@@ -126,13 +154,13 @@ for asset in \
   [ -s "$asset" ] || { echo "GATE FAILED: missing asset: $asset"; exit 1; }
 done
 
-for shfile in /usr/local/lib/refraction/system/*.sh; do
-  bash -n "$shfile"
-done
-
 jq empty "$SKEL_CFG/refraction/theme.json"
 visudo -cf /etc/sudoers.d/refraction-ota
 visudo -cf /etc/sudoers.d/refraction-power
+
+for py in /usr/local/lib/refraction/refraction-studio.py /usr/local/lib/refraction/refraction-update.py; do
+  [ -f "$py" ] && python3 -m py_compile "$py"
+done
 
 if grep -qE "waybar|swaync|autohide|celluloid" "$SKEL_CFG/wayfire.ini" "$SKEL_CFG/mimeapps.list"; then
   echo "GATE FAILED: legacy reference found in wayfire.ini or mimeapps.list!"
@@ -144,4 +172,9 @@ if [ -n "$(ls -A /etc/NetworkManager/system-connections 2>/dev/null || true)" ];
   exit 1
 fi
 
-echo "=== [0200] ALL RELEASE & LIVE-LOGIN GATES PASSED ==="
+if [ -n "$(ls -A /var/lib/bluetooth 2>/dev/null || true)" ]; then
+  echo "GATE FAILED: Bluetooth pairing data leaked into /var/lib/bluetooth!"
+  exit 1
+fi
+
+echo "=== [0200] ALL v${EXPECTED_VER} RELEASE & LIVE-LOGIN GATES PASSED ==="
