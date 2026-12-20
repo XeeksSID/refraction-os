@@ -8,20 +8,46 @@ Window {
     flags: Qt.FramelessWindowHint
     visible: false
 
+    property bool shown: false
+
     function openPower() {
-        if (visible) return
+        if (visible && shown) return
+        closeTimer.stop()
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-power")
+        shown = false
         visible = true
+        openTimer.restart()
         keyTrap.forceActiveFocus()
     }
 
     function closePower() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function togglePower() {
-        if (visible) closePower()
+        if (visible && shown) closePower()
         else openPower()
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 160
+        onTriggered: {
+            if (!win.shown) win.visible = false
+        }
     }
 
     readonly property var actions: [
@@ -42,9 +68,13 @@ Window {
     Rectangle {
         id: keyTrap
         anchors.fill: parent
-        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.36) : Qt.rgba(0.03, 0.05, 0.08, 0.42)
+        color: Theme.isLight
+            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.36 : 0.0)
+            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.44 : 0.0)
         focus: true
         Keys.onEscapePressed: win.closePower()
+
+        Behavior on color { ColorAnimation { duration: win.shown ? 220 : 150 } }
 
         MouseArea {
             anchors.fill: parent
@@ -55,15 +85,26 @@ Window {
             width: 440
             height: col.implicitHeight + 36
             anchors.centerIn: parent
-            radius: Theme.radius + 2
+            radius: 18
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 0.93
 
-            opacity: win.visible ? 1.0 : 0.0
-            scale: win.visible ? 1.0 : 0.95
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.45 } }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 200 : 145
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 245 : 155
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -103,6 +144,10 @@ Window {
                             border.color: actMa.containsMouse
                                 ? (modelData.danger ? "#f87171" : Theme.accent)
                                 : Theme.border
+                            scale: actMa.pressed ? 0.94 : (actMa.containsMouse ? 1.03 : 1.0)
+
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                             Column {
                                 anchors.centerIn: parent
@@ -144,6 +189,10 @@ Window {
                     color: cancelMa.containsMouse ? Theme.cardHover : Theme.inputBg
                     border.width: 1
                     border.color: Theme.border
+                    scale: cancelMa.pressed ? 0.97 : 1.0
+
+                    Behavior on color { ColorAnimation { duration: 130 } }
+                    Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                     Text {
                         anchors.centerIn: parent
