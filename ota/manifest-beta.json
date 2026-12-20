@@ -1,11 +1,11 @@
 {
-  "version": "2.9.6.2",
-  "title": "Refraction OS 2.9.6.2 — Silent GRUB 10_linux, NTFS udisks2/ntfs-3g Fix & ISO Polish",
-  "requires_reboot": true,
+  "version": "2.9.6.3",
+  "title": "Refraction OS 2.9.6.3 — Win11 Snap Layouts, Snap Assist, 16px Cursor & Display Scaling",
+  "requires_reboot": false,
   "changelog": [
-    "Silenced Debian /etc/grub.d/10_linux (quiet_boot=1, vt_handoff=1) so GRUB stops wiping the Lenovo logo to print Loading Linux / Loading initial ramdisk",
-    "Configured udisks2 (ntfs_drivers=ntfs) and hard-blocked strict kernel ntfs3 so Windows NTFS data drives mount cleanly via ntfs-3g",
-    "Added udev rule to hide leftover Windows Recovery/MSR partitions in Thunar while keeping real NTFS data drives visible",
-    "Added /usr/share/refraction/wallpapers compatibility symlink, masked ModemManager.service, and baked BGRT ShowDelay=0 into ISO initramfs"
+    "Added full Windows 11 Snap Layouts (Win+Z with all 6 grid layouts) + automatic Snap Assist to fill remaining zones",
+    "Added progressive Win+Arrow multitasking (halves, quarters, maximize, restore, minimize), Win+Alt+Up/Down halves & native drag-to-edge snapping",
+    "Reduced default pointer cursor to crisp native 16 px (configurable 16/20/24 px in Refraction Studio)",
+    "Added Display, Scale & Snap tab in Refraction Studio with live Display Scale (80%–150% + native 100%) and zero-blur Compact UI Density"
   ]
 }
