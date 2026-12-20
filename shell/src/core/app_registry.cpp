@@ -322,7 +322,7 @@ void AppRegistry::activateItem(const QString& key) {
     for (const QVariant& vv : views) {
         const auto vm = vv.toMap();
         if (vm.value(QStringLiteral("activated")).toBool() && !vm.value(QStringLiteral("minimized")).toBool()) {
-            activeId = vm.value(QStringLiteral("id")).toInt(-1);
+            activeId = vm.value(QStringLiteral("id"), -1).toInt();
             break;
         }
     }
@@ -331,7 +331,7 @@ void AppRegistry::activateItem(const QString& key) {
         if (views.size() > 1) {
             for (const QVariant& vv : views) {
                 const auto vm = vv.toMap();
-                const int vid = vm.value(QStringLiteral("id")).toInt(-1);
+                const int vid = vm.value(QStringLiteral("id"), -1).toInt();
                 if (vid >= 0 && vid != activeId) {
                     if (vm.value(QStringLiteral("minimized")).toBool()) wayfire_->setMinimized(vid, false);
                     wayfire_->focusView(vid);
@@ -348,14 +348,14 @@ void AppRegistry::activateItem(const QString& key) {
     for (const QVariant& vv : views) {
         const auto vm = vv.toMap();
         if (!vm.value(QStringLiteral("minimized")).toBool()) {
-            targetId = vm.value(QStringLiteral("id")).toInt(-1);
+            targetId = vm.value(QStringLiteral("id"), -1).toInt();
             targetMin = false;
             break;
         }
     }
     if (targetId < 0) {
         const auto vm = views.first().toMap();
-        targetId = vm.value(QStringLiteral("id")).toInt(-1);
+        targetId = vm.value(QStringLiteral("id"), -1).toInt();
         targetMin = vm.value(QStringLiteral("minimized")).toBool();
     }
     if (targetId >= 0) {
@@ -372,7 +372,7 @@ void AppRegistry::toggleMinimizeItem(const QString& key) {
 
     const bool allMin = item.value(QStringLiteral("minimized")).toBool();
     for (const QVariant& vv : views) {
-        const int vid = vv.toMap().value(QStringLiteral("id")).toInt(-1);
+        const int vid = vv.toMap().value(QStringLiteral("id"), -1).toInt();
         if (vid >= 0) {
             wayfire_->setMinimized(vid, !allMin);
             if (allMin) wayfire_->focusView(vid);
@@ -385,7 +385,7 @@ void AppRegistry::closeAllItem(const QString& key) {
     const QVariantMap item = findDockItem(key);
     const QVariantList views = item.value(QStringLiteral("views")).toList();
     for (const QVariant& vv : views) {
-        const int vid = vv.toMap().value(QStringLiteral("id")).toInt(-1);
+        const int vid = vv.toMap().value(QStringLiteral("id"), -1).toInt();
         if (vid >= 0) wayfire_->closeView(vid);
     }
 }
