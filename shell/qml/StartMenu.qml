@@ -77,43 +77,60 @@ Window {
             }
         }
 
-        // Click anywhere outside the Start card to dismiss
         MouseArea {
             anchors.fill: parent
             onClicked: win.closeMenu()
         }
 
+        // macOS 27 Liquid Glass App Launcher (fits all 4 full rows cleanly)
         Rectangle {
             id: panel
-            width: 516
-            height: 454
+            width: 492
+            height: 468
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 78
-            radius: Theme.radius + 4
+            anchors.bottomMargin: 64
+            radius: 18
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
 
             opacity: win.visible ? 1.0 : 0.0
             transform: Translate {
-                y: win.visible ? 0 : 14
-                Behavior on y { SpringAnimation { spring: 5.5; damping: 0.44 } }
+                y: win.visible ? 0 : 12
+                Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
             }
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Theme.durEnter; easing.type: Easing.OutQuint } }
+
+            // Upper Liquid Glass specular sheen
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 17
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.34) : Qt.rgba(1.0, 1.0, 1.0, 0.11)
+                    }
+                    GradientStop {
+                        position: 0.22
+                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
+                    }
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: 14
+                anchors.margins: 16
+                spacing: 12
 
-                // Search bar
+                // Search pill
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 40
-                    radius: 11
+                    height: 36
+                    radius: 10
                     color: Theme.inputBg
                     border.width: 1
                     border.color: searchField.activeFocus ? Theme.accent : Theme.border
@@ -122,11 +139,11 @@ Window {
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
-                        spacing: 10
+                        spacing: 9
 
                         Image {
-                            width: 15; height: 15
-                            sourceSize: Qt.size(30, 30)
+                            width: 14; height: 14
+                            sourceSize: Qt.size(28, 28)
                             source: "image://icon/search/" + Theme.hex(Theme.sub)
                         }
 
@@ -137,7 +154,7 @@ Window {
                             selectionColor: Theme.accent
                             selectedTextColor: Theme.accentFg
                             font.family: "Inter"
-                            font.pixelSize: 13
+                            font.pixelSize: 12.5
                             verticalAlignment: TextInput.AlignVCenter
                             onTextChanged: win.refreshModel()
 
@@ -147,21 +164,21 @@ Window {
                                 text: "Search apps…"
                                 color: Theme.sub
                                 font.family: "Inter"
-                                font.pixelSize: 13
+                                font.pixelSize: 12.5
                                 visible: searchField.text.length === 0
                             }
                         }
                     }
                 }
 
-                // Scrollable 4-column App Grid
+                // 4-column macOS-proportioned App Grid (all 4 rows visible with zero clipping)
                 GridView {
                     id: appGrid
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     cellWidth: Math.floor(width / 4)
-                    cellHeight: 86
+                    cellHeight: 78
                     model: win.appsModel
 
                     delegate: Item {
@@ -174,26 +191,30 @@ Window {
 
                         Rectangle {
                             anchors.fill: parent
-                            anchors.margins: 4
-                            radius: 12
+                            anchors.margins: 3
+                            radius: 11
                             color: (tileMa.containsMouse || isSel) ? Theme.cardHover : "transparent"
                             border.width: isSel ? 1 : 0
-                            border.color: Theme.accent
-                            Behavior on color { ColorAnimation { duration: 100 } }
+                            border.color: Theme.border
+                            scale: tileMa.pressed ? 0.94 : 1.0
+                            Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                             Column {
                                 anchors.centerIn: parent
-                                spacing: 7
+                                spacing: 6
                                 width: parent.width - 10
 
                                 Image {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 34; height: 34
-                                    sourceSize: Qt.size(68, 68)
+                                    width: 32; height: 32
+                                    sourceSize: Qt.size(64, 64)
                                     smooth: true
                                     source: modelData.isSvg
                                         ? ("image://icon/" + modelData.icon + "/" + Theme.hex(Theme.fg))
                                         : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
+                                    scale: tileMa.containsMouse ? 1.06 : 1.0
+                                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                                 }
 
                                 Text {
@@ -202,7 +223,7 @@ Window {
                                     text: modelData.title
                                     color: Theme.fg
                                     font.family: "Inter"
-                                    font.pixelSize: 12
+                                    font.pixelSize: 11.5
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                 }
@@ -222,20 +243,20 @@ Window {
                     }
                 }
 
-                // Bottom User & Power Footer
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
                     color: Theme.border
                 }
 
+                // Bottom User & Power Footer
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
 
                     Rectangle {
-                        width: 28; height: 28
-                        radius: 14
+                        width: 26; height: 26
+                        radius: 13
                         color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
                         border.width: 1
                         border.color: Theme.border
@@ -245,7 +266,7 @@ Window {
                             text: Launcher.displayName.length > 0 ? Launcher.displayName.charAt(0).toUpperCase() : "U"
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.DemiBold
                         }
                     }
@@ -254,23 +275,24 @@ Window {
                         text: Launcher.displayName
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 13
+                        font.pixelSize: 12.5
                         font.weight: Font.Medium
                         Layout.fillWidth: true
                     }
 
-                    // Lock Button
                     Rectangle {
-                        width: 32; height: 32
-                        radius: 9
+                        width: 30; height: 30
+                        radius: 15
                         color: lockMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
+                        scale: lockMa.pressed ? 0.92 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                         Image {
                             anchors.centerIn: parent
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
                             source: "image://icon/lock/" + Theme.hex(Theme.fg)
                         }
 
@@ -285,18 +307,19 @@ Window {
                         }
                     }
 
-                    // Sleep Button
                     Rectangle {
-                        width: 32; height: 32
-                        radius: 9
+                        width: 30; height: 30
+                        radius: 15
                         color: sleepMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
+                        scale: sleepMa.pressed ? 0.92 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                         Image {
                             anchors.centerIn: parent
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
                             source: "image://icon/moon/" + Theme.hex(Theme.fg)
                         }
 
@@ -311,18 +334,19 @@ Window {
                         }
                     }
 
-                    // Power Menu Button
                     Rectangle {
-                        width: 32; height: 32
-                        radius: 9
+                        width: 30; height: 30
+                        radius: 15
                         color: pwrMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.30) : Theme.cardBg
                         border.width: 1
                         border.color: pwrMa.containsMouse ? "#f87171" : Theme.border
+                        scale: pwrMa.pressed ? 0.92 : 1.0
+                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
 
                         Image {
                             anchors.centerIn: parent
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
                             source: "image://icon/power/" + (pwrMa.containsMouse ? "fca5a5" : Theme.hex(Theme.fg))
                         }
 
