@@ -3,10 +3,10 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Layer 1: Universal Core OS — Win11 Snap Layouts + Snap Assist, 16px Cursor,
-#          Refraction Studio Display & Scale, C++20 Shell Pin & Browser Fixes
+# Layer 1: Universal Core OS — Native 0ms Wayfire [grid] + Clean Win+Z Snap
+#          Layouts, Sharp 100% UI Density, Uniform 20px Cursor & Atomic Apply
 # ==============================================================================
-OS_VER="${OS_VER:-2.9.6.3}"
+OS_VER="${OS_VER:-2.9.6.4}"
 SHELL_DEB_VER="${SHELL_DEB_VER:-2.9.6}"
 PKG_NAME="refraction-shell_${SHELL_DEB_VER}_amd64.deb"
 REPO="${REPO:-XeeksSID/refraction-os}"
@@ -14,7 +14,7 @@ SKEL_CFG="${SKEL_CFG:-/etc/skel/.config}"
 MODE_FLAG="${MODE_FLAG:-iso}"
 DEB_TMP="/tmp/${PKG_NAME}"
 
-echo "==> [Layer 1/3] Applying Win11 Snap Layouts, 16px cursor, Display Scaling & desktop core..."
+echo "==> [Layer 1/3] Applying fixed Win11 Snapping, sharp 100% density, uniform 20px cursor & atomic config..."
 
 mkdir -p \
   "$SKEL_CFG/refraction" "$SKEL_CFG/gtk-3.0" "$SKEL_CFG/gtk-4.0" \
@@ -44,7 +44,7 @@ rm -rf \
   /etc/systemd/user/refraction-launcher.service \
   /etc/systemd/user/refraction-swaync.service 2>/dev/null || true
 
-# 2. Ensure Verified C++20 Shell (.deb v2.9.6) + LayerShell Binding for Snap Overlay
+# 2. Ensure Verified C++20 Shell (.deb v2.9.6) + LayerShell & RandR Helper
 CUR_SHELL_VER=$(dpkg-query -W -f='${Version}' refraction-shell 2>/dev/null || true)
 if [ "$CUR_SHELL_VER" != "$SHELL_DEB_VER" ]; then
   echo "    Installing ${PKG_NAME} from GitHub Releases..."
@@ -66,7 +66,7 @@ else
 fi
 
 NEED_UI_PKGS=()
-for p in gir1.2-gtklayershell-0.1 wlr-randr; do
+for p in gir1.2-gtklayershell-0.1 wlr-randr x11-xserver-utils; do
   dpkg -s "$p" >/dev/null 2>&1 || NEED_UI_PKGS+=("$p")
 done
 if [ "${#NEED_UI_PKGS[@]}" -gt 0 ]; then
@@ -142,13 +142,12 @@ Restart=on-failure
 RestartSec=2
 EOF
 
-# 5. Complete Windows 11 Snap Layouts + Snap Assist + Progressive Win+Arrow Engine
-#    On-demand only (0% idle CPU, 0 MB idle RAM)
+# 5. Clean Win+Z Snap Layouts & Centered Snap Assist (ONLY invoked on Win+Z; Win+Arrows stay 0ms C++ [grid])
 cat << 'EOF' > /usr/local/lib/refraction/refraction-snap.py
 #!/usr/bin/env python3
 """
-Refraction OS — Windows 11 Snap Layouts, Snap Assist & Progressive Win+Arrow Engine.
-On-demand Wayfire IPC controller (0% idle CPU, 0 MB idle RAM).
+Refraction OS — Clean Win+Z Snap Layouts (all 6 Win11 grids) + Centered Snap Assist.
+Win+Arrows run directly in Wayfire's 0ms C++ [grid] plugin; this helper only runs on Win+Z.
 """
 import fcntl
 import glob
@@ -180,7 +179,6 @@ LOCK_FILE = os.path.join(RUNTIME_DIR, "refraction-snap.lock")
 PID_FILE = os.path.join(RUNTIME_DIR, "refraction-snap.pid")
 THEME_FILE = os.path.expanduser("~/.config/refraction/theme.json")
 
-# All 6 official Windows 11 Snap Layouts (normalized [fx, fy, fw, fh])
 LAYOUTS = [
     {
         "id": "50-50",
@@ -237,16 +235,8 @@ LAYOUTS = [
     },
 ]
 
-# ---------- Theme ----------
-
 def load_theme():
-    t = {
-        "mode": "dark",
-        "accent": "#73a9c6",
-        "opacity": 0.86,
-        "radius": 16,
-        "snap_assist": True,
-    }
+    t = {"mode": "dark", "accent": "#73a9c6", "radius": 16, "snap_assist": True}
     if os.path.exists(THEME_FILE):
         try:
             with open(THEME_FILE, "r", encoding="utf-8") as f:
@@ -299,8 +289,6 @@ def get_palette():
         "radius": rad,
         "snap_assist": bool(t.get("snap_assist", True)),
     }
-
-# ---------- Wayfire IPC ----------
 
 def find_wayfire_socket():
     sock = os.environ.get("WAYFIRE_SOCKET", "")
@@ -362,20 +350,15 @@ def get_outputs_map():
             oid = o.get("id")
             wa = o.get("workarea") or o.get("geometry") or {}
             if wa.get("width", 0) > 0 and wa.get("height", 0) > 0:
-                res[oid] = {
-                    "id": oid,
-                    "name": o.get("name", ""),
-                    "wa": (int(wa.get("x", 0)), int(wa.get("y", 0)), int(wa["width"]), int(wa["height"])),
-                }
+                res[oid] = (int(wa.get("x", 0)), int(wa.get("y", 0)), int(wa["width"]), int(wa["height"]))
     if not res:
-        # Fallback to GDK monitor geometry if IPC list-outputs is unavailable
         try:
             disp = Gdk.Display.get_default()
             if disp:
                 mon = disp.get_primary_monitor() or disp.get_monitor(0)
                 if mon:
                     g = mon.get_geometry()
-                    res[1] = {"id": 1, "name": "default", "wa": (g.x, g.y, g.width, g.height)}
+                    res[1] = (g.x, g.y, g.width, g.height)
         except Exception:
             pass
     return res
@@ -400,6 +383,12 @@ def get_toplevel_views():
         out.append(v)
     return out
 
+def get_view_by_id(vid):
+    for v in get_toplevel_views():
+        if v.get("id") == vid:
+            return v
+    return None
+
 def get_active_view(views):
     for v in views:
         if v.get("activated") and not v.get("minimized"):
@@ -409,24 +398,16 @@ def get_active_view(views):
             return v
     return None
 
-def get_workarea_for_view(view, outputs):
-    oid = view.get("output-id") if view else None
-    if oid in outputs:
-        return oid, outputs[oid]["wa"]
-    if outputs:
-        first_id = next(iter(outputs))
-        return first_id, outputs[first_id]["wa"]
-    return 1, (0, 0, 1366, 768)
-
 def zone_to_rect(wa, fx, fy, fw, fh):
     wx, wy, ww, wh = wa
     x1 = wx + int(round(fx * ww))
     y1 = wy + int(round(fy * wh))
     x2 = wx + int(round((fx + fw) * ww))
     y2 = wy + int(round((fy + fh) * wh))
-    return (x1, y1, max(120, x2 - x1), max(100, y2 - y1))
+    return (x1, y1, max(160, x2 - x1), max(120, y2 - y1))
 
-def apply_view_geometry(view, rect, output_id, tiled_edges=0, focus=True):
+def snap_view_to_rect(view, rect, output_id):
+    """Untiles cleanly first, compensates for SSD titlebar/borders, and configures via valid Wayfire IPC."""
     vid = view.get("id")
     if vid is None:
         return
@@ -434,75 +415,37 @@ def apply_view_geometry(view, rect, output_id, tiled_edges=0, focus=True):
         wf_call("wm-actions/set-minimized", {"view_id": vid, "state": False})
     if view.get("fullscreen"):
         wf_call("wm-actions/set-fullscreen", {"view_id": vid, "state": False})
-    geom = {"x": int(rect[0]), "y": int(rect[1]), "width": int(rect[2]), "height": int(rect[3])}
-    payload = {"id": vid, "geometry": geom, "output_id": output_id, "tiled-edges": int(tiled_edges)}
-    resp = wf_call("window-rules/configure-view", payload)
-    if not resp or (isinstance(resp, dict) and resp.get("error")):
-        wf_call("window-rules/configure-view", {"id": vid, "geometry": geom, "output_id": output_id})
-    if focus:
+
+    # Clear existing maximized/tiled state cleanly so Wayfire honors exact custom geometry
+    if view.get("tiled-edges", 0) != 0:
         wf_call("window-rules/focus-view", {"id": vid})
+        wf_call("grid/restore", {"view_id": vid})
+        wf_call("grid/restore")
+        time.sleep(0.05)
+        refreshed = get_view_by_id(vid)
+        if refreshed:
+            view = refreshed
 
-def restore_center_view(view, wa, output_id):
-    wx, wy, ww, wh = wa
-    rw = max(520, int(round(ww * 0.72)))
-    rh = max(380, int(round(wh * 0.76)))
-    rx = wx + (ww - rw) // 2
-    ry = wy + (wh - rh) // 2
-    apply_view_geometry(view, (rx, ry, rw, rh), output_id, tiled_edges=0, focus=True)
+    # Compensate for Wayfire server-side decoration (Thunar, VLC) so full window aligns edge-to-edge
+    g = view.get("geometry") or {}
+    b = view.get("bbox") or g
+    pad_l = max(0, min(24, int(g.get("x", 0)) - int(b.get("x", 0))))
+    pad_t = max(0, min(48, int(g.get("y", 0)) - int(b.get("y", 0))))
+    pad_w = max(0, min(48, int(b.get("width", 0)) - int(g.get("width", 0))))
+    pad_h = max(0, min(64, int(b.get("height", 0)) - int(g.get("height", 0))))
 
-def detect_zone(view, wa):
-    """Classify a window's current geometry into Windows 11 snap states."""
-    if view.get("tiled-edges", 0) == 15:
-        return "max"
-    vg = view.get("geometry") or view.get("bbox") or {}
-    vx, vy = int(vg.get("x", 0)), int(vg.get("y", 0))
-    vw, vh = int(vg.get("width", 0)), int(vg.get("height", 0))
-    wx, wy, ww, wh = wa
-    if vw <= 0 or vh <= 0:
-        return "float"
+    rx, ry, rw, rh = rect
+    target_geom = {
+        "x": int(rx + pad_l),
+        "y": int(ry + pad_t),
+        "width": max(160, int(rw - pad_w)),
+        "height": max(120, int(rh - pad_h)),
+    }
 
-    tol_x = max(34, int(ww * 0.035))
-    tol_y = max(34, int(wh * 0.045))
-
-    full_w = abs(vw - ww) <= tol_x and abs(vx - wx) <= tol_x
-    full_h = abs(vh - wh) <= tol_y and abs(vy - wy) <= tol_y
-    left_half = abs(vx - wx) <= tol_x and abs(vw - ww // 2) <= tol_x
-    right_half = abs(vx - (wx + ww // 2)) <= tol_x and abs(vw - (ww - ww // 2)) <= tol_x
-    top_half = abs(vy - wy) <= tol_y and abs(vh - wh // 2) <= tol_y
-    bot_half = abs(vy - (wy + wh // 2)) <= tol_y and abs(vh - (wh - wh // 2)) <= tol_y
-
-    if full_w and full_h:
-        return "max"
-    if left_half and full_h:
-        return "left"
-    if right_half and full_h:
-        return "right"
-    if full_w and top_half:
-        return "top"
-    if full_w and bot_half:
-        return "bottom"
-    if left_half and top_half:
-        return "tl"
-    if right_half and top_half:
-        return "tr"
-    if left_half and bot_half:
-        return "bl"
-    if right_half and bot_half:
-        return "br"
-    return "float"
-
-NAMED_ZONES = {
-    "left":   (0.0, 0.0, 0.5, 1.0, "Left Half"),
-    "right":  (0.5, 0.0, 0.5, 1.0, "Right Half"),
-    "top":    (0.0, 0.0, 1.0, 0.5, "Top Half"),
-    "bottom": (0.0, 0.5, 1.0, 0.5, "Bottom Half"),
-    "tl":     (0.0, 0.0, 0.5, 0.5, "Top-Left"),
-    "tr":     (0.5, 0.0, 0.5, 0.5, "Top-Right"),
-    "bl":     (0.0, 0.5, 0.5, 0.5, "Bottom-Left"),
-    "br":     (0.5, 0.5, 0.5, 0.5, "Bottom-Right"),
-}
-
-# ---------- Drawing Helper ----------
+    resp = wf_call("window-rules/configure-view", {"id": vid, "geometry": target_geom, "output_id": output_id})
+    if not resp or (isinstance(resp, dict) and resp.get("error")):
+        wf_call("window-rules/configure-view", {"id": vid, "geometry": target_geom})
+    wf_call("window-rules/focus-view", {"id": vid})
 
 def rounded_rect(cr, x, y, w, h, r):
     r = max(0.0, min(r, w / 2.0, h / 2.0))
@@ -542,53 +485,100 @@ def configure_overlay_window(win, namespace):
         win.set_keep_above(True)
         win.fullscreen()
 
-# ---------- Snap Assist Overlay (Fills Remaining Empty Zones) ----------
+class ZonePreview(Gtk.DrawingArea):
+    """Mini layout diagram showing already-filled zones vs the next zone to fill."""
+    def __init__(self, layout, pal):
+        super().__init__()
+        self.layout = layout
+        self.pal = pal
+        self.filled_idxs = set()
+        self.active_idx = -1
+        self.set_size_request(92, 54)
+        self.connect("draw", self.on_draw)
+
+    def set_state(self, filled_idxs, active_idx):
+        self.filled_idxs = set(filled_idxs)
+        self.active_idx = active_idx
+        self.queue_draw()
+
+    def on_draw(self, widget, cr):
+        w, h = float(widget.get_allocated_width()), float(widget.get_allocated_height())
+        p = self.pal
+        ar, ag, ab = p["accent_rgb"]
+        zr, zg, zb = p["zone_rgb"]
+        pad, gap = 4.0, 3.0
+        iw, ih = w - pad * 2.0, h - pad * 2.0
+
+        rounded_rect(cr, 1.0, 1.0, w - 2.0, h - 2.0, 7.0)
+        cr.set_source_rgba(zr, zg, zb, 0.05)
+        cr.fill_preserve()
+        cr.set_line_width(1.0)
+        cr.set_source_rgba(zr, zg, zb, 0.18)
+        cr.stroke()
+
+        for idx, (fx, fy, fw, fh, _) in enumerate(self.layout["zones"]):
+            rx = pad + fx * iw + (gap / 2.0 if fx > 0.01 else 0.0)
+            ry = pad + fy * ih + (gap / 2.0 if fy > 0.01 else 0.0)
+            rx2 = pad + (fx + fw) * iw - (gap / 2.0 if (fx + fw) < 0.99 else 0.0)
+            ry2 = pad + (fy + fh) * ih - (gap / 2.0 if (fy + fh) < 0.99 else 0.0)
+            rounded_rect(cr, rx, ry, max(6.0, rx2 - rx), max(6.0, ry2 - ry), 4.0)
+            if idx == self.active_idx:
+                cr.set_source_rgba(ar, ag, ab, 0.85)
+            elif idx in self.filled_idxs:
+                cr.set_source_rgba(zr, zg, zb, 0.30)
+            else:
+                cr.set_source_rgba(zr, zg, zb, 0.10)
+            cr.fill()
+        return False
 
 class SnapAssistWindow(Gtk.Window):
-    def __init__(self, pal, workarea, output_id, remaining_zones, used_ids):
+    """Clean centered Snap Assist card (zero Gtk.Fixed layout bugs)."""
+    def __init__(self, pal, layout, workarea, output_id, filled_zone_idxs, remaining_zone_idxs, used_view_ids):
         super().__init__()
         self.pal = pal
+        self.layout = layout
         self.wa = workarea
         self.output_id = output_id
-        self.remaining = list(remaining_zones)
-        self.used_ids = set(used_ids)
+        self.filled_zones = set(filled_zone_idxs)
+        self.remaining = list(remaining_zone_idxs)
+        self.used_ids = set(used_view_ids)
         self.candidates = []
-        self.sel_idx = 0
 
         configure_overlay_window(self, "refraction-snap-assist")
         self.apply_css()
 
-        self.fixed = Gtk.Fixed()
-        self.add(self.fixed)
-
-        self.zone_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.zone_frame.get_style_context().add_class("sa-zone-outline")
-        self.fixed.put(self.zone_frame, 0, 0)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.CENTER)
+        self.add(outer)
 
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.card.set_size_request(420, 340)
         self.card.get_style_context().add_class("sa-card")
-        self.zone_frame.set_halign(Gtk.Align.FILL)
-        self.zone_frame.set_valign(Gtk.Align.FILL)
-        self.card.set_halign(Gtk.Align.CENTER)
-        self.card.set_valign(Gtk.Align.CENTER)
-        self.zone_frame.pack_start(self.card, True, True, 0)
+        outer.pack_start(self.card, False, False, 0)
 
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.preview = ZonePreview(layout, pal)
+        hdr.pack_start(self.preview, False, False, 0)
+
+        hvb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        hvb.set_valign(Gtk.Align.CENTER)
         self.title_lbl = Gtk.Label(label="Snap Assist")
         self.title_lbl.set_xalign(0)
         self.title_lbl.get_style_context().add_class("sa-title")
-        hdr.pack_start(self.title_lbl, True, True, 0)
-
-        skip_btn = Gtk.Button(label="Skip (Esc)")
-        skip_btn.get_style_context().add_class("sa-skip")
-        skip_btn.connect("clicked", lambda b: Gtk.main_quit())
-        hdr.pack_end(skip_btn, False, False, 0)
-        self.card.pack_start(hdr, False, False, 0)
-
         self.sub_lbl = Gtk.Label(label="")
         self.sub_lbl.set_xalign(0)
         self.sub_lbl.get_style_context().add_class("sa-sub")
-        self.card.pack_start(self.sub_lbl, False, False, 0)
+        hvb.pack_start(self.title_lbl, False, False, 0)
+        hvb.pack_start(self.sub_lbl, False, False, 0)
+        hdr.pack_start(hvb, True, True, 0)
+
+        done_btn = Gtk.Button(label="Done (Esc)")
+        done_btn.set_valign(Gtk.Align.CENTER)
+        done_btn.get_style_context().add_class("sa-skip")
+        done_btn.connect("clicked", lambda b: Gtk.main_quit())
+        hdr.pack_end(done_btn, False, False, 0)
+        self.card.pack_start(hdr, False, False, 0)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -613,18 +603,13 @@ class SnapAssistWindow(Gtk.Window):
         ar, ag, ab = [int(c * 255) for c in p["accent_rgb"]]
         prov = Gtk.CssProvider()
         css = f"""
-        window {{ background-color: rgba(8, 12, 18, 0.20); }}
-        .sa-zone-outline {{
-            background: rgba({ar}, {ag}, {ab}, 0.08);
-            border: 2px solid rgba({ar}, {ag}, {ab}, 0.65);
-            border-radius: 12px;
-        }}
+        window {{ background-color: rgba(8, 12, 18, 0.28); }}
         .sa-card {{
             background-color: {p['glass_css']};
             border: 1px solid {p['border_css']};
             border-radius: {p['radius']}px;
-            padding: 14px 16px;
-            box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+            padding: 16px 18px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
         }}
         .sa-title {{ font-family: "Inter", sans-serif; font-size: 14px; font-weight: 600; color: {p['fg']}; }}
         .sa-sub {{ font-family: "Inter", sans-serif; font-size: 11.5px; color: {p['sub']}; }}
@@ -633,7 +618,7 @@ class SnapAssistWindow(Gtk.Window):
             color: {p['sub']};
             border: 1px solid {p['border_css']};
             border-radius: 8px;
-            padding: 3px 9px;
+            padding: 4px 10px;
             font-size: 11px;
             box-shadow: none;
         }}
@@ -669,27 +654,15 @@ class SnapAssistWindow(Gtk.Window):
             return False
         views = get_toplevel_views()
         self.candidates = [v for v in views if v.get("id") not in self.used_ids]
-        # Prefer visible windows first, then minimized
         self.candidates.sort(key=lambda v: (bool(v.get("minimized")), (v.get("title") or "").lower()))
         if not self.candidates:
             return False
 
-        fx, fy, fw, fh, zname = self.remaining[0]
-        rx, ry, rw, rh = zone_to_rect(self.wa, fx, fy, fw, fh)
-        wx, wy, _, _ = self.wa
-        lx, ly = max(4, rx - wx + 6), max(4, ry - wy + 6)
-        lw, lh = max(220, rw - 12), max(180, rh - 12)
-
-        self.fixed.move(self.zone_frame, lx, ly)
-        self.zone_frame.set_size_request(lw, lh)
-        self.card.set_size_request(min(360, max(210, lw - 28)), min(300, max(150, lh - 28)))
-
+        z_idx = self.remaining[0]
+        _, _, _, _, zname = self.layout["zones"][z_idx]
+        self.preview.set_state(self.filled_zones, z_idx)
         self.title_lbl.set_text(f"Fill {zname}")
-        rem_n = len(self.remaining)
-        self.sub_lbl.set_text(
-            f"Click a window or press 1–{min(9, len(self.candidates))}"
-            + (f" ({rem_n} zones left)" if rem_n > 1 else "")
-        )
+        self.sub_lbl.set_text(f"Click a window or press 1–{min(9, len(self.candidates))}")
 
         for ch in self.listbox.get_children():
             self.listbox.remove(ch)
@@ -706,8 +679,8 @@ class SnapAssistWindow(Gtk.Window):
 
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             title = (v.get("title") or v.get("app-id") or "Window").strip()
-            if len(title) > 34:
-                title = title[:33] + "…"
+            if len(title) > 36:
+                title = title[:35] + "…"
             tl = Gtk.Label(label=title)
             tl.set_xalign(0)
             tl.get_style_context().add_class("sa-win-title")
@@ -733,9 +706,11 @@ class SnapAssistWindow(Gtk.Window):
         if not self.remaining:
             Gtk.main_quit()
             return
-        fx, fy, fw, fh, _ = self.remaining.pop(0)
+        z_idx = self.remaining.pop(0)
+        fx, fy, fw, fh, _ = self.layout["zones"][z_idx]
         rect = zone_to_rect(self.wa, fx, fy, fw, fh)
-        apply_view_geometry(view, rect, self.output_id, tiled_edges=0, focus=True)
+        snap_view_to_rect(view, rect, self.output_id)
+        self.filled_zones.add(z_idx)
         self.used_ids.add(view.get("id"))
         if not self.load_next_zone():
             Gtk.main_quit()
@@ -779,8 +754,6 @@ class SnapAssistWindow(Gtk.Window):
             return True
         return False
 
-# ---------- Win+Z Snap Layouts Flyout (All 6 Layouts) ----------
-
 class LayoutTile(Gtk.DrawingArea):
     def __init__(self, layout_idx, layout, pal, on_hover, on_pick):
         super().__init__()
@@ -803,10 +776,8 @@ class LayoutTile(Gtk.DrawingArea):
         self.connect("button-press-event", self.on_press)
 
     def zone_rects(self, w, h):
-        pad = 6.0
-        gap = 4.0
-        iw = w - pad * 2.0
-        ih = h - pad * 2.0
+        pad, gap = 6.0, 4.0
+        iw, ih = w - pad * 2.0, h - pad * 2.0
         rects = []
         for fx, fy, fw, fh, _ in self.layout["zones"]:
             rx = pad + fx * iw + (gap / 2.0 if fx > 0.01 else 0.0)
@@ -853,34 +824,22 @@ class LayoutTile(Gtk.DrawingArea):
         zr, zg, zb = p["zone_rgb"]
         active_any = (self.hover_zone >= 0) or (self.kb_zone >= 0)
 
-        # Outer mini-screen container
         rounded_rect(cr, 1.0, 1.0, w - 2.0, h - 2.0, 10.0)
         cr.set_source_rgba(zr, zg, zb, 0.07 if active_any else 0.04)
         cr.fill_preserve()
         cr.set_line_width(1.2 if active_any else 1.0)
-        if active_any:
-            cr.set_source_rgba(ar, ag, ab, 0.55)
-        else:
-            cr.set_source_rgba(zr, zg, zb, 0.14)
+        cr.set_source_rgba(ar, ag, ab, 0.55) if active_any else cr.set_source_rgba(zr, zg, zb, 0.14)
         cr.stroke()
 
-        # Individual snap zones
         for idx, (rx, ry, rw, rh) in enumerate(self.zone_rects(w, h)):
             is_sel = (idx == self.hover_zone) or (idx == self.kb_zone)
             rounded_rect(cr, rx, ry, rw, rh, 5.5)
-            if is_sel:
-                cr.set_source_rgba(ar, ag, ab, 0.78)
-            else:
-                cr.set_source_rgba(zr, zg, zb, 0.15 if p["is_light"] else 0.14)
+            cr.set_source_rgba(ar, ag, ab, 0.78) if is_sel else cr.set_source_rgba(zr, zg, zb, 0.14)
             cr.fill_preserve()
             cr.set_line_width(1.0)
-            if is_sel:
-                cr.set_source_rgba(ar, ag, ab, 1.0)
-            else:
-                cr.set_source_rgba(zr, zg, zb, 0.22)
+            cr.set_source_rgba(ar, ag, ab, 1.0) if is_sel else cr.set_source_rgba(zr, zg, zb, 0.22)
             cr.stroke()
 
-        # Subtle layout shortcut badge (1..6) in bottom-right corner
         cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         cr.set_font_size(9.5)
         cr.set_source_rgba(zr, zg, zb, 0.45 if not active_any else 0.90)
@@ -888,14 +847,10 @@ class LayoutTile(Gtk.DrawingArea):
         cr.show_text(str(self.layout_idx + 1))
         return False
 
-
 class SnapLayoutsFlyout(Gtk.Window):
-    def __init__(self, target_view, workarea, output_id):
+    def __init__(self, target_view):
         super().__init__()
         self.pal = get_palette()
-        self.target_view = target_view
-        self.wa = workarea
-        self.output_id = output_id
         self.selected_layout = -1
         self.selected_zone = 0
         self.picked_result = None
@@ -916,8 +871,8 @@ class SnapLayoutsFlyout(Gtk.Window):
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         tname = (target_view.get("title") or target_view.get("app-id") or "Active Window").strip()
-        if len(tname) > 38:
-            tname = tname[:37] + "…"
+        if len(tname) > 36:
+            tname = tname[:35] + "…"
         title = Gtk.Label(label="Snap Layouts")
         title.set_xalign(0)
         title.get_style_context().add_class("sl-title")
@@ -936,7 +891,7 @@ class SnapLayoutsFlyout(Gtk.Window):
             grid.attach(tile, i % 3, i // 3, 1, 1)
         self.card.pack_start(grid, False, False, 0)
 
-        self.hint_lbl = Gtk.Label(label="Click any zone · or press 1–6 to pick a layout, then 1–4 · Esc to cancel")
+        self.hint_lbl = Gtk.Label(label="Click any zone · or press 1–6 then 1–4 · Esc to cancel")
         self.hint_lbl.set_xalign(0)
         self.hint_lbl.get_style_context().add_class("sl-sub")
         self.card.pack_start(self.hint_lbl, False, False, 0)
@@ -974,14 +929,12 @@ class SnapLayoutsFlyout(Gtk.Window):
     def on_tile_hover(self, l_idx, z_idx):
         if l_idx >= 0 and z_idx >= 0:
             lay = LAYOUTS[l_idx]
-            zname = lay["zones"][z_idx][4]
-            self.hint_lbl.set_text(f"Layout {l_idx + 1} ({lay['name']}) → {zname}")
+            self.hint_lbl.set_text(f"Layout {l_idx + 1} ({lay['name']}) → {lay['zones'][z_idx][4]}")
         elif self.selected_layout >= 0:
             lay = LAYOUTS[self.selected_layout]
-            zname = lay["zones"][self.selected_zone][4]
-            self.hint_lbl.set_text(f"Layout {self.selected_layout + 1} ({lay['name']}) → Press 1–{len(lay['zones'])} or Enter ({zname})")
+            self.hint_lbl.set_text(f"Layout {self.selected_layout + 1} ({lay['name']}) → Press 1–{len(lay['zones'])} or Enter")
         else:
-            self.hint_lbl.set_text("Click any zone · or press 1–6 to pick a layout, then 1–4 · Esc to cancel")
+            self.hint_lbl.set_text("Click any zone · or press 1–6 then 1–4 · Esc to cancel")
 
     def on_tile_pick(self, l_idx, z_idx):
         self.picked_result = (l_idx, z_idx)
@@ -1002,8 +955,6 @@ class SnapLayoutsFlyout(Gtk.Window):
         if kv == Gdk.KEY_Escape:
             Gtk.main_quit()
             return True
-
-        # Keyboard step 1: pick layout 1..6; step 2: pick zone 1..N or arrows + Enter
         if self.selected_layout < 0:
             if Gdk.KEY_1 <= kv <= Gdk.KEY_6:
                 self.selected_layout = kv - Gdk.KEY_1
@@ -1050,20 +1001,7 @@ class SnapLayoutsFlyout(Gtk.Window):
                 return True
         return False
 
-# ---------- Entry Actions ----------
-
-def maybe_run_snap_assist(pal, wa, oid, remaining_zones, used_ids):
-    if not pal.get("snap_assist", True) or not remaining_zones:
-        return
-    others = [v for v in get_toplevel_views() if v.get("id") not in used_ids]
-    if not others:
-        return
-    win = SnapAssistWindow(pal, wa, oid, remaining_zones, used_ids)
-    Gtk.main()
-    win.destroy()
-
 def run_flyout():
-    # Toggle off if already running
     if os.path.exists(PID_FILE):
         try:
             old_pid = int(open(PID_FILE, encoding="utf-8").read().strip())
@@ -1088,9 +1026,10 @@ def run_flyout():
         if active is None:
             return
         outputs = get_outputs_map()
-        oid, wa = get_workarea_for_view(active, outputs)
+        oid = active.get("output-id") if active.get("output-id") in outputs else (next(iter(outputs)) if outputs else 1)
+        wa = outputs.get(oid, (0, 0, 1366, 768))
 
-        fly = SnapLayoutsFlyout(active, wa, oid)
+        fly = SnapLayoutsFlyout(active)
         Gtk.main()
         picked = fly.picked_result
         fly.destroy()
@@ -1100,13 +1039,19 @@ def run_flyout():
         if picked is None:
             return
         l_idx, z_idx = picked
-        zones = LAYOUTS[l_idx]["zones"]
-        fx, fy, fw, fh, _ = zones[z_idx]
+        layout = LAYOUTS[l_idx]
+        fx, fy, fw, fh, _ = layout["zones"][z_idx]
         rect = zone_to_rect(wa, fx, fy, fw, fh)
-        apply_view_geometry(active, rect, oid, tiled_edges=0, focus=True)
+        snap_view_to_rect(active, rect, oid)
 
-        remaining = [zones[i] for i in range(len(zones)) if i != z_idx]
-        maybe_run_snap_assist(get_palette(), wa, oid, remaining, {active.get("id")})
+        pal = get_palette()
+        remaining = [i for i in range(len(layout["zones"])) if i != z_idx]
+        if pal.get("snap_assist", True) and remaining:
+            others = [v for v in get_toplevel_views() if v.get("id") != active.get("id")]
+            if others:
+                assist = SnapAssistWindow(pal, layout, wa, oid, {z_idx}, remaining, {active.get("id")})
+                Gtk.main()
+                assist.destroy()
     finally:
         try:
             if os.path.exists(PID_FILE):
@@ -1114,104 +1059,8 @@ def run_flyout():
         except Exception:
             pass
 
-def run_direction(direction):
-    views = get_toplevel_views()
-    active = get_active_view(views)
-    if active is None:
-        return
-    outputs = get_outputs_map()
-    oid, wa = get_workarea_for_view(active, outputs)
-    cur = detect_zone(active, wa)
-    pal = get_palette()
-    target = None
-    assist_zones = []
-
-    if direction == "left":
-        if cur == "right":
-            restore_center_view(active, wa, oid)
-            return
-        elif cur == "tr":
-            target = "tl"
-        elif cur == "br":
-            target = "bl"
-        else:
-            target = "left"
-            assist_zones = [NAMED_ZONES["right"]]
-
-    elif direction == "right":
-        if cur == "left":
-            restore_center_view(active, wa, oid)
-            return
-        elif cur == "tl":
-            target = "tr"
-        elif cur == "bl":
-            target = "br"
-        else:
-            target = "right"
-            assist_zones = [NAMED_ZONES["left"]]
-
-    elif direction == "up":
-        if cur == "left":
-            target = "tl"
-            assist_zones = [NAMED_ZONES["bl"]]
-        elif cur == "right":
-            target = "tr"
-            assist_zones = [NAMED_ZONES["br"]]
-        elif cur == "bl":
-            target = "left"
-        elif cur == "br":
-            target = "right"
-        elif cur == "bottom":
-            restore_center_view(active, wa, oid)
-            return
-        else:
-            apply_view_geometry(active, wa, oid, tiled_edges=15, focus=True)
-            return
-
-    elif direction == "down":
-        if cur == "max":
-            restore_center_view(active, wa, oid)
-            return
-        elif cur == "tl":
-            target = "left"
-        elif cur == "tr":
-            target = "right"
-        elif cur == "left":
-            target = "bl"
-            assist_zones = [NAMED_ZONES["tl"]]
-        elif cur == "right":
-            target = "br"
-            assist_zones = [NAMED_ZONES["tr"]]
-        elif cur == "top":
-            restore_center_view(active, wa, oid)
-            return
-        else:
-            wf_call("wm-actions/set-minimized", {"view_id": active.get("id"), "state": True})
-            return
-
-    elif direction == "top":
-        target = "top"
-        assist_zones = [NAMED_ZONES["bottom"]]
-
-    elif direction == "bottom":
-        target = "bottom"
-        assist_zones = [NAMED_ZONES["top"]]
-
-    if target and target in NAMED_ZONES:
-        fx, fy, fw, fh, _ = NAMED_ZONES[target]
-        rect = zone_to_rect(wa, fx, fy, fw, fh)
-        apply_view_geometry(active, rect, oid, tiled_edges=0, focus=True)
-        if assist_zones:
-            # Tiny settle delay so Wayfire updates geometry before Snap Assist opens
-            time.sleep(0.05)
-            maybe_run_snap_assist(pal, wa, oid, assist_zones, {active.get("id")})
-
 if __name__ == "__main__":
-    arg = sys.argv[1].strip().lower() if len(sys.argv) > 1 else "flyout"
-    if arg == "flyout":
-        run_flyout()
-    elif arg in ("left", "right", "up", "down", "top", "bottom"):
-        run_direction(arg)
+    run_flyout()
 EOF
 chmod 755 /usr/local/lib/refraction/refraction-snap.py
 
@@ -1220,7 +1069,7 @@ cat << 'EOF' > /usr/local/bin/refraction-snap
 exec /usr/local/lib/refraction/refraction-snap.py "$@"
 EOF
 
-# 6. Clean Managed Browser Policies & Initial Preferences
+# 6. Clean Managed Browser Policies & Native Tab-Row Initial Preferences
 cat << 'EOF' > /etc/brave/policies/managed/refraction.json
 {
   "BraveRewardsDisabled": true,
@@ -1252,13 +1101,11 @@ for bdir in /opt/brave.com/brave /opt/microsoft/msedge; do
   fi
 done
 
-# 7. Scale-Aware, RAM-Cached Browser Wrappers (Reads ~/.config/refraction/display.env)
+# 7. Crisp Native-Scale Browser Wrappers (NO --force-device-scale-factor blur, restores --ozone-platform-hint=auto)
 cat << 'EOF' > /usr/local/bin/refraction-brave
 #!/bin/bash
 BRAVE_CACHE=134217728
-BROWSER_SCALE="1.0"
 [ -f /etc/refraction/mem-profile.env ] && source /etc/refraction/mem-profile.env
-[ -f "$HOME/.config/refraction/display.env" ] && source "$HOME/.config/refraction/display.env"
 CACHE_DIR="/dev/shm/refraction-cache-$USER/brave"
 mkdir -p "$CACHE_DIR" && chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
 
@@ -1276,18 +1123,12 @@ if ! pgrep -u "$USER" -f "/opt/brave.com/brave/brave" | xargs -r ps -o args= -p 
   done
 fi
 
-SCALE_ARGS=()
-if [ -n "${BROWSER_SCALE:-}" ] && [ "$BROWSER_SCALE" != "1.0" ] && [ "$BROWSER_SCALE" != "1" ]; then
-  SCALE_ARGS+=(--force-device-scale-factor="$BROWSER_SCALE")
-fi
-
 /usr/bin/brave-browser \
-  --ozone-platform=wayland --password-store=basic --ignore-gpu-blocklist \
+  --ozone-platform-hint=auto --password-store=basic --ignore-gpu-blocklist \
   --no-first-run --no-default-browser-check \
   --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
   --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
-  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="$BRAVE_CACHE" \
-  "${SCALE_ARGS[@]}" "$@"
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="$BRAVE_CACHE" "$@"
 RC=$?
 sleep 1
 if ! pgrep -u "$USER" -f "/opt/brave.com/brave/brave" | xargs -r ps -o args= -p 2>/dev/null | grep -vq "refraction-gemini"; then
@@ -1299,9 +1140,7 @@ EOF
 cat << 'EOF' > /usr/local/bin/refraction-edge
 #!/bin/bash
 EDGE_CACHE=134217728
-BROWSER_SCALE="1.0"
 [ -f /etc/refraction/mem-profile.env ] && source /etc/refraction/mem-profile.env
-[ -f "$HOME/.config/refraction/display.env" ] && source "$HOME/.config/refraction/display.env"
 if [ -z "${DISPLAY:-}" ]; then
   XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
   export DISPLAY="${XDISP:-:0}"
@@ -1323,18 +1162,12 @@ if ! pgrep -u "$USER" -f "/opt/microsoft/msedge/msedge" >/dev/null 2>&1; then
   done
 fi
 
-SCALE_ARGS=()
-if [ -n "${BROWSER_SCALE:-}" ] && [ "$BROWSER_SCALE" != "1.0" ] && [ "$BROWSER_SCALE" != "1" ]; then
-  SCALE_ARGS+=(--force-device-scale-factor="$BROWSER_SCALE")
-fi
-
 /usr/bin/microsoft-edge-stable \
   --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \
   --no-first-run --no-default-browser-check \
   --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
   --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
-  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="$EDGE_CACHE" \
-  "${SCALE_ARGS[@]}" "$@"
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="$EDGE_CACHE" "$@"
 RC=$?
 sleep 1
 if ! pgrep -u "$USER" -f "/opt/microsoft/msedge/msedge" >/dev/null 2>&1; then
@@ -1346,27 +1179,19 @@ EOF
 cat << 'EOF' > /usr/local/bin/refraction-gemini
 #!/bin/bash
 GEMINI_CACHE=83886080
-BROWSER_SCALE="1.0"
 [ -f /etc/refraction/mem-profile.env ] && source /etc/refraction/mem-profile.env
-[ -f "$HOME/.config/refraction/display.env" ] && source "$HOME/.config/refraction/display.env"
 CACHE_DIR="/dev/shm/refraction-cache-$USER/gemini"
 mkdir -p "$HOME/.local/share/refraction-gemini" "$CACHE_DIR"
 chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
 
-SCALE_ARGS=()
-if [ -n "${BROWSER_SCALE:-}" ] && [ "$BROWSER_SCALE" != "1.0" ] && [ "$BROWSER_SCALE" != "1" ]; then
-  SCALE_ARGS+=(--force-device-scale-factor="$BROWSER_SCALE")
-fi
-
 /usr/bin/brave-browser \
-  --ozone-platform=wayland --password-store=basic --ignore-gpu-blocklist \
+  --ozone-platform-hint=auto --password-store=basic --ignore-gpu-blocklist \
   --no-first-run --no-default-browser-check \
   --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
   --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
   --disk-cache-dir="$CACHE_DIR" --disk-cache-size="$GEMINI_CACHE" \
   --user-data-dir="$HOME/.local/share/refraction-gemini" \
-  --app=https://gemini.google.com --class=refraction-gemini \
-  "${SCALE_ARGS[@]}" "$@"
+  --app=https://gemini.google.com --class=refraction-gemini "$@"
 RC=$?
 sleep 1
 if ! pgrep -u "$USER" -f "refraction-gemini" >/dev/null 2>&1; then
@@ -1390,7 +1215,7 @@ if ! timeout 2 /usr/bin/thunar "$@" >/dev/null 2>&1; then
 fi
 EOF
 
-# 8. Native C++20 refraction-ctl Shims & Live Display/Cursor/Theme Applier
+# 8. Native C++20 refraction-ctl Shims & Single-Atomic Live Theme/Display/Cursor Applier
 cat << 'EOF' > /usr/local/bin/refraction-launcher
 #!/bin/bash
 exec /usr/bin/refraction-ctl toggle-start
@@ -1533,7 +1358,7 @@ cat << 'EOF' > /usr/local/bin/refraction-shutdown-ui
 exec sudo /usr/local/bin/refraction-power-action "${1:-poweroff}"
 EOF
 
-# Unified Live Theme + Display Scale + UI Density + Cursor Size Applier
+# Unified Live Theme + Sharp Display Scale + Uniform Cursor Applier (1 Atomic wayfire.ini Write)
 cat << 'EOF' > /usr/local/bin/refraction-apply-theme
 #!/bin/bash
 set -euo pipefail
@@ -1545,39 +1370,53 @@ WP=$(jq -r '.wallpaper // "/usr/share/backgrounds/refraction/misty-forest.png"' 
 WP="${WP/#\~/$HOME}"
 DISPLAY_SCALE=$(jq -r '.display_scale // 1.0' "$CFG" 2>/dev/null || echo "1.0")
 UI_DENSITY=$(jq -r '.ui_density // "compact"' "$CFG" 2>/dev/null || echo "compact")
-CURSOR_SIZE=$(jq -r '.cursor_size // 16' "$CFG" 2>/dev/null || echo "16")
+CURSOR_SIZE=$(jq -r '.cursor_size // 20' "$CFG" 2>/dev/null || echo "20")
 
-# Guard numeric bounds cleanly
-[[ "$CURSOR_SIZE" =~ ^(16|20|22|24|28|32)$ ]] || CURSOR_SIZE="16"
-[[ "$DISPLAY_SCALE" =~ ^(0\.80|0\.8|0\.85|0\.90|0\.9|1\.00|1\.0|1|1\.15|1\.25|1\.50|1\.5)$ ]] || DISPLAY_SCALE="1.0"
+# Strictly allow sharp native >= 1.0 output scales & native Bibata cursor bitmaps
+[[ "$CURSOR_SIZE" =~ ^(16|20|22|24|28|32)$ ]] || CURSOR_SIZE="20"
+case "$DISPLAY_SCALE" in
+  1|1.0|1.00) DISPLAY_SCALE="1.0" ;;
+  1.15)       DISPLAY_SCALE="1.15" ;;
+  1.25)       DISPLAY_SCALE="1.25" ;;
+  1.5|1.50)   DISPLAY_SCALE="1.5" ;;
+  *)          DISPLAY_SCALE="1.0" ;;
+esac
 
 case "$UI_DENSITY" in
   compact)
     FONT_NAME="Inter 9"
-    TEXT_SCALE="0.90"
-    BROWSER_SCALE="0.90"
+    TEXT_SCALE="0.95"
+    HDR_H="30px"
     ;;
   comfortable)
     FONT_NAME="Inter 11"
-    TEXT_SCALE="1.12"
-    BROWSER_SCALE="1.12"
+    TEXT_SCALE="1.10"
+    HDR_H="38px"
     ;;
   *)
     FONT_NAME="Inter 10"
     TEXT_SCALE="1.0"
-    BROWSER_SCALE="1.0"
+    HDR_H="34px"
     ;;
 esac
 
-# Save display/cursor env for session & browsers
 mkdir -p "$HOME/.config/refraction"
 cat << ENVEOF > "$HOME/.config/refraction/display.env"
 export XCURSOR_THEME=Bibata-Modern-Classic
 export XCURSOR_SIZE=${CURSOR_SIZE}
-export BROWSER_SCALE=${BROWSER_SCALE}
 ENVEOF
 
-if [ -f "$WP" ]; then
+# Sync XWayland cursor size (Edge, SumatraPDF) cleanly via ~/.Xresources + xrdb
+cat << XREOF > "$HOME/.Xresources"
+Xcursor.theme: Bibata-Modern-Classic
+Xcursor.size: ${CURSOR_SIZE}
+XREOF
+if [ -n "${DISPLAY:-}" ] && command -v xrdb >/dev/null 2>&1; then
+  xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true
+fi
+
+# Never kill running swaybg if WAYLAND_DISPLAY is missing (prevents black wallpaper on non-Wayland OTA)
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -f "$WP" ]; then
   pkill -x swaybg 2>/dev/null || true
   nohup swaybg -i "$WP" -m fill >/dev/null 2>&1 &
 fi
@@ -1605,10 +1444,10 @@ gtk-cursor-theme-size=${CURSOR_SIZE}
 gtk-decoration-layout=:minimize,maximize,close
 INIEOF
   cat << CSSEOF > "$HOME/.config/$gtkver/gtk.css"
-headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; }
+headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; min-height: ${HDR_H}; padding: 0 8px; }
 headerbar:backdrop, .titlebar:backdrop { background-color: ${TB_INACT}; color: alpha(${TB_FG}, 0.65); }
-headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
-headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.65); }
+headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 13px; min-height: 13px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
+headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.62); }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
@@ -1617,40 +1456,40 @@ headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover { color: 
 CSSEOF
 done
 
-# Detect connected DRM outputs & apply live scale + cursor_size into wayfire.ini
+# Single atomic wayfire.ini update (eliminates triple inotify reload flicker)
 WF_INI="$HOME/.config/wayfire.ini"
 if [ -f "$WF_INI" ]; then
-  sed -i \
-    -e "s|^active_color = .*|active_color = ${WF_ACT}|" \
-    -e "s|^inactive_color = .*|inactive_color = ${WF_INACT}|" \
-    -e "s|^cursor_size = .*|cursor_size = ${CURSOR_SIZE}|" \
-    "$WF_INI"
-
-  # Collect connected output names (e.g., eDP-1, HDMI-A-1)
   OUT_NAMES=()
   for st in /sys/class/drm/card*-*/status; do
     [ -f "$st" ] || continue
     if [ "$(cat "$st" 2>/dev/null || true)" = "connected" ]; then
       base=$(basename "$(dirname "$st")")
-      oname="${base#card*-}"
-      OUT_NAMES+=("$oname")
+      OUT_NAMES+=("${base#card*-}")
     fi
   done
   [ "${#OUT_NAMES[@]}" -eq 0 ] && OUT_NAMES=("eDP-1")
 
-  # Strip old [output:*] sections managed by Refraction Studio and append fresh live scale sections
-  awk '
+  WF_TMP=$(mktemp "${WF_INI}.XXXXXX")
+  awk -v act="$WF_ACT" -v inact="$WF_INACT" -v csz="$CURSOR_SIZE" '
     /^\[output:.*\]/ { skip=1; next }
     /^\[/ { skip=0 }
-    !skip { print }
-  ' "$WF_INI" > "${WF_INI}.tmp" && mv "${WF_INI}.tmp" "$WF_INI"
+    skip { next }
+    /^active_color[[:space:]]*=/   { print "active_color = " act; next }
+    /^inactive_color[[:space:]]*=/ { print "inactive_color = " inact; next }
+    /^cursor_size[[:space:]]*=/    { print "cursor_size = " csz; next }
+    { print }
+  ' "$WF_INI" > "$WF_TMP"
 
   for oname in "${OUT_NAMES[@]}"; do
-    printf '\n[output:%s]\nscale = %s\n' "$oname" "$DISPLAY_SCALE" >> "$WF_INI"
-    if command -v wlr-randr >/dev/null 2>&1; then
-      wlr-randr --output "$oname" --scale "$DISPLAY_SCALE" >/dev/null 2>&1 || true
-    fi
+    printf '\n[output:%s]\nscale = %s\n' "$oname" "$DISPLAY_SCALE" >> "$WF_TMP"
   done
+  mv -f "$WF_TMP" "$WF_INI"
+
+  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wlr-randr >/dev/null 2>&1; then
+    for oname in "${OUT_NAMES[@]}"; do
+      wlr-randr --output "$oname" --scale "$DISPLAY_SCALE" >/dev/null 2>&1 || true
+    done
+  fi
 fi
 
 gsettings set org.gnome.desktop.interface color-scheme "$SCHEME" 2>/dev/null || true
@@ -1659,22 +1498,22 @@ gsettings set org.gnome.desktop.interface text-scaling-factor "$TEXT_SCALE" 2>/d
 gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" 2>/dev/null || true
 gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
 
-# Propagate updated XCURSOR_SIZE into systemd --user & refresh C++ shell cleanly
 export XCURSOR_SIZE="$CURSOR_SIZE"
 systemctl --user import-environment XCURSOR_SIZE 2>/dev/null || true
-/usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
-/usr/bin/refraction-ctl reload-theme 2>/dev/null || true
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  /usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
+  /usr/bin/refraction-ctl reload-theme 2>/dev/null || true
 
-# If scale or cursor changed, restart refraction-shell cleanly (~0.3s) so C++ dock/topbar adopt new scale/cursor
-PREV_SIG=$(cat /tmp/refraction-display-sig-"$(id -u)" 2>/dev/null || true)
-CUR_SIG="${DISPLAY_SCALE}:${CURSOR_SIZE}"
-if [ "$PREV_SIG" != "$CUR_SIG" ]; then
-  echo "$CUR_SIG" > /tmp/refraction-display-sig-"$(id -u)"
-  systemctl --user restart --no-block refraction-shell.service 2>/dev/null || true
+  PREV_SIG=$(cat /tmp/refraction-display-sig-"$(id -u)" 2>/dev/null || true)
+  CUR_SIG="${DISPLAY_SCALE}:${CURSOR_SIZE}"
+  if [ "$PREV_SIG" != "$CUR_SIG" ]; then
+    echo "$CUR_SIG" > /tmp/refraction-display-sig-"$(id -u)"
+    systemctl --user restart --no-block refraction-shell.service 2>/dev/null || true
+  fi
 fi
 EOF
 
-# Frame-0 wallpaper + non-blocking session startup (sources display.env for 16px cursor & scale)
+# Frame-0 wallpaper + uniform cursor + non-blocking session startup
 cat << 'EOF' > /usr/local/bin/refraction-session-start
 #!/bin/bash
 [ -f "$HOME/.config/refraction/display.env" ] && source "$HOME/.config/refraction/display.env"
@@ -1697,7 +1536,12 @@ if [ -z "${DISPLAY:-}" ]; then
   export DISPLAY="${XDISP:-:0}"
 fi
 export XCURSOR_THEME="${XCURSOR_THEME:-Bibata-Modern-Classic}"
-export XCURSOR_SIZE="${XCURSOR_SIZE:-16}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
+
+# Apply XWayland cursor size immediately so Edge & SumatraPDF match Wayfire/GTK/Qt6
+if [ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1; then
+  xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true
+fi
 
 timeout 3 dbus-update-activation-environment --systemd \
   WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE \
@@ -1716,7 +1560,7 @@ systemctl --user restart --no-block refraction-session.target 2>/dev/null || tru
 (sleep 15; exec ionice -c 3 nice -n 19 /usr/bin/refraction-warmer) >/dev/null 2>&1 &
 EOF
 
-# 9. Upgraded Refraction Studio (Adds Display & Scale Tab: 80%–150% Scale, Sharp UI Density, Cursor 16/20/24px, Snap Assist)
+# 9. Upgraded Refraction Studio (Clean >= 100% Display Scale, Sharp UI Density, 16/20/24px Cursor, Snap Assist)
 cat << 'EOF' > /usr/local/lib/refraction/refraction-studio.py
 #!/usr/bin/env python3
 import json, os, shutil, subprocess, gi
@@ -1737,24 +1581,21 @@ PRESETS = [
 ]
 
 SCALE_OPTIONS = [
-    ("0.80", "80%  (Ultra Compact)"),
-    ("0.85", "85%  (Compact)"),
-    ("0.90", "90%  (Roomy)"),
-    ("1.00", "100% (Native Sharp — Recommended)"),
-    ("1.15", "115% (Comfortable)"),
+    ("1.0",  "100% (Native Sharp — Recommended)"),
+    ("1.15", "115% (Slightly Larger)"),
     ("1.25", "125% (Zoomed)"),
-    ("1.50", "150% (Large)"),
+    ("1.5",  "150% (Large)"),
 ]
 
 DENSITY_OPTIONS = [
-    ("compact", "Compact — Windows 100% Feel (Sharp, Zero Blur)"),
-    ("standard", "Standard — Native 100% Fonts"),
-    ("comfortable", "Comfortable — Larger Text (112%)"),
+    ("compact",     "Compact — Windows 100% Feel (Inter 9, Slim Bars)"),
+    ("standard",    "Standard — Balanced (Inter 10)"),
+    ("comfortable", "Comfortable — Larger Text (Inter 11)"),
 ]
 
 CURSOR_OPTIONS = [
-    ("16", "16 px  (Compact — Default)"),
-    ("20", "20 px  (Medium)"),
+    ("16", "16 px  (Extra Small)"),
+    ("20", "20 px  (Windows 100% — Recommended)"),
     ("24", "24 px  (Large)"),
 ]
 
@@ -1881,7 +1722,7 @@ class RefractionStudio(Gtk.Window):
             "night_temp": 4200,
             "display_scale": 1.0,
             "ui_density": "compact",
-            "cursor_size": 16,
+            "cursor_size": 20,
             "snap_assist": True,
         }
         if os.path.exists(THEME_FILE):
@@ -1889,6 +1730,8 @@ class RefractionStudio(Gtk.Window):
                 d.update(json.load(open(THEME_FILE, encoding="utf-8")))
             except Exception:
                 pass
+        if float(d.get("display_scale", 1.0)) < 1.0:
+            d["display_scale"] = 1.0
         return d
 
     def set_active_nav(self, key):
@@ -1935,7 +1778,6 @@ class RefractionStudio(Gtk.Window):
     def build_display_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
 
-        # 1. Display Scale (Windows-style live Wayfire output scale)
         sc_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         sc_card.get_style_context().add_class("row-card")
         sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -1945,18 +1787,19 @@ class RefractionStudio(Gtk.Window):
         self.cb_scale = Gtk.ComboBoxText()
         for sid, label in SCALE_OPTIONS:
             self.cb_scale.append(sid, label)
-        cur_scale = f"{float(self.theme.get('display_scale', 1.0)):.2f}"
+        cur_scale = str(float(self.theme.get("display_scale", 1.0))).rstrip("0")
+        if cur_scale.endswith("."):
+            cur_scale += "0"
         if not self.cb_scale.set_active_id(cur_scale):
-            self.cb_scale.set_active_id("1.00")
+            self.cb_scale.set_active_id("1.0")
         sc_row.pack_end(self.cb_scale, False, False, 0)
         sc_card.pack_start(sc_row, False, False, 0)
-        sc_hint = Gtk.Label(label="100% is pixel-sharp native resolution. Use 85%–90% for extra room on 1366×768 screens.")
+        sc_hint = Gtk.Label(label="100% is pixel-sharp native resolution (matches Windows 100%).")
         sc_hint.set_xalign(0)
         sc_hint.get_style_context().add_class("studio-sub")
         sc_card.pack_start(sc_hint, False, False, 0)
         box.pack_start(sc_card, False, False, 0)
 
-        # 2. Sharp UI & Text Density (zero-blur alternative to fractional scaling)
         dn_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         dn_card.get_style_context().add_class("row-card")
         dn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -1970,13 +1813,12 @@ class RefractionStudio(Gtk.Window):
             self.cb_density.set_active_id("compact")
         dn_row.pack_end(self.cb_density, False, False, 0)
         dn_card.pack_start(dn_row, False, False, 0)
-        dn_hint = Gtk.Label(label="Applies cleanly to new app windows & browsers with zero fractional scaling blur.")
+        dn_hint = Gtk.Label(label="Controls native font size & slim titlebars cleanly with zero blur.")
         dn_hint.set_xalign(0)
         dn_hint.get_style_context().add_class("studio-sub")
         dn_card.pack_start(dn_hint, False, False, 0)
         box.pack_start(dn_card, False, False, 0)
 
-        # 3. Cursor Size (Native Bibata sizes)
         cur_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         cur_row.get_style_context().add_class("row-card")
         cur_lbl = Gtk.Label(label="Pointer / Cursor Size")
@@ -1985,19 +1827,18 @@ class RefractionStudio(Gtk.Window):
         self.cb_cursor = Gtk.ComboBoxText()
         for cid, label in CURSOR_OPTIONS:
             self.cb_cursor.append(cid, label)
-        if not self.cb_cursor.set_active_id(str(int(self.theme.get("cursor_size", 16)))):
-            self.cb_cursor.set_active_id("16")
+        if not self.cb_cursor.set_active_id(str(int(self.theme.get("cursor_size", 20)))):
+            self.cb_cursor.set_active_id("20")
         cur_row.pack_end(self.cb_cursor, False, False, 0)
         box.pack_start(cur_row, False, False, 0)
 
-        # 4. Windows 11 Snap Assist Toggle + Shortcut Reference
         self.sw_snap_assist = self.add_toggle(
             box,
-            "Show Snap Assist (Suggest next window after snapping)",
+            "Show Snap Assist after picking a Win+Z layout",
             self.theme.get("snap_assist", True),
         )
         snap_info = Gtk.Label(
-            label="Snap Shortcuts:  Win+Z (All 6 Layouts) · Win+Arrows (Halves & Quarters) · Win+Alt+Up/Down (Top/Bottom) · Drag to Edge"
+            label="Snap Shortcuts:  Win+Z (All 6 Layouts) · Win+Arrows (Halves/Max/Restore) · Win+Alt+Up/Down (Top/Bottom) · Win+Ctrl+Left/Right (Quarters) · Drag to Edge"
         )
         snap_info.set_xalign(0)
         snap_info.set_line_wrap(True)
@@ -2107,9 +1948,9 @@ class RefractionStudio(Gtk.Window):
             "show_focus": self.sw_focus.get_active(),
             "night_light": self.sw_night.get_active(),
             "night_temp": int(self.sc_temp.get_value()),
-            "display_scale": float(self.cb_scale.get_active_id() or "1.00"),
+            "display_scale": float(self.cb_scale.get_active_id() or "1.0"),
             "ui_density": self.cb_density.get_active_id() or "compact",
-            "cursor_size": int(self.cb_cursor.get_active_id() or "16"),
+            "cursor_size": int(self.cb_cursor.get_active_id() or "20"),
             "snap_assist": self.sw_snap_assist.get_active(),
         })
         os.makedirs(REF_DIR, exist_ok=True)
@@ -2117,7 +1958,7 @@ class RefractionStudio(Gtk.Window):
             json.dump(self.theme, f, indent=2)
         self.apply_css()
         subprocess.Popen(["/usr/local/bin/refraction-apply-theme"])
-        self.status_lbl.set_text("Applied live (reopen browsers if you changed UI Density).")
+        self.status_lbl.set_text("Applied live.")
 
 if __name__ == "__main__":
     w = RefractionStudio()
@@ -2278,7 +2119,7 @@ chmod 755 \
   /usr/local/bin/refraction-ota /usr/local/bin/refraction-wifi \
   /usr/local/bin/refraction-studio /usr/local/bin/refraction-update
 
-# 11. 16px Crisp Bibata Cursor, GTK Defaults, .bash_profile & Wayfire Win11 Snap Config
+# 11. Uniform 20px Bibata Cursor, Compact GTK Defaults & Native 0ms Wayfire [grid]
 cat << 'EOF' > /usr/share/icons/default/index.theme
 [Icon Theme]
 Inherits=Bibata-Modern-Classic
@@ -2289,9 +2130,9 @@ cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
 button-layout=':minimize,maximize,close'
 [org.gnome.desktop.interface]
 cursor-theme='Bibata-Modern-Classic'
-cursor-size=16
+cursor-size=20
 font-name='Inter 9'
-text-scaling-factor=0.90
+text-scaling-factor=0.95
 color-scheme='prefer-dark'
 EOF
 glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
@@ -2316,7 +2157,7 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export AMD_VULKAN_ICD=RADV
   export MESA_SHADER_CACHE_MAX_SIZE=2G
   export XCURSOR_THEME=Bibata-Modern-Classic
-  export XCURSOR_SIZE=16
+  export XCURSOR_SIZE=20
   [ -f "$HOME/.config/refraction/display.env" ] && . "$HOME/.config/refraction/display.env"
   clear
   if nice -n -5 true 2>/dev/null; then
@@ -2345,34 +2186,42 @@ EOF
   "night_temp": 4200,
   "display_scale": 1.0,
   "ui_density": "compact",
-  "cursor_size": 16,
+  "cursor_size": 20,
   "snap_assist": true
 }
 EOF
   else
-    # Add new display/cursor/snap defaults to existing theme.json without overwriting wallpaper/mode
+    # Heal any blurry < 1.0 display_scale from v2.9.6.3 back to crisp 1.0 & set clean defaults
     tmp_t=$(mktemp)
-    jq '.display_scale = (.display_scale // 1.0) | .ui_density = (.ui_density // "compact") | .cursor_size = (.cursor_size // 16) | .snap_assist = (if has("snap_assist") then .snap_assist else true end)' \
-      "$TARGET_CFG/refraction/theme.json" > "$tmp_t" && mv -f "$tmp_t" "$TARGET_CFG/refraction/theme.json" || rm -f "$tmp_t"
+    jq '
+      .display_scale = (if ((.display_scale // 1.0) | tonumber) < 1.0 then 1.0 else (.display_scale // 1.0) end) |
+      .ui_density = (.ui_density // "compact") |
+      .cursor_size = (if (.cursor_size // 20) == 16 then 20 else (.cursor_size // 20) end) |
+      .snap_assist = (if has("snap_assist") then .snap_assist else true end)
+    ' "$TARGET_CFG/refraction/theme.json" > "$tmp_t" && mv -f "$tmp_t" "$TARGET_CFG/refraction/theme.json" || rm -f "$tmp_t"
   fi
 
-  local THEME_MODE="dark" DISPLAY_SCALE="1.0" UI_DENSITY="compact" CURSOR_SIZE="16"
+  local THEME_MODE="dark" DISPLAY_SCALE="1.0" UI_DENSITY="compact" CURSOR_SIZE="20"
   THEME_MODE=$(jq -r '.mode // "dark"' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "dark")
   DISPLAY_SCALE=$(jq -r '.display_scale // 1.0' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "1.0")
   UI_DENSITY=$(jq -r '.ui_density // "compact"' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "compact")
-  CURSOR_SIZE=$(jq -r '.cursor_size // 16' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "16")
+  CURSOR_SIZE=$(jq -r '.cursor_size // 20' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "20")
 
-  local FONT_NAME="Inter 9" BROWSER_SCALE="0.90"
+  local FONT_NAME="Inter 9" HDR_H="30px"
   case "$UI_DENSITY" in
-    standard)    FONT_NAME="Inter 10"; BROWSER_SCALE="1.0" ;;
-    comfortable) FONT_NAME="Inter 11"; BROWSER_SCALE="1.12" ;;
+    standard)    FONT_NAME="Inter 10"; HDR_H="34px" ;;
+    comfortable) FONT_NAME="Inter 11"; HDR_H="38px" ;;
   esac
 
   cat << ENVEOF > "$TARGET_CFG/refraction/display.env"
 export XCURSOR_THEME=Bibata-Modern-Classic
 export XCURSOR_SIZE=${CURSOR_SIZE}
-export BROWSER_SCALE=${BROWSER_SCALE}
 ENVEOF
+
+  cat << XREOF > "$TARGET_HOME/.Xresources"
+Xcursor.theme: Bibata-Modern-Classic
+Xcursor.size: ${CURSOR_SIZE}
+XREOF
 
   local GTK_THEME="Adwaita-dark" DARK_FLAG=1 TB_BG="#151b24" TB_INACT="#10151d" TB_FG="#e2e8f0" TB_BORDER="rgba(240, 244, 248, 0.10)"
   local WF_ACT="0.082 0.106 0.141 1.0" WF_INACT="0.063 0.082 0.114 1.0"
@@ -2393,10 +2242,10 @@ gtk-cursor-theme-size=${CURSOR_SIZE}
 gtk-decoration-layout=:minimize,maximize,close
 EOF
     cat << EOF > "$TARGET_CFG/$gtkver/gtk.css"
-headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; }
+headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; min-height: ${HDR_H}; padding: 0 8px; }
 headerbar:backdrop, .titlebar:backdrop { background-color: ${TB_INACT}; color: alpha(${TB_FG}, 0.65); }
-headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
-headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.65); }
+headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 13px; min-height: 13px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
+headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.62); }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
@@ -2408,7 +2257,10 @@ EOF
   local WF_PLUGINS="foreign-toplevel alpha animate autostart blur command decoration grid ipc ipc-rules move place resize switcher vswitch window-rules wm-actions"
   [ "$HAS_WINSHADOWS" = "1" ] && WF_PLUGINS="${WF_PLUGINS} winshadows"
 
-  cat << EOF > "$TARGET_CFG/wayfire.ini"
+  # Build complete wayfire.ini in temp file, then move atomically (1 clean reload)
+  local WF_TMP
+  WF_TMP=$(mktemp "$TARGET_CFG/wayfire.ini.XXXXXX")
+  cat << EOF > "$WF_TMP"
 [core]
 plugins = ${WF_PLUGINS}
 preferred_decoration_mode = client
@@ -2447,23 +2299,24 @@ mode = center
 activate = <super> BTN_LEFT
 enable_snap = true
 enable_snap_off = true
-snap_threshold = 12
+snap_threshold = 10
 quarter_snap_threshold = 50
-join_views = true
+join_views = false
 
+# Native 0ms C++ Wayfire [grid] (halves, quarters, maximize, restore)
 [grid]
-duration = 160
+duration = 150
 type = simple
-slot_l = none
-slot_r = none
-slot_c = none
-slot_t = none
-slot_b = none
-slot_tl = none
-slot_tr = none
-slot_bl = none
-slot_br = none
-restore = none
+slot_l = <super> KEY_LEFT
+slot_r = <super> KEY_RIGHT
+slot_c = <super> KEY_UP
+restore = <super> KEY_DOWN
+slot_t = <super> <alt> KEY_UP
+slot_b = <super> <alt> KEY_DOWN
+slot_tl = <super> <ctrl> KEY_LEFT
+slot_tr = <super> <ctrl> KEY_RIGHT
+slot_bl = <super> <ctrl> <shift> KEY_LEFT
+slot_br = <super> <ctrl> <shift> KEY_RIGHT
 
 [switcher]
 next_view = <alt> KEY_TAB
@@ -2512,23 +2365,8 @@ binding_terminal = <super> KEY_ENTER
 command_terminal = foot
 binding_lock = <super> KEY_L
 command_lock = /usr/local/bin/refraction-lock
-
-# Complete Windows 11 Snap Layouts (Win+Z) & Progressive Multitasking (Win+Arrows)
 binding_snap_flyout = <super> KEY_Z
-command_snap_flyout = /usr/local/bin/refraction-snap flyout
-binding_snap_left = <super> KEY_LEFT
-command_snap_left = /usr/local/bin/refraction-snap left
-binding_snap_right = <super> KEY_RIGHT
-command_snap_right = /usr/local/bin/refraction-snap right
-binding_snap_up = <super> KEY_UP
-command_snap_up = /usr/local/bin/refraction-snap up
-binding_snap_down = <super> KEY_DOWN
-command_snap_down = /usr/local/bin/refraction-snap down
-binding_snap_top = <super> <alt> KEY_UP
-command_snap_top = /usr/local/bin/refraction-snap top
-binding_snap_bottom = <super> <alt> KEY_DOWN
-command_snap_bottom = /usr/local/bin/refraction-snap bottom
-
+command_snap_flyout = /usr/local/bin/refraction-snap
 binding_ss_area = KEY_SYSRQ
 command_ss_area = /usr/local/bin/refraction-screenshot area
 binding_ss_area_alt = KEY_PRINT
@@ -2551,17 +2389,16 @@ binding_brt_down = KEY_BRIGHTNESSDOWN
 command_brt_down = /usr/local/bin/refraction-brightness down
 EOF
 
-  # Write explicit output scale for connected panels (100% = 1.0 native sharp)
   if [ "$MODE_FLAG" = "ota" ]; then
     for st in /sys/class/drm/card*-*/status; do
       [ -f "$st" ] || continue
       if [ "$(cat "$st" 2>/dev/null || true)" = "connected" ]; then
         base=$(basename "$(dirname "$st")")
-        oname="${base#card*-}"
-        printf '\n[output:%s]\nscale = %s\n' "$oname" "$DISPLAY_SCALE" >> "$TARGET_CFG/wayfire.ini"
+        printf '\n[output:%s]\nscale = %s\n' "${base#card*-}" "$DISPLAY_SCALE" >> "$WF_TMP"
       fi
     done
   fi
+  mv -f "$WF_TMP" "$TARGET_CFG/wayfire.ini"
 }
 
 write_desktop_profile "/etc/skel" "0"
@@ -2570,7 +2407,7 @@ for gtkver in gtk-3.0 gtk-4.0; do
   cp "$SKEL_CFG/$gtkver/settings.ini" "/etc/$gtkver/settings.ini"
 done
 
-# Sync all real user accounts on OTA (preserving wallpaper/mode + applying cursor/scale live)
+# Sync all real user accounts on OTA & preserve live Wayland/XWayland env when refreshing session
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
@@ -2584,11 +2421,13 @@ if [ "$MODE_FLAG" = "ota" ]; then
       [ -f "$fp" ] || continue
       tmp=$(mktemp "${fp}.XXXXXX") && jq '.browser = ((.browser // {}) + {"custom_chrome_frame": true})' "$fp" > "$tmp" && mv -f "$tmp" "$fp" || rm -f "${tmp:-}"
     done
-    chown -R "$uname:$uname" "$uhome/.config" "$uhome/.bash_profile" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.config" "$uhome/.bash_profile" "$uhome/.Xresources" 2>/dev/null || true
 
-    # Apply live gsettings & refresh C++ shell immediately for logged-in user
     if [ -d "/run/user/$uid" ]; then
-      su - "$uname" -c "XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/local/bin/refraction-apply-theme" >/dev/null 2>&1 || true
+      LIVE_WL=$(ls -1 "/run/user/$uid"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 | xargs -r basename || true)
+      LIVE_WF=$(ls -1 "/run/user/$uid"/wayfire-wayland-*.socket /tmp/wayfire-wayland-*.socket 2>/dev/null | tail -n 1 || true)
+      LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
+      su - "$uname" -c "XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus WAYLAND_DISPLAY='${LIVE_WL}' WAYFIRE_SOCKET='${LIVE_WF}' DISPLAY='${LIVE_XD}' /usr/local/bin/refraction-apply-theme" >/dev/null 2>&1 || true
     fi
   done < /etc/passwd
 fi
