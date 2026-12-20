@@ -1,28 +1,112 @@
 #include "core/system_telemetry.hpp"
+#include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
-#include <QVariantMap>
+
+namespace {
+
+QVariantMap extractVariantMap(const QVariant& v) {
+    if (v.canConvert<QDBusArgument>()) {
+        QVariantMap m;
+        v.value<QDBusArgument>() >> m;
+        return m;
+    }
+    return v.toMap();
+}
+
+} // namespace
 
 SystemTelemetry::SystemTelemetry(QObject* parent) : QObject(parent) {
+    discoverBattery();
+
     connect(&clockTimer_, &QTimer::timeout, this, &SystemTelemetry::updateClock);
     connect(&pollTimer_, &QTimer::timeout, this, &SystemTelemetry::pollHardware);
 
+    mprisDebounce_.setSingleShot(true);
+    mprisDebounce_.setInterval(80);
+    connect(&mprisDebounce_, &QTimer::timeout, this, &SystemTelemetry::pollMprisAsync);
+
+    // Push-driven D-Bus updates (zero polling delay on Wi-Fi or Media changes)
+    QDBusConnection::systemBus().connect(
+        QStringLiteral("org.freedesktop.NetworkManager"),
+        QStringLiteral("/org/freedesktop/NetworkManager"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("PropertiesChanged"),
+        this,
+        SLOT(onNmPropsChanged(QString,QVariantMap,QStringList)));
+
+    QDBusConnection::sessionBus().connect(
+        QString(),
+        QStringLiteral("/org/mpris/MediaPlayer2"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("PropertiesChanged"),
+        this,
+        SLOT(onMprisPropsChanged(QString,QVariantMap,QStringList)));
+
+    QDBusConnection::sessionBus().connect(
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("NameOwnerChanged"),
+        this,
+        SLOT(onDbusNameOwnerChanged(QString,QString,QString)));
+
     updateClock();
     pollHardware();
-    pollTimer_.start(4000);
+    pollTimer_.start(15000);
+}
+
+void SystemTelemetry::discoverBattery() {
+    QDir dir(QStringLiteral("/sys/class/power_supply"));
+    const auto bats = dir.entryList(QStringList{"BAT*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (!bats.isEmpty()) {
+        batteryBasePath_ = dir.absoluteFilePath(bats.first());
+        hasBattery_ = true;
+    } else {
+        batteryBasePath_.clear();
+        hasBattery_ = false;
+    }
+}
+
+void SystemTelemetry::onNmPropsChanged(const QString& iface, const QVariantMap& changed, const QStringList&) {
+    if (iface != QStringLiteral("org.freedesktop.NetworkManager")) return;
+    if (changed.contains(QStringLiteral("PrimaryConnection")) ||
+        changed.contains(QStringLiteral("State")) ||
+        changed.contains(QStringLiteral("WirelessEnabled"))) {
+        pollWifiAsync();
+    }
+}
+
+void SystemTelemetry::onMprisPropsChanged(const QString& iface, const QVariantMap&, const QStringList&) {
+    if (iface == QStringLiteral("org.mpris.MediaPlayer2.Player")) {
+        mprisDebounce_.start();
+    }
+}
+
+void SystemTelemetry::onDbusNameOwnerChanged(const QString& name, const QString&, const QString&) {
+    if (name.startsWith(QStringLiteral("org.mpris.MediaPlayer2."))) {
+        mprisDebounce_.start();
+    }
 }
 
 void SystemTelemetry::updateClock() {
     const QDateTime now = QDateTime::currentDateTime();
-    clockText_ = now.toString(QStringLiteral("HH:mm"));
-    dateText_ = now.toString(QStringLiteral("dddd, dd MMMM"));
-    emit clockChanged();
+    const QString nextClock = now.toString(QStringLiteral("HH:mm"));
+    const QString nextDate = now.toString(QStringLiteral("dddd, dd MMMM"));
+    if (nextClock != clockText_ || nextDate != dateText_) {
+        clockText_ = nextClock;
+        dateText_ = nextDate;
+        emit clockChanged();
+    }
 
     const int msToNextMinute = (60 - now.time().second()) * 1000 - now.time().msec() + 50;
     clockTimer_.setSingleShot(true);
@@ -31,169 +115,241 @@ void SystemTelemetry::updateClock() {
 
 void SystemTelemetry::pollHardware() {
     pollBattery();
-    pollWifiDBus();
-    pollMprisDBus();
-    emit telemetryChanged();
+    pollWifiAsync();
+    pollMprisAsync();
 }
 
 void SystemTelemetry::pollBattery() {
-    QDir dir(QStringLiteral("/sys/class/power_supply"));
-    const auto bats = dir.entryList(QStringList{"BAT*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    if (bats.isEmpty()) {
-        hasBattery_ = false;
-        return;
-    }
+    if (batteryBasePath_.isEmpty()) return;
 
-    const QString base = dir.absoluteFilePath(bats.first());
-    QFile capFile(base + "/capacity");
-    QFile stFile(base + "/status");
+    QFile capFile(batteryBasePath_ + QStringLiteral("/capacity"));
+    QFile stFile(batteryBasePath_ + QStringLiteral("/status"));
     if (!capFile.open(QIODevice::ReadOnly) || !stFile.open(QIODevice::ReadOnly)) return;
 
-    hasBattery_ = true;
-    batteryPercent_ = capFile.readAll().trimmed().toInt();
+    const int nextPct = capFile.readAll().trimmed().toInt();
     const QString st = QString::fromUtf8(stFile.readAll().trimmed());
-    batteryCharging_ = (st == "Charging" || st == "Full");
+    const bool nextCharging = (st == QStringLiteral("Charging") || st == QStringLiteral("Full"));
+
+    const bool changed = (!hasBattery_ || nextPct != batteryPercent_ || nextCharging != batteryCharging_);
+    hasBattery_ = true;
+    batteryPercent_ = nextPct;
+    batteryCharging_ = nextCharging;
+    if (changed) emit telemetryChanged();
 
     if (batteryCharging_) {
         warned20_ = false;
         warned10_ = false;
+        suspended5_ = false;
         return;
     }
 
-    if (batteryPercent_ <= 5) {
-        sendNotification("Battery Critical (5%)", "Suspending to protect your work...", 2);
+    if (batteryPercent_ <= 5 && !suspended5_) {
+        suspended5_ = true;
+        sendNotification(QStringLiteral("Battery Critical (5%)"),
+                         QStringLiteral("Suspending to protect your work..."), 2);
         QTimer::singleShot(3000, this, &SystemTelemetry::suspendSystem);
     } else if (batteryPercent_ <= 10 && !warned10_) {
         warned10_ = true;
         warned20_ = true;
-        sendNotification(QString("Battery Very Low (%1%)").arg(batteryPercent_), "Plug in your charger soon.", 2);
+        sendNotification(QString("Battery Very Low (%1%)").arg(batteryPercent_),
+                         QStringLiteral("Plug in your charger soon."), 2);
     } else if (batteryPercent_ <= 20 && !warned20_) {
         warned20_ = true;
         if (caffeine_) toggleCaffeine();
-        sendNotification(QString("Battery Low (%1%)").arg(batteryPercent_), "Consider connecting power.", 1);
+        sendNotification(QString("Battery Low (%1%)").arg(batteryPercent_),
+                         QStringLiteral("Consider connecting power."), 1);
     }
 }
 
-void SystemTelemetry::pollWifiDBus() {
-    QDBusInterface nm(
+void SystemTelemetry::pollWifiAsync() {
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.NetworkManager"),
         QStringLiteral("/org/freedesktop/NetworkManager"),
-        QStringLiteral("org.freedesktop.NetworkManager"),
-        QDBusConnection::systemBus());
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    msg << QStringLiteral("org.freedesktop.NetworkManager")
+        << QStringLiteral("PrimaryConnection");
 
-    if (!nm.isValid()) {
-        wifiConnected_ = false;
-        wifiSsid_.clear();
-        return;
-    }
+    auto* w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w]() {
+        QDBusPendingReply<QDBusVariant> reply = *w;
+        w->deleteLater();
+        if (!reply.isValid()) {
+            if (wifiConnected_ || !wifiSsid_.isEmpty()) {
+                wifiConnected_ = false;
+                wifiSsid_.clear();
+                emit telemetryChanged();
+            }
+            return;
+        }
 
-    const auto primaryVar = nm.property("PrimaryConnection");
-    const auto primaryPath = primaryVar.value<QDBusObjectPath>().path();
-    if (primaryPath.isEmpty() || primaryPath == "/") {
-        wifiConnected_ = false;
-        wifiSsid_.clear();
-        return;
-    }
+        const QString primaryPath = reply.value().variant().value<QDBusObjectPath>().path();
+        if (primaryPath.isEmpty() || primaryPath == QStringLiteral("/")) {
+            if (wifiConnected_ || !wifiSsid_.isEmpty()) {
+                wifiConnected_ = false;
+                wifiSsid_.clear();
+                emit telemetryChanged();
+            }
+            return;
+        }
 
-    QDBusInterface activeConn(
-        QStringLiteral("org.freedesktop.NetworkManager"),
-        primaryPath,
-        QStringLiteral("org.freedesktop.NetworkManager.Connection.Active"),
-        QDBusConnection::systemBus());
+        auto idMsg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.NetworkManager"),
+            primaryPath,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("Get"));
+        idMsg << QStringLiteral("org.freedesktop.NetworkManager.Connection.Active")
+              << QStringLiteral("Id");
 
-    wifiConnected_ = activeConn.isValid();
-    wifiSsid_ = activeConn.property("Id").toString().left(12);
+        auto* iw = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(idMsg), this);
+        connect(iw, &QDBusPendingCallWatcher::finished, this, [this, iw]() {
+            QDBusPendingReply<QDBusVariant> idReply = *iw;
+            iw->deleteLater();
+            const bool nextConn = idReply.isValid();
+            const QString nextSsid = nextConn ? idReply.value().variant().toString().left(12) : QString();
+            if (nextConn != wifiConnected_ || nextSsid != wifiSsid_) {
+                wifiConnected_ = nextConn;
+                wifiSsid_ = nextSsid;
+                emit telemetryChanged();
+            }
+        });
+    });
 }
 
-void SystemTelemetry::pollMprisDBus() {
-    auto bus = QDBusConnection::sessionBus();
-    auto* iface = bus.interface();
-    if (!iface) return;
+void SystemTelemetry::pollMprisAsync() {
+    auto msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("ListNames"));
 
-    const auto services = iface->registeredServiceNames().value();
-    QString foundSvc;
-    QString foundTitle;
-    bool foundPlaying = false;
+    const quint64 gen = ++mprisGen_;
+    auto* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, gen]() {
+        QDBusPendingReply<QStringList> reply = *w;
+        w->deleteLater();
+        if (gen != mprisGen_ || !reply.isValid()) return;
 
-    for (const QString& svc : services) {
-        if (!svc.startsWith(QStringLiteral("org.mpris.MediaPlayer2."))) continue;
-        QDBusInterface player(
-            svc,
-            QStringLiteral("/org/mpris/MediaPlayer2"),
-            QStringLiteral("org.mpris.MediaPlayer2.Player"),
-            bus);
-        if (!player.isValid()) continue;
+        QStringList players;
+        for (const QString& svc : reply.value()) {
+            if (svc.startsWith(QStringLiteral("org.mpris.MediaPlayer2."))) {
+                players.push_back(svc);
+            }
+        }
 
-        const QString st = player.property("PlaybackStatus").toString();
-        if (st != "Playing" && st != "Paused") continue;
+        if (players.isEmpty()) {
+            if (!mprisService_.isEmpty() || !mediaTitle_.isEmpty() || mediaPlaying_) {
+                mprisService_.clear();
+                mediaTitle_.clear();
+                mediaPlaying_ = false;
+                emit telemetryChanged();
+            }
+            return;
+        }
 
-        const QVariantMap meta = player.property("Metadata").toMap();
-        QString title = meta.value(QStringLiteral("xesam:title")).toString().trimmed();
-        if (title.size() > 22) title = title.left(21) + QStringLiteral("…");
+        mprisCandSvc_.clear();
+        mprisCandTitle_.clear();
+        mprisCandPlaying_ = false;
+        mprisPending_ = players.size();
 
-        foundSvc = svc;
-        foundTitle = title;
-        foundPlaying = (st == "Playing");
-        if (foundPlaying) break;
-    }
+        for (const QString& svc : players) {
+            auto pmsg = QDBusMessage::createMethodCall(
+                svc,
+                QStringLiteral("/org/mpris/MediaPlayer2"),
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("GetAll"));
+            pmsg << QStringLiteral("org.mpris.MediaPlayer2.Player");
 
-    mprisService_ = foundSvc;
-    mediaTitle_ = foundTitle;
-    mediaPlaying_ = foundPlaying;
+            auto* pw = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(pmsg), this);
+            connect(pw, &QDBusPendingCallWatcher::finished, this, [this, pw, svc, gen]() {
+                QDBusPendingReply<QVariantMap> preply = *pw;
+                pw->deleteLater();
+                if (gen != mprisGen_) return;
+
+                if (preply.isValid()) {
+                    const QVariantMap props = preply.value();
+                    const QString st = props.value(QStringLiteral("PlaybackStatus")).toString();
+                    if (st == QStringLiteral("Playing") || st == QStringLiteral("Paused")) {
+                        const bool isPlaying = (st == QStringLiteral("Playing"));
+                        const QVariantMap meta = extractVariantMap(props.value(QStringLiteral("Metadata")));
+                        QString title = meta.value(QStringLiteral("xesam:title")).toString().trimmed();
+                        if (title.size() > 22) title = title.left(21) + QStringLiteral("…");
+
+                        if (isPlaying || mprisCandSvc_.isEmpty()) {
+                            if (!mprisCandPlaying_ || isPlaying) {
+                                mprisCandSvc_ = svc;
+                                mprisCandTitle_ = title;
+                                mprisCandPlaying_ = isPlaying;
+                            }
+                        }
+                    }
+                }
+
+                if (--mprisPending_ <= 0) {
+                    if (mprisCandSvc_ != mprisService_ ||
+                        mprisCandTitle_ != mediaTitle_ ||
+                        mprisCandPlaying_ != mediaPlaying_) {
+                        mprisService_ = mprisCandSvc_;
+                        mediaTitle_ = mprisCandTitle_;
+                        mediaPlaying_ = mprisCandPlaying_;
+                        emit telemetryChanged();
+                    }
+                }
+            });
+        }
+    });
 }
 
 void SystemTelemetry::mediaPlayPause() {
     if (mprisService_.isEmpty()) return;
-    QDBusInterface player(
+    auto msg = QDBusMessage::createMethodCall(
         mprisService_,
         QStringLiteral("/org/mpris/MediaPlayer2"),
         QStringLiteral("org.mpris.MediaPlayer2.Player"),
-        QDBusConnection::sessionBus());
-    player.asyncCall(QStringLiteral("PlayPause"));
-    QTimer::singleShot(160, this, &SystemTelemetry::pollHardware);
+        QStringLiteral("PlayPause"));
+    QDBusConnection::sessionBus().asyncCall(msg);
+    mprisDebounce_.start();
 }
 
 void SystemTelemetry::mediaNext() {
     if (mprisService_.isEmpty()) return;
-    QDBusInterface player(
+    auto msg = QDBusMessage::createMethodCall(
         mprisService_,
         QStringLiteral("/org/mpris/MediaPlayer2"),
         QStringLiteral("org.mpris.MediaPlayer2.Player"),
-        QDBusConnection::sessionBus());
-    player.asyncCall(QStringLiteral("Next"));
-    QTimer::singleShot(160, this, &SystemTelemetry::pollHardware);
+        QStringLiteral("Next"));
+    QDBusConnection::sessionBus().asyncCall(msg);
+    mprisDebounce_.start();
 }
 
 void SystemTelemetry::toggleCaffeine() {
-    QDBusInterface sd(
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.systemd1"),
         QStringLiteral("/org/freedesktop/systemd1"),
         QStringLiteral("org.freedesktop.systemd1.Manager"),
-        QDBusConnection::sessionBus());
+        caffeine_ ? QStringLiteral("StartUnit") : QStringLiteral("StopUnit"));
+    msg << QStringLiteral("refraction-idle.service") << QStringLiteral("replace");
+    QDBusConnection::sessionBus().asyncCall(msg);
 
+    caffeine_ = !caffeine_;
     if (caffeine_) {
-        if (sd.isValid()) {
-            sd.asyncCall(QStringLiteral("StartUnit"), QStringLiteral("refraction-idle.service"), QStringLiteral("replace"));
-        }
-        caffeine_ = false;
-        sendNotification("Keep-Awake Off", "Auto-lock resumed.", 0);
+        sendNotification(QStringLiteral("Keep-Awake On"),
+                         QStringLiteral("Screen will stay awake during study."), 0);
     } else {
-        if (sd.isValid()) {
-            sd.asyncCall(QStringLiteral("StopUnit"), QStringLiteral("refraction-idle.service"), QStringLiteral("replace"));
-        }
-        caffeine_ = true;
-        sendNotification("Keep-Awake On", "Screen will stay awake during study.", 0);
+        sendNotification(QStringLiteral("Keep-Awake Off"),
+                         QStringLiteral("Auto-lock resumed."), 0);
     }
     emit telemetryChanged();
 }
 
 void SystemTelemetry::suspendSystem() {
-    QDBusInterface login1(
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.login1"),
         QStringLiteral("/org/freedesktop/login1"),
         QStringLiteral("org.freedesktop.login1.Manager"),
-        QDBusConnection::systemBus());
-    login1.asyncCall(QStringLiteral("Suspend"), false);
+        QStringLiteral("Suspend"));
+    msg << false;
+    QDBusConnection::systemBus().asyncCall(msg);
 }
 
 void SystemTelemetry::launchDetached(const QString& program, const QStringList& args) {
@@ -201,23 +357,20 @@ void SystemTelemetry::launchDetached(const QString& program, const QStringList& 
 }
 
 void SystemTelemetry::sendNotification(const QString& title, const QString& body, int urgency) {
-    QDBusInterface notif(
+    QVariantMap hints;
+    hints.insert(QStringLiteral("urgency"), static_cast<uchar>(urgency));
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.Notifications"),
         QStringLiteral("/org/freedesktop/Notifications"),
         QStringLiteral("org.freedesktop.Notifications"),
-        QDBusConnection::sessionBus());
-    if (!notif.isValid()) return;
-
-    QVariantMap hints;
-    hints.insert(QStringLiteral("urgency"), static_cast<uchar>(urgency));
-    notif.asyncCall(
-        QStringLiteral("Notify"),
-        QStringLiteral("Refraction OS"),
-        static_cast<uint>(0),
-        QString(),
-        title,
-        body,
-        QStringList(),
-        hints,
-        3500);
+        QStringLiteral("Notify"));
+    msg << QStringLiteral("Refraction OS")
+        << static_cast<uint>(0)
+        << QString()
+        << title
+        << body
+        << QStringList()
+        << hints
+        << 3500;
+    QDBusConnection::sessionBus().asyncCall(msg);
 }
