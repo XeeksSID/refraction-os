@@ -5,7 +5,7 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.2"
+export OS_VER="2.9.6.3"
 export SHELL_DEB_VER="2.9.6"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -23,7 +23,6 @@ for arg in "$@"; do
 done
 export MODE_FLAG UNLOCK_BOOT
 
-# Resolve primary non-root user on installed systems
 USER_NAME="${REFRACTION_USER:-}"
 if [ -z "$USER_NAME" ] && [ "$MODE_FLAG" = "ota" ]; then
   USER_NAME=$(awk -F: '$3 >= 1000 && $3 < 65000 && $6 ~ /^\/home\// { print $1; exit }' /etc/passwd || true)
@@ -34,17 +33,17 @@ if [ -z "$USER_HOME" ] && [ -n "$USER_NAME" ]; then
 fi
 export USER_NAME USER_HOME
 
-# Load local machine policy if present (never overwritten by OTA)
+# Default BOOT_LOCKED=true on OTA so experience updates NEVER alter GRUB/Plymouth/initramfs
 mkdir -p /etc/refraction /var/backups/refraction /usr/local/sbin
 MACHINE_CONF="/etc/refraction/machine.conf"
 if [ ! -f "$MACHINE_CONF" ] && [ "$MODE_FLAG" = "ota" ]; then
   cat << 'EOF' > "$MACHINE_CONF"
 CHANNEL=stable
-BOOT_LOCKED=false
+BOOT_LOCKED=true
 EOF
 fi
 CHANNEL="stable"
-BOOT_LOCKED="false"
+BOOT_LOCKED="true"
 if [ -f "$MACHINE_CONF" ]; then
   # shellcheck disable=SC1090
   source "$MACHINE_CONF"
@@ -53,7 +52,6 @@ export CHANNEL BOOT_LOCKED MACHINE_CONF
 
 echo "=== [Refraction OS v${OS_VER}] Unified Apply (mode=${MODE_FLAG}, channel=${CHANNEL}, boot_locked=${BOOT_LOCKED}) ==="
 
-# Atomic config backup + instant rollback helper before modifying a live laptop
 cat << 'EOF' > /usr/local/sbin/refraction-rollback
 #!/bin/bash
 set -euo pipefail
@@ -74,12 +72,9 @@ if [ "$MODE_FLAG" = "ota" ]; then
   for p in \
     /etc/skel/.config \
     /etc/systemd/user \
-    /etc/default/grub.d/99-refraction-boot.cfg \
-    /etc/sysctl.d/99-refraction-perf.conf \
-    /etc/tlp.d/99-refraction-snappy.conf \
-    /etc/udev/rules.d/60-refraction-hdd-scheduler.rules \
     /etc/refraction/version \
-    /usr/local/bin; do
+    /usr/local/bin \
+    /usr/local/lib/refraction/refraction-studio.py; do
     [ -e "$p" ] && BACKUP_ITEMS+=("${p#/}")
   done
   if [ -n "$USER_HOME" ] && [ -d "$USER_HOME/.config" ]; then
@@ -94,7 +89,6 @@ if [ "$MODE_FLAG" = "ota" ]; then
   fi
 fi
 
-# Execute the 3 isolated layers in order
 bash "$SCRIPT_DIR/01-core-os.sh"
 bash "$SCRIPT_DIR/02-hardware-adapt.sh"
 bash "$SCRIPT_DIR/03-boot-policy.sh"
