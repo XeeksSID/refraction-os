@@ -4,6 +4,10 @@ import QtQuick.Window
 QtObject {
     id: root
 
+    function isOpen(w) {
+        return w.shown !== undefined ? (w.visible && w.shown) : w.visible
+    }
+
     function closeAllOverlays() {
         audioFlyout.closeFlyout()
         controlCenter.closePanel()
@@ -33,15 +37,15 @@ QtObject {
 
     property TopIsland topIsland: TopIsland {
         id: topBar
-        flyoutOpen: audioFlyout.visible
-        controlOpen: controlCenter.visible
+        flyoutOpen: root.isOpen(audioFlyout)
+        controlOpen: root.isOpen(controlCenter)
         onToggleAudioFlyout: {
-            const wasOpen = audioFlyout.visible
+            const wasOpen = root.isOpen(audioFlyout)
             root.closeAllOverlays()
             if (!wasOpen) audioFlyout.openFlyout()
         }
         onToggleControlCenter: {
-            const wasOpen = controlCenter.visible
+            const wasOpen = root.isOpen(controlCenter)
             root.closeAllOverlays()
             if (!wasOpen) controlCenter.openPanel()
         }
@@ -68,7 +72,7 @@ QtObject {
         id: dockBar
         peekOpen: peekWindow.visible
         pointerInPeek: peekWindow.pointerInside
-        contextMenuOpen: dockMenu.visible || startMenu.visible
+        contextMenuOpen: root.isOpen(dockMenu) || root.isOpen(startMenu)
         activePeekKey: peekWindow.currentItem ? peekWindow.currentItem.key : ""
 
         onOpenPeekRequested: (itemData, screenCenterX) => peekWindow.openFor(itemData, screenCenterX)
@@ -104,31 +108,31 @@ QtObject {
         target: ShellIpc
         function onCommandReceived(cmd) {
             if (cmd === "toggle-start") {
-                const wasOpen = startMenu.visible
+                const wasOpen = root.isOpen(startMenu)
                 root.closeAllOverlays()
                 if (!wasOpen) startMenu.openMenu()
             } else if (cmd === "toggle-spotlight") {
-                const wasOpen = spotlight.visible
+                const wasOpen = root.isOpen(spotlight)
                 root.closeAllOverlays()
                 if (!wasOpen) spotlight.openSpotlight()
             } else if (cmd === "toggle-taskview") {
-                const wasOpen = taskView.visible
+                const wasOpen = root.isOpen(taskView)
                 root.closeAllOverlays()
                 if (!wasOpen) taskView.openTaskView()
             } else if (cmd === "toggle-power") {
-                const wasOpen = powerOverlay.visible
+                const wasOpen = root.isOpen(powerOverlay)
                 root.closeAllOverlays()
                 if (!wasOpen) powerOverlay.openPower()
             } else if (cmd === "toggle-sysmon") {
-                const wasOpen = taskManager.visible
+                const wasOpen = root.isOpen(taskManager)
                 root.closeAllOverlays()
                 if (!wasOpen) taskManager.openMonitor()
             } else if (cmd === "toggle-clipboard") {
-                const wasOpen = clipboardPopup.visible
+                const wasOpen = root.isOpen(clipboardPopup)
                 root.closeAllOverlays()
                 if (!wasOpen) clipboardPopup.openClipboard()
             } else if (cmd === "toggle-control") {
-                const wasOpen = controlCenter.visible
+                const wasOpen = root.isOpen(controlCenter)
                 root.closeAllOverlays()
                 if (!wasOpen) controlCenter.openPanel()
             } else if (cmd === "close-overlays") {
@@ -160,6 +164,7 @@ QtObject {
         }
     }
 
+    // macOS 27 Hardware OSD HUD (unmaps automatically when idle — zero GPU overdraw)
     property Window osdWindow: Window {
         id: osd
         width: 256
@@ -177,25 +182,45 @@ QtObject {
         property bool muted: false
         property bool shown: false
 
-        Component.onCompleted: {
-            Layer.configure(osd, "overlay", false, true, false, false, 0, 0, 84, 0, 0, "none", "refraction-osd")
-            Layer.setClickThrough(osd, true)
-            osd.visible = true
+        Timer {
+            id: showFrameTimer
+            interval: 16
+            onTriggered: osd.shown = true
         }
 
         Timer {
             id: hideTimer
-            interval: 1350
-            onTriggered: osd.shown = false
+            interval: 1250
+            onTriggered: {
+                osd.shown = false
+                unmapTimer.restart()
+            }
+        }
+
+        Timer {
+            id: unmapTimer
+            interval: 170
+            onTriggered: {
+                if (!osd.shown) osd.visible = false
+            }
         }
 
         Connections {
             target: ShellIpc
             function onOsdTriggered(k, p, m) {
+                unmapTimer.stop()
                 osd.kind = k
                 osd.pct = p
                 osd.muted = m
-                osd.shown = true
+                if (!osd.visible) {
+                    Layer.configure(osd, "overlay", false, true, false, false, 0, 0, 74, 0, 0, "none", "refraction-osd")
+                    Layer.setClickThrough(osd, true)
+                    osd.shown = false
+                    osd.visible = true
+                    showFrameTimer.restart()
+                } else {
+                    osd.shown = true
+                }
                 hideTimer.restart()
             }
         }
@@ -203,17 +228,50 @@ QtObject {
         Rectangle {
             anchors.centerIn: parent
             width: 248
-            height: 48
+            height: 46
             radius: 14
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
             opacity: osd.shown ? 1.0 : 0.0
+            scale: osd.shown ? 1.0 : 0.95
+
             transform: Translate {
                 y: osd.shown ? 0 : 8
-                Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+                Behavior on y {
+                    NumberAnimation {
+                        duration: osd.shown ? 200 : 145
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                    }
+                }
             }
-            Behavior on opacity { NumberAnimation { duration: osd.shown ? Theme.durEnter : Theme.durExit; easing.type: osd.shown ? Easing.OutQuint : Easing.InCubic } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: osd.shown ? 200 : 145
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: osd.shown ? 170 : 140
+                    easing.type: osd.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 13
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.36) : Qt.rgba(1.0, 1.0, 1.0, 0.12)
+                    }
+                    GradientStop { position: 0.42; color: Qt.rgba(1.0, 1.0, 1.0, 0.0) }
+                }
+            }
 
             Row {
                 anchors.fill: parent
@@ -244,7 +302,7 @@ QtObject {
                         height: parent.height
                         radius: 3
                         color: Theme.accent
-                        Behavior on width { NumberAnimation { duration: Theme.durMicro; easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
                     }
                 }
 
