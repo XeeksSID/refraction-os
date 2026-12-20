@@ -5,7 +5,7 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.11"
+export OS_VER="2.9.6.12"
 export SHELL_DEB_VER="2.9.6.11"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
@@ -94,13 +94,13 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# Unconditional 16px Cursor Lock + macOS Wayfire Zoom/Sigmoid Compositor Curves
-# (Pure Bash + awk — stops Qt6 DesktopSurface & GTK portals reverting to 24px)
+# Unconditional 16px Cursor Lock (Wayfire + Shell + GTK + XWayland + Browsers)
+# + macOS Wayfire Zoom/Sigmoid Compositor Curves
 # ==============================================================================
-echo "==> Locking ${CURSOR_PX}px cursor unconditionally & applying macOS Wayfire animations..."
+echo "==> Locking ${CURSOR_PX}px cursor across OS & browsers + applying macOS Wayfire animations..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
-# 1. System-wide PAM & systemd --user defaults (prevents any service inheriting 24)
+# 1. System-wide PAM & systemd --user defaults
 sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
 printf 'XCURSOR_THEME=Bibata-Modern-Classic\nXCURSOR_SIZE=%s\n' "${CURSOR_PX}" >> /etc/environment
 
@@ -120,7 +120,7 @@ Environment=XCURSOR_THEME=Bibata-Modern-Classic
 Environment=XCURSOR_SIZE=${CURSOR_PX}
 EOF
 
-# 2. GSettings Schema + Live Theme & Session Scripts (unconditional export, no :- fallback)
+# 2. GSettings Schema, Theme & Session Scripts
 if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
   sed -i "s/^cursor-size=.*/cursor-size=${CURSOR_PX}/" /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
   glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
@@ -146,11 +146,42 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
   fi
 fi
 
+# 3. Lock Cursor Inside Browser & XWayland Wrappers (Fixes Lazy XWayland & Chromium Fallback)
+patch_browser_wrapper() {
+  local F="$1"
+  [ -f "$F" ] || return 0
+  local TMP
+  TMP=$(mktemp "${F}.XXXXXX")
+  awk -v cpx="${CURSOR_PX}" '
+    /# refraction-cursor-lock/ { next }
+    NR == 1 {
+      print
+      print "export XCURSOR_THEME=Bibata-Modern-Classic # refraction-cursor-lock"
+      print "export XCURSOR_SIZE=" cpx " # refraction-cursor-lock"
+      next
+    }
+    /microsoft-edge-stable|sumatrapdf/ {
+      print "[ -f \"$HOME/.Xresources\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"$HOME/.Xresources\" >/dev/null 2>&1 || true # refraction-cursor-lock"
+    }
+    { print }
+  ' "$F" > "$TMP"
+  mv -f "$TMP" "$F"
+  chmod 755 "$F"
+}
+
+for wrapper in \
+  /usr/local/bin/refraction-brave \
+  /usr/local/bin/refraction-edge \
+  /usr/local/bin/refraction-gemini \
+  /usr/local/bin/refraction-pdf; do
+  patch_browser_wrapper "$wrapper"
+done
+
 for gtkver in gtk-3.0 gtk-4.0; do
   [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
 done
 
-# 3. Sync Cursor (16px) + macOS Wayfire Zoom/Sigmoid Curves (updates & inserts missing keys)
+# 4. Sync Cursor (16px) + macOS Wayfire Zoom/Sigmoid Curves for Skel & Real Users
 sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
@@ -159,6 +190,9 @@ sync_home_cursor_and_motion() {
   for gtkver in gtk-3.0 gtk-4.0; do
     [ -f "$H/.config/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "$H/.config/$gtkver/settings.ini"
   done
+
+  mkdir -p "$H/.icons/default"
+  printf '[Icon Theme]\nInherits=Bibata-Modern-Classic\n' > "$H/.icons/default/index.theme"
 
   if [ -f "$H/.config/wayfire.ini" ]; then
     local WF_TMP
@@ -211,7 +245,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
     sync_home_cursor_and_motion "$uhome"
     chown "$uname:$uname" "$uhome/.Xresources" "$uhome/.bash_profile" "$uhome/.config/wayfire.ini" 2>/dev/null || true
-    chown -R "$uname:$uname" "$uhome/.config/gtk-3.0" "$uhome/.config/gtk-4.0" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.config/gtk-3.0" "$uhome/.config/gtk-4.0" "$uhome/.icons" 2>/dev/null || true
 
     if [ -d "/run/user/$uid" ]; then
       LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
