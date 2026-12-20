@@ -1,11 +1,11 @@
 {
-  "version": "3.0.0",
-  "title": "Refraction OS 3.0.0 — macOS 27 Liquid Glass, Zero-Stutter C++20 Shell & Native Wi-Fi/BT",
+  "version": "3.0.1",
+  "title": "Refraction OS 3.0.1 (Beta) — System-Wide Traffic Lights, Maximize Fix & macOS Spring Physics",
   "requires_reboot": false,
   "changelog": [
-    "Official Refraction OS 3.0.0 stable release unifying the C++20/Qt6 GPU desktop shell, Liquid Glass connectivity suite, and ISO pipeline",
-    "macOS 27 Golden Gate Liquid Glass UI: 48px GPU-wave Dock with launch bounce, 28px Dynamic Island, unclipped 4-row Start Menu, Focus Card & live Glass Clarity slider",
-    "Native C++20/Qt6 Wi-Fi & Bluetooth flyouts with Windows 11 parity (Bluetooth battery %, Trusted auto-connect, Wi-Fi band badges, Properties & Hidden Networks)",
-    "Full macOS animation physics (BezierSpline sheets, Wayfire zoom + sigmoid curves), unconditional 16px Bibata cursor lock, async zero-stutter D-Bus telemetry & hardware-adaptive HDD/SSD tuning"
+    "Enabled zero-ribbon macOS traffic lights across Brave, Edge, Gemini (GTK system_theme=1 + custom_chrome_frame=true) & GTK3/4 apps with group-hover symbols",
+    "Fixed Gemini & SumatraPDF maximized button loss (WaylandWindowDecorations, ShowCaption=true & wider 680px TopIsland hover sensor with 11px traffic lights)",
+    "Upgraded Dock & TopIsland Intellihide to velocity-preserving SpringAnimation, added gliding selection pill to Spotlight, rubber-band overscroll to Task Manager/Clipboard & 3-finger Wayfire trackpad gestures",
+    "Added systemd-coredump disable (prevents HDD crash freezes), Multi-Gen LRU (lru_gen) memory tuning & Nice=+5 browser priority isolation"
   ]
 }
