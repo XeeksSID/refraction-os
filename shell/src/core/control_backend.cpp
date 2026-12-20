@@ -1,6 +1,9 @@
 #include "core/control_backend.hpp"
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDir>
 #include <QFile>
@@ -16,9 +19,29 @@
 ControlBackend::ControlBackend(QObject* parent) : QObject(parent) {
     discoverHardware();
     readThemeNightLight();
+
+    // Instant push updates from NetworkManager & BlueZ (zero blocking D-Bus)
+    QDBusConnection::systemBus().connect(
+        QStringLiteral("org.freedesktop.NetworkManager"),
+        QStringLiteral("/org/freedesktop/NetworkManager"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("PropertiesChanged"),
+        this,
+        SLOT(onNmPropsChanged(QString,QVariantMap,QStringList)));
+
+    if (!btAdapterPath_.isEmpty()) {
+        QDBusConnection::systemBus().connect(
+            QStringLiteral("org.bluez"),
+            btAdapterPath_,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("PropertiesChanged"),
+            this,
+            SLOT(onBtPropsChanged(QString,QVariantMap,QStringList)));
+    }
+
     pollStates();
 
-    pollTimer_.setInterval(4000);
+    pollTimer_.setInterval(15000);
     connect(&pollTimer_, &QTimer::timeout, this, &ControlBackend::pollStates);
     pollTimer_.start();
 }
@@ -41,17 +64,44 @@ void ControlBackend::discoverHardware() {
     }
 }
 
+void ControlBackend::onNmPropsChanged(const QString& iface, const QVariantMap& props, const QStringList&) {
+    if (iface != QStringLiteral("org.freedesktop.NetworkManager")) return;
+    if (props.contains(QStringLiteral("WirelessEnabled"))) {
+        const bool next = props.value(QStringLiteral("WirelessEnabled")).toBool();
+        if (next != wifiEnabled_) {
+            wifiEnabled_ = next;
+            emit changed();
+        }
+    }
+}
+
+void ControlBackend::onBtPropsChanged(const QString& iface, const QVariantMap& props, const QStringList&) {
+    if (iface != QStringLiteral("org.bluez.Adapter1")) return;
+    if (props.contains(QStringLiteral("Powered"))) {
+        const bool next = props.value(QStringLiteral("Powered")).toBool();
+        if (next != bluetoothEnabled_) {
+            bluetoothEnabled_ = next;
+            emit changed();
+        }
+    }
+}
+
 void ControlBackend::refresh() {
     pollStates();
 }
 
-void ControlBackend::readBrightness() {
-    if (backlightDir_.isEmpty()) return;
+bool ControlBackend::readBrightness() {
+    if (backlightDir_.isEmpty()) return false;
     QFile bf(backlightDir_ + QStringLiteral("/brightness"));
     if (bf.open(QIODevice::ReadOnly)) {
         const int cur = bf.readAll().trimmed().toInt();
-        brightness_ = std::clamp(static_cast<int>(std::lround(100.0 * cur / maxBrightness_)), 5, 100);
+        const int next = std::clamp(static_cast<int>(std::lround(100.0 * cur / maxBrightness_)), 5, 100);
+        if (next != brightness_) {
+            brightness_ = next;
+            return true;
+        }
     }
+    return false;
 }
 
 void ControlBackend::readThemeNightLight() {
@@ -212,29 +262,53 @@ void ControlBackend::toggleAppearance() {
 }
 
 void ControlBackend::pollStates() {
-    readBrightness();
+    if (readBrightness()) {
+        emit changed();
+    }
 
-    QDBusInterface nm(
+    // Async NetworkManager WirelessEnabled read (zero UI thread blocking)
+    auto nmMsg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.NetworkManager"),
         QStringLiteral("/org/freedesktop/NetworkManager"),
-        QStringLiteral("org.freedesktop.NetworkManager"),
-        QDBusConnection::systemBus());
-    if (nm.isValid()) {
-        wifiEnabled_ = nm.property("WirelessEnabled").toBool();
-    }
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    nmMsg << QStringLiteral("org.freedesktop.NetworkManager")
+          << QStringLiteral("WirelessEnabled");
 
+    auto* nw = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(nmMsg), this);
+    connect(nw, &QDBusPendingCallWatcher::finished, this, [this, nw]() {
+        QDBusPendingReply<QDBusVariant> reply = *nw;
+        nw->deleteLater();
+        if (!reply.isValid()) return;
+        const bool next = reply.value().variant().toBool();
+        if (next != wifiEnabled_) {
+            wifiEnabled_ = next;
+            emit changed();
+        }
+    });
+
+    // Async BlueZ Powered read
     if (!btAdapterPath_.isEmpty()) {
-        QDBusInterface bt(
+        auto btMsg = QDBusMessage::createMethodCall(
             QStringLiteral("org.bluez"),
             btAdapterPath_,
-            QStringLiteral("org.bluez.Adapter1"),
-            QDBusConnection::systemBus());
-        if (bt.isValid()) {
-            bluetoothEnabled_ = bt.property("Powered").toBool();
-        }
-    }
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("Get"));
+        btMsg << QStringLiteral("org.bluez.Adapter1")
+              << QStringLiteral("Powered");
 
-    emit changed();
+        auto* bw = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(btMsg), this);
+        connect(bw, &QDBusPendingCallWatcher::finished, this, [this, bw]() {
+            QDBusPendingReply<QDBusVariant> reply = *bw;
+            bw->deleteLater();
+            if (!reply.isValid()) return;
+            const bool next = reply.value().variant().toBool();
+            if (next != bluetoothEnabled_) {
+                bluetoothEnabled_ = next;
+                emit changed();
+            }
+        });
+    }
 }
 
 void ControlBackend::setBrightness(int percent) {
@@ -265,42 +339,39 @@ void ControlBackend::adjustBrightness(int deltaPercent) {
 
 void ControlBackend::toggleWifi() {
     const bool next = !wifiEnabled_;
-    QDBusInterface props(
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.NetworkManager"),
         QStringLiteral("/org/freedesktop/NetworkManager"),
         QStringLiteral("org.freedesktop.DBus.Properties"),
-        QDBusConnection::systemBus());
-    if (props.isValid()) {
-        props.asyncCall(QStringLiteral("Set"),
-                        QStringLiteral("org.freedesktop.NetworkManager"),
-                        QStringLiteral("WirelessEnabled"),
-                        QVariant::fromValue(QDBusVariant(next)));
-    }
+        QStringLiteral("Set"));
+    msg << QStringLiteral("org.freedesktop.NetworkManager")
+        << QStringLiteral("WirelessEnabled")
+        << QVariant::fromValue(QDBusVariant(next));
+    QDBusConnection::systemBus().asyncCall(msg);
+
     wifiEnabled_ = next;
     emit changed();
-    QTimer::singleShot(500, this, &ControlBackend::pollStates);
 }
 
 void ControlBackend::toggleBluetooth() {
     if (btAdapterPath_.isEmpty()) return;
     const bool next = !bluetoothEnabled_;
-    QDBusInterface props(
+    auto msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.bluez"),
         btAdapterPath_,
         QStringLiteral("org.freedesktop.DBus.Properties"),
-        QDBusConnection::systemBus());
-    if (props.isValid()) {
-        props.asyncCall(QStringLiteral("Set"),
-                        QStringLiteral("org.bluez.Adapter1"),
-                        QStringLiteral("Powered"),
-                        QVariant::fromValue(QDBusVariant(next)));
-    }
+        QStringLiteral("Set"));
+    msg << QStringLiteral("org.bluez.Adapter1")
+        << QStringLiteral("Powered")
+        << QVariant::fromValue(QDBusVariant(next));
+    QDBusConnection::systemBus().asyncCall(msg);
+
     bluetoothEnabled_ = next;
     emit changed();
-    QTimer::singleShot(450, this, &ControlBackend::pollStates);
 }
 
 void ControlBackend::toggleNightLight() {
+    readThemeNightLight();
     nightLight_ = !nightLight_;
     saveThemeNightLight(nightLight_);
     QProcess::startDetached(QStringLiteral("pkill"), {QStringLiteral("-x"), QStringLiteral("wlsunset")});
