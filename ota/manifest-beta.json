@@ -1,10 +1,10 @@
 {
-  "version": "2.9.6.7",
-  "title": "Refraction OS 2.9.6.7 (Beta) — Clean macOS Glass Dock Fix",
+  "version": "2.9.6.8",
+  "title": "Refraction OS 2.9.6.8 (Beta) — macOS 27 Golden Gate Liquid Glass",
   "requires_reboot": false,
   "changelog": [
-    "Removed the fake dark dashes beneath icons and the unblurred bottom-edge shadow artifact",
-    "Replaced the double-wireframe border with a single luminous frosted glass rim and soft upper Liquid Glass sheen",
-    "Adjusted Dock proportions (58px height, 16px squircle radius, 38px icons) to match authentic macOS geometry"
+    "Upgraded ThemeEngine across Control Center, Top Island, Start Menu, Spotlight & Focus Card to macOS 27 Golden Gate Liquid Glass",
+    "Mapped Refraction Studio Glass Opacity slider (60%–96%) into a live Clear-to-Tinted Liquid Glass clarity curve",
+    "Synced macOS Glass Dock with optical top-and-bottom specular rim lensing"
   ]
 }
