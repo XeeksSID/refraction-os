@@ -4,11 +4,11 @@ import QtQuick.Window
 Window {
     id: win
     width: 780
-    height: 48
+    height: 40
     minimumWidth: 780
     maximumWidth: 780
-    minimumHeight: 48
-    maximumHeight: 48
+    minimumHeight: 40
+    maximumHeight: 40
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -44,28 +44,12 @@ Window {
         return appId
     }
 
-    function resolveActiveLabel() {
-        if (!hasActiveWin) return ""
-        const appId = (Wayfire.activeWindow.appId || "").toLowerCase()
-        if (appId.indexOf("gemini") >= 0) return "Gemini"
-        if (appId.indexOf("brave") >= 0) return "Brave"
-        if (appId.indexOf("edge") >= 0 || appId.indexOf("msedge") >= 0) return "Edge"
-        if (appId.indexOf("sumatrapdf") >= 0) return "SumatraPDF"
-        if (appId.indexOf("evince") >= 0) return "PDF"
-        if (appId.indexOf("vlc") >= 0) return "VLC"
-        if (appId.indexOf("thunar") >= 0) return "Files"
-        if (appId.indexOf("studio") >= 0) return "Studio"
-        if (appId.indexOf("foot") >= 0) return "Terminal"
-        const raw = (Wayfire.activeWindow.appId || Wayfire.activeWindow.title || "App").split(".").pop()
-        return raw.length > 14 ? raw.substring(0, 13) + "…" : raw
-    }
-
     function syncInputRegion() {
         if (!win.visible) return
         if (!wantShow) {
-            Layer.setInputRect(win, Math.round((win.width - 280) / 2), 0, 280, 4)
+            Layer.setInputRect(win, Math.round((win.width - 260) / 2), 0, 260, 4)
         } else {
-            const pw = Math.max(240, Math.min(win.width, Math.ceil(pill.width) + 12))
+            const pw = Math.max(220, Math.min(win.width, Math.ceil(pill.width) + 12))
             const px = Math.max(0, Math.round((win.width - pw) / 2))
             Layer.setInputRect(win, px, 0, pw, win.height)
         }
@@ -143,14 +127,18 @@ Window {
             }
         }
 
-        GlassSurface {
+        // macOS 27 Whisper-Thin 28px Liquid Glass Island
+        Rectangle {
             id: pill
-            width: Math.min(win.width - 16, Math.max(240, Math.ceil(pillContent.implicitWidth + 18)))
-            height: 34
-            radius: 17
+            width: Math.min(win.width - 16, Math.max(220, Math.ceil(pillContent.implicitWidth + 14)))
+            height: 28
+            radius: 14
             anchors.horizontalCenter: parent.horizontalCenter
-            y: win.wantShow ? 7 : -44
+            y: win.wantShow ? 5 : -36
             opacity: win.wantShow ? 1.0 : 0.0
+            color: Theme.glassBg
+            border.width: 1
+            border.color: Theme.border
 
             onWidthChanged: {
                 if (win.visible && win.wantShow) win.syncInputRegion()
@@ -159,40 +147,82 @@ Window {
             Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
             Behavior on opacity { NumberAnimation { duration: win.wantShow ? Theme.durEnter : Theme.durExit; easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic } }
 
+            // Subtle Liquid Glass upper sheen
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: Math.max(4, pill.radius - 1)
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.42) : Qt.rgba(1.0, 1.0, 1.0, 0.14)
+                    }
+                    GradientStop {
+                        position: 0.48
+                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
+                    }
+                }
+            }
+
             Row {
                 id: pillContent
                 anchors.centerIn: parent
-                spacing: 4
+                spacing: 3
 
-                // Clean macOS Menu-Bar Style Active App Identity (no duplicate traffic lights!)
+                // Active App Icon + Unified Traffic Lights (Yellow Min -> Green Max -> Red Close)
                 Row {
                     visible: win.hasActiveWin
-                    height: 26
+                    height: 22
                     spacing: 6
-                    leftPadding: 6
-                    rightPadding: 6
+                    leftPadding: 5
+                    rightPadding: 5
 
                     Image {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 15; height: 15
-                        sourceSize: Qt.size(30, 30)
+                        width: 14; height: 14
+                        sourceSize: Qt.size(28, 28)
                         smooth: true
                         source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
                     }
 
-                    Text {
+                    Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: win.resolveActiveLabel()
-                        color: Theme.fg
-                        font.family: "Inter"
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: -0.2
+                        spacing: 5
+
+                        Rectangle {
+                            width: 10; height: 10; radius: 5
+                            color: "#febc2e"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnMinMa.pressed ? 0.88 : (btnMinMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnMinMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true) }
+                        }
+
+                        Rectangle {
+                            width: 10; height: 10; radius: 5
+                            color: "#28c840"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnMaxMa.pressed ? 0.88 : (btnMaxMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnMaxMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id) }
+                        }
+
+                        Rectangle {
+                            width: 10; height: 10; radius: 5
+                            color: "#ff5f57"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, 0.22)
+                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
+                        }
                     }
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 1; height: 14
+                        width: 1; height: 12
                         color: Theme.border
                     }
                 }
@@ -200,9 +230,9 @@ Window {
                 // MPRIS Media Pill
                 Rectangle {
                     visible: Telemetry.mediaTitle.length > 0
-                    height: 26
-                    width: mediaRow.implicitWidth + 16
-                    radius: 13
+                    height: 22
+                    width: mediaRow.implicitWidth + 14
+                    radius: 11
                     color: mediaMa.containsMouse
                         ? Theme.cardHover
                         : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent")
@@ -211,10 +241,10 @@ Window {
                     Row {
                         id: mediaRow
                         anchors.centerIn: parent
-                        spacing: 6
+                        spacing: 5
                         Image {
-                            width: 12; height: 12
-                            sourceSize: Qt.size(24, 24)
+                            width: 11; height: 11
+                            sourceSize: Qt.size(22, 22)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + (Telemetry.mediaPlaying ? "pause" : "play") + "/" + Theme.hex(Theme.accent)
                         }
@@ -223,7 +253,7 @@ Window {
                             text: Telemetry.mediaTitle
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.Medium
                         }
                     }
@@ -242,9 +272,9 @@ Window {
 
                 // Caffeine
                 Rectangle {
-                    height: 26
-                    width: 30
-                    radius: 13
+                    height: 22
+                    width: 26
+                    radius: 11
                     color: Telemetry.caffeine
                         ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
                         : (cafMa.containsMouse ? Theme.cardBg : "transparent")
@@ -252,8 +282,8 @@ Window {
 
                     Image {
                         anchors.centerIn: parent
-                        width: 14; height: 14
-                        sourceSize: Qt.size(28, 28)
+                        width: 13; height: 13
+                        sourceSize: Qt.size(26, 26)
                         source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.sub)
                     }
 
@@ -262,19 +292,19 @@ Window {
 
                 // Wi-Fi
                 Rectangle {
-                    height: 26
-                    width: wifiRow.implicitWidth + 16
-                    radius: 13
+                    height: 22
+                    width: wifiRow.implicitWidth + 14
+                    radius: 11
                     color: wifiMa.containsMouse ? Theme.cardBg : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: wifiRow
                         anchors.centerIn: parent
-                        spacing: 6
+                        spacing: 5
                         Image {
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + (Telemetry.wifiConnected ? "wifi" : "wifi-off") + "/" + Theme.hex(Telemetry.wifiConnected ? Theme.fg : Theme.sub)
                         }
@@ -284,7 +314,7 @@ Window {
                             text: Telemetry.wifiSsid
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.Medium
                         }
                     }
@@ -299,9 +329,9 @@ Window {
 
                 // Volume + Output Switcher
                 Rectangle {
-                    height: 26
-                    width: volRow.implicitWidth + 16
-                    radius: 13
+                    height: 22
+                    width: volRow.implicitWidth + 14
+                    radius: 11
                     color: win.flyoutOpen
                         ? Theme.cardHover
                         : (volMa.containsMouse ? Theme.cardBg : "transparent")
@@ -310,10 +340,10 @@ Window {
                     Row {
                         id: volRow
                         anchors.centerIn: parent
-                        spacing: 5
+                        spacing: 4
                         Image {
-                            width: 14; height: 14
-                            sourceSize: Qt.size(28, 28)
+                            width: 13; height: 13
+                            sourceSize: Qt.size(26, 26)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + ((Audio.muted || Audio.volume <= 0) ? "vol-mute" : (Audio.volume < 45 ? "vol-low" : "vol-high")) + "/" + Theme.hex(Audio.muted ? Theme.sub : Theme.fg)
                         }
@@ -322,7 +352,7 @@ Window {
                             text: Audio.muted ? "Mute" : (Audio.volume + "%")
                             color: Audio.muted ? Theme.sub : Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.Medium
                             font.features: ({ "tnum": 1 })
                         }
@@ -347,19 +377,19 @@ Window {
                 // Battery
                 Rectangle {
                     visible: Telemetry.hasBattery
-                    height: 26
-                    width: batRow.implicitWidth + 14
-                    radius: 13
+                    height: 22
+                    width: batRow.implicitWidth + 12
+                    radius: 11
                     color: batMa.containsMouse ? Theme.cardBg : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: batRow
                         anchors.centerIn: parent
-                        spacing: 5
+                        spacing: 4
                         Image {
-                            width: 15; height: 15
-                            sourceSize: Qt.size(30, 30)
+                            width: 14; height: 14
+                            sourceSize: Qt.size(28, 28)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + (Telemetry.batteryCharging ? "battery-charging" : "battery") + "/" + Theme.hex(Telemetry.batteryCharging ? Theme.accent : win.batColor)
                         }
@@ -368,7 +398,7 @@ Window {
                             text: Telemetry.batteryPercent + "%"
                             color: win.batColor
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.Medium
                             font.features: ({ "tnum": 1 })
                         }
@@ -377,37 +407,37 @@ Window {
                     MouseArea { id: batMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
                 }
 
-                // Clock + Centered Control Center Trigger
+                // Clock + Control Center Trigger
                 Rectangle {
-                    height: 26
-                    width: clkRow.implicitWidth + 16
-                    radius: 13
+                    height: 22
+                    width: clkRow.implicitWidth + 14
+                    radius: 11
                     color: win.controlOpen ? Theme.cardHover : (clkMa.containsMouse ? Theme.cardBg : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.durMicro } }
 
                     Row {
                         id: clkRow
                         anchors.centerIn: parent
-                        spacing: 7
+                        spacing: 6
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Telemetry.clockText
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11.5
                             font.weight: Font.DemiBold
                             font.features: ({ "tnum": 1 })
                         }
                         Image {
-                            width: 13; height: 13
-                            sourceSize: Qt.size(26, 26)
+                            width: 12; height: 12
+                            sourceSize: Qt.size(24, 24)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.sub)
                         }
                         Rectangle {
                             visible: Notifs.count > 0 && !Control.dnd
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 6; height: 6; radius: 3
+                            width: 5; height: 5; radius: 2.5
                             color: Theme.accent
                         }
                     }
