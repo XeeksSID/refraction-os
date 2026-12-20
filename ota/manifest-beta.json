@@ -1,11 +1,10 @@
 {
-  "version": "2.9.6.11",
-  "title": "Refraction OS 2.9.6.11 (Beta) — macOS Animations, Focus Card Fix & Locked 16px Cursor",
+  "version": "2.9.6.12",
+  "title": "Refraction OS 2.9.6.12 (Beta) — Browser & XWayland 16px Cursor Lock",
   "requires_reboot": false,
   "changelog": [
-    "Fixed Focus Card collapsing to a 1px vertical line by locking LayerShellQt min/max window geometry",
-    "Locked 16px Bibata cursor unconditionally across /etc/environment, systemd --user, refraction-shell.service, gsettings, GTK3/4, wayfire.ini & XWayland",
-    "Upgraded all shell animations (Dock Intellihide/Wave/Launch Bounce, Dynamic Island morph, Start Menu, Spotlight, TaskView, Power, Context Menu, Task Manager & Clipboard) to authentic macOS BezierSpline and spring physics",
-    "Switched Wayfire compositor window open, close, minimize, snap & switcher curves to macOS zoom + sigmoid"
+    "Locked XCURSOR_THEME and XCURSOR_SIZE=16 directly inside Brave, Edge, Gemini & SumatraPDF launchers",
+    "Auto-merges ~/.Xresources via xrdb right before launching XWayland apps so Edge/SumatraPDF never revert to 24px after lazy XWayland start",
+    "Added ~/.icons/default/index.theme sync for Chromium cursor fallback consistency"
   ]
 }
