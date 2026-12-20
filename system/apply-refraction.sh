@@ -5,8 +5,8 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.12"
-export SHELL_DEB_VER="2.9.6.11"
+export OS_VER="2.9.6.13"
+export SHELL_DEB_VER="2.9.6.13"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -94,10 +94,9 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# Unconditional 16px Cursor Lock (Wayfire + Shell + GTK + XWayland + Browsers)
-# + macOS Wayfire Zoom/Sigmoid Compositor Curves
+# Unconditional 16px Cursor Lock + Shell CPU Priority + Crisp macOS Wayfire Tuning
 # ==============================================================================
-echo "==> Locking ${CURSOR_PX}px cursor across OS & browsers + applying macOS Wayfire animations..."
+echo "==> Locking ${CURSOR_PX}px cursor, boosting shell priority & tuning Wayfire GPU curves..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
 # 1. System-wide PAM & systemd --user defaults
@@ -113,6 +112,7 @@ EOF
 cat << EOF > /etc/systemd/user/refraction-shell.service.d/99-refraction-prio.conf
 [Service]
 Nice=-5
+CPUWeight=200
 IOSchedulingClass=best-effort
 IOSchedulingPriority=0
 KillMode=process
@@ -146,7 +146,7 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
   fi
 fi
 
-# 3. Lock Cursor Inside Browser & XWayland Wrappers (Fixes Lazy XWayland & Chromium Fallback)
+# 3. Lock Cursor Inside Browser & XWayland Wrappers
 patch_browser_wrapper() {
   local F="$1"
   [ -f "$F" ] || return 0
@@ -181,7 +181,7 @@ for gtkver in gtk-3.0 gtk-4.0; do
   [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
 done
 
-# 4. Sync Cursor (16px) + macOS Wayfire Zoom/Sigmoid Curves for Skel & Real Users
+# 4. Sync Cursor (16px), Lean Blur Bandwidth & Crisp ProMotion Wayfire Curves
 sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
@@ -201,17 +201,21 @@ sync_home_cursor_and_motion() {
       function flush_missing(s) {
         if (s == "[input]") {
           if (!seen_cursor_size) print "cursor_size = " cpx
+        } else if (s == "[blur]") {
+          if (!seen_kdegrade) print "kawase_degrade = 4"
+          if (!seen_kiter) print "kawase_iterations = 1"
+          if (!seen_koff) print "kawase_offset = 1.8"
         } else if (s == "[animate]") {
           if (!seen_open) print "open_animation = zoom"
           if (!seen_close) print "close_animation = zoom"
           if (!seen_min) print "minimize_animation = zoom"
-          if (!seen_anim_dur) print "duration = 240ms sigmoid"
-          if (!seen_startup) print "startup_duration = 240"
+          if (!seen_anim_dur) print "duration = 220ms sigmoid"
+          if (!seen_startup) print "startup_duration = 220"
         } else if (s == "[grid]") {
-          if (!seen_grid_dur) print "duration = 220ms sigmoid"
+          if (!seen_grid_dur) print "duration = 200ms sigmoid"
         } else if (s == "[switcher]") {
-          if (!seen_sw_dur) print "duration = 180ms sigmoid"
-          if (!seen_sw_init) print "initial_animation = 160ms sigmoid"
+          if (!seen_sw_dur) print "duration = 150ms sigmoid"
+          if (!seen_sw_init) print "initial_animation = 130ms sigmoid"
         }
       }
       /^\[/ {
@@ -221,14 +225,17 @@ sync_home_cursor_and_motion() {
         next
       }
       sec == "[input]" && /^cursor_size[[:space:]]*=/ { print "cursor_size = " cpx; seen_cursor_size=1; next }
+      sec == "[blur]" && /^kawase_degrade[[:space:]]*=/ { print "kawase_degrade = 4"; seen_kdegrade=1; next }
+      sec == "[blur]" && /^kawase_iterations[[:space:]]*=/ { print "kawase_iterations = 1"; seen_kiter=1; next }
+      sec == "[blur]" && /^kawase_offset[[:space:]]*=/ { print "kawase_offset = 1.8"; seen_koff=1; next }
       sec == "[animate]" && /^open_animation[[:space:]]*=/ { print "open_animation = zoom"; seen_open=1; next }
       sec == "[animate]" && /^close_animation[[:space:]]*=/ { print "close_animation = zoom"; seen_close=1; next }
       sec == "[animate]" && /^minimize_animation[[:space:]]*=/ { print "minimize_animation = zoom"; seen_min=1; next }
-      sec == "[animate]" && /^duration[[:space:]]*=/ { print "duration = 240ms sigmoid"; seen_anim_dur=1; next }
-      sec == "[animate]" && /^startup_duration[[:space:]]*=/ { print "startup_duration = 240"; seen_startup=1; next }
-      sec == "[grid]" && /^duration[[:space:]]*=/ { print "duration = 220ms sigmoid"; seen_grid_dur=1; next }
-      sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 180ms sigmoid"; seen_sw_dur=1; next }
-      sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 160ms sigmoid"; seen_sw_init=1; next }
+      sec == "[animate]" && /^duration[[:space:]]*=/ { print "duration = 220ms sigmoid"; seen_anim_dur=1; next }
+      sec == "[animate]" && /^startup_duration[[:space:]]*=/ { print "startup_duration = 220"; seen_startup=1; next }
+      sec == "[grid]" && /^duration[[:space:]]*=/ { print "duration = 200ms sigmoid"; seen_grid_dur=1; next }
+      sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 150ms sigmoid"; seen_sw_dur=1; next }
+      sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 130ms sigmoid"; seen_sw_init=1; next }
       { print }
       END { flush_missing(sec) }
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
