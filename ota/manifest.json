@@ -1,11 +1,8 @@
 {
-  "version": "2.9.6.5",
-  "title": "Refraction OS 2.9.6.5 — Clean Rollback of Scaling (Window Snapping Only)",
-  "requires_reboot": true,
+  "version": "2.9.6",
+  "title": "Refraction OS 2.9.6 — Stable Baseline",
+  "requires_reboot": false,
   "changelog": [
-    "Completely removed all display scaling (100%/125%), UI density, cursor-override, display.env & .Xresources changes",
-    "Restored original 4-tab Refraction Studio, Inter 10 fonts, 24px cursor, and clean Wayfire output defaults",
-    "Kept Windows 11 window snapping intact: 0ms native Win+Arrows [grid], drag-to-edge snapping, and Win+Z 6-layout Snap Flyout + Snap Assist",
-    "Fixed Update Center closing itself mid-update (KillMode=process on refraction-shell.service) so Restart Now always appears cleanly"
+    "Stable C++20 desktop shell baseline"
   ]
 }
