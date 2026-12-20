@@ -154,7 +154,7 @@ Window {
                             selectionColor: Theme.accent
                             selectedTextColor: Theme.accentFg
                             font.family: "Inter"
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             verticalAlignment: TextInput.AlignVCenter
                             onTextChanged: win.refreshModel()
 
@@ -164,7 +164,7 @@ Window {
                                 text: "Search apps…"
                                 color: Theme.sub
                                 font.family: "Inter"
-                                font.pixelSize: 12.5
+                                font.pixelSize: 13
                                 visible: searchField.text.length === 0
                             }
                         }
@@ -223,7 +223,7 @@ Window {
                                     text: modelData.title
                                     color: Theme.fg
                                     font.family: "Inter"
-                                    font.pixelSize: 11.5
+                                    font.pixelSize: 12
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                 }
@@ -266,7 +266,7 @@ Window {
                             text: Launcher.displayName.length > 0 ? Launcher.displayName.charAt(0).toUpperCase() : "U"
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
                     }
@@ -275,7 +275,7 @@ Window {
                         text: Launcher.displayName
                         color: Theme.fg
                         font.family: "Inter"
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         font.weight: Font.Medium
                         Layout.fillWidth: true
                     }
