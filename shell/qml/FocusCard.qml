@@ -5,8 +5,15 @@ import QtQuick.Window
 
 Window {
     id: focusWin
-    width: 276
-    height: Math.max(112, Math.min(360, Math.ceil(cardCol.implicitHeight + 28)))
+    readonly property int cardWidth: 276
+    readonly property int targetHeight: Math.max(116, Math.min(360, Math.ceil(cardCol.implicitHeight + 28)))
+
+    width: cardWidth
+    minimumWidth: cardWidth
+    maximumWidth: cardWidth
+    height: targetHeight
+    minimumHeight: targetHeight
+    maximumHeight: targetHeight
     color: "transparent"
     flags: Qt.FramelessWindowHint
     property bool layerReady: false
@@ -20,13 +27,28 @@ Window {
         layerReady = true
     }
 
+    onVisibleChanged: {
+        if (visible) {
+            Layer.configure(focusWin, "bottom", true, false, false, true, 0, 38, 0, 0, 28, "ondemand", "refraction-focus")
+        }
+    }
+
     Rectangle {
         id: card
-        anchors.fill: parent
+        width: focusWin.cardWidth
+        height: focusWin.height
         radius: 15
         color: Theme.glassBg
         border.width: 1
         border.color: Theme.border
+
+        Behavior on height {
+            NumberAnimation {
+                duration: 220
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+            }
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -70,8 +92,10 @@ Window {
                     width: 22; height: 22
                     radius: 7
                     opacity: (cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.0
+                    scale: addBtnMa.pressed ? 0.90 : ((cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.88)
                     color: addBtnMa.containsMouse ? Theme.cardHover : Theme.cardBg
-                    Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
+                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    Behavior on scale { SpringAnimation { spring: 5.8; damping: 0.48; epsilon: 0.002 } }
 
                     Image {
                         anchors.centerIn: parent
@@ -114,6 +138,10 @@ Window {
                             color: modelData.done ? Theme.accent : "transparent"
                             border.width: 2
                             border.color: modelData.done ? Theme.accent : Theme.sub
+                            scale: chkMa.pressed ? 0.84 : 1.0
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Behavior on border.color { ColorAnimation { duration: 150 } }
+                            Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.44; epsilon: 0.002 } }
 
                             Image {
                                 visible: modelData.done
@@ -124,6 +152,7 @@ Window {
                             }
 
                             MouseArea {
+                                id: chkMa
                                 anchors.fill: parent
                                 onClicked: Focus.toggleTask(taskRow.index)
                             }
@@ -138,6 +167,7 @@ Window {
                             font.strikeout: modelData.done
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
+                            Behavior on color { ColorAnimation { duration: 160 } }
 
                             MouseArea {
                                 anchors.fill: parent
@@ -175,9 +205,9 @@ Window {
                         Rectangle {
                             width: 18; height: 18
                             radius: 6
-                            opacity: cardHover.hovered ? 0.85 : 0.0
+                            opacity: cardHover.hovered ? 0.88 : 0.0
                             color: delMa.containsMouse ? Qt.rgba(0.86, 0.22, 0.22, 0.28) : "transparent"
-                            Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
+                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             Image {
                                 anchors.centerIn: parent
