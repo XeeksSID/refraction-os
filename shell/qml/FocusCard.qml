@@ -16,9 +16,9 @@ Window {
     maximumHeight: targetHeight
     color: "transparent"
     flags: Qt.FramelessWindowHint
+
     property bool layerReady: false
     visible: layerReady && Theme.showFocus
-
     property bool addingTask: false
     property int editingIndex: -1
 
@@ -94,6 +94,7 @@ Window {
                     opacity: (cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.0
                     scale: addBtnMa.pressed ? 0.90 : ((cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.88)
                     color: addBtnMa.containsMouse ? Theme.cardHover : Theme.cardBg
+
                     Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                     Behavior on scale { SpringAnimation { spring: 5.8; damping: 0.48; epsilon: 0.002 } }
 
@@ -139,6 +140,7 @@ Window {
                             border.width: 2
                             border.color: modelData.done ? Theme.accent : Theme.sub
                             scale: chkMa.pressed ? 0.84 : 1.0
+
                             Behavior on color { ColorAnimation { duration: 150 } }
                             Behavior on border.color { ColorAnimation { duration: 150 } }
                             Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.44; epsilon: 0.002 } }
@@ -167,6 +169,7 @@ Window {
                             font.strikeout: modelData.done
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
+
                             Behavior on color { ColorAnimation { duration: 160 } }
 
                             MouseArea {
@@ -207,6 +210,7 @@ Window {
                             radius: 6
                             opacity: cardHover.hovered ? 0.88 : 0.0
                             color: delMa.containsMouse ? Qt.rgba(0.86, 0.22, 0.22, 0.28) : "transparent"
+
                             Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             Image {
@@ -231,7 +235,7 @@ Window {
                 id: newField
                 visible: focusWin.addingTask
                 Layout.fillWidth: true
-                placeholderText: "Add chapter or task… (Enter)"
+                placeholderText: "Add chapter or task... (Enter)"
                 placeholderTextColor: Theme.sub
                 color: Theme.fg
                 font.family: "Inter"
