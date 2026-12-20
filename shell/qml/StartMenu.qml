@@ -14,25 +14,35 @@ Window {
     property var appsModel: []
     property int selectedIdx: 0
     property double lastClosedMs: 0
+    property bool shown: false
 
     function openMenu() {
-        if (visible) return
-        if (Date.now() - lastClosedMs < 240) return
+        if (visible && shown) return
+        if (Date.now() - lastClosedMs < 200) return
+        closeTimer.stop()
         searchField.text = ""
         refreshModel()
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-launcher")
+        shown = false
         visible = true
+        openTimer.restart()
         searchField.forceActiveFocus()
     }
 
     function closeMenu() {
         if (!visible) return
+        openTimer.stop()
         lastClosedMs = Date.now()
-        visible = false
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function toggleMenu() {
-        if (visible) closeMenu()
+        if (visible && shown) closeMenu()
         else openMenu()
     }
 
@@ -46,6 +56,20 @@ Window {
             const item = appsModel[selectedIdx]
             closeMenu()
             Launcher.executeItem(item)
+        }
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 165
+        onTriggered: {
+            if (!win.shown) win.visible = false
         }
     }
 
@@ -82,7 +106,7 @@ Window {
             onClicked: win.closeMenu()
         }
 
-        // macOS 27 Liquid Glass App Launcher (fits all 4 full rows cleanly)
+        // macOS 27 Liquid Glass App Launcher
         Rectangle {
             id: panel
             width: 492
@@ -94,15 +118,35 @@ Window {
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            transformOrigin: Item.Bottom
 
-            opacity: win.visible ? 1.0 : 0.0
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 0.94
+
             transform: Translate {
-                y: win.visible ? 0 : 12
-                Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+                y: win.shown ? 0 : 14
+                Behavior on y {
+                    NumberAnimation {
+                        duration: win.shown ? 260 : 160
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                    }
+                }
             }
-            Behavior on opacity { NumberAnimation { duration: Theme.durEnter; easing.type: Easing.OutQuint } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 260 : 160
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 200 : 145
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
 
-            // Upper Liquid Glass specular sheen
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -126,7 +170,6 @@ Window {
                 anchors.margins: 16
                 spacing: 12
 
-                // Search pill
                 Rectangle {
                     Layout.fillWidth: true
                     height: 36
@@ -161,7 +204,7 @@ Window {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Search apps…"
+                                text: "Search apps..."
                                 color: Theme.sub
                                 font.family: "Inter"
                                 font.pixelSize: 13
@@ -171,7 +214,6 @@ Window {
                     }
                 }
 
-                // 4-column macOS-proportioned App Grid (all 4 rows visible with zero clipping)
                 GridView {
                     id: appGrid
                     Layout.fillWidth: true
@@ -196,9 +238,10 @@ Window {
                             color: (tileMa.containsMouse || isSel) ? Theme.cardHover : "transparent"
                             border.width: isSel ? 1 : 0
                             border.color: Theme.border
-                            scale: tileMa.pressed ? 0.94 : 1.0
-                            Behavior on color { ColorAnimation { duration: Theme.durMicro } }
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                            scale: tileMa.pressed ? 0.93 : 1.0
+
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                             Column {
                                 anchors.centerIn: parent
@@ -213,8 +256,13 @@ Window {
                                     source: modelData.isSvg
                                         ? ("image://icon/" + modelData.icon + "/" + Theme.hex(Theme.fg))
                                         : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
-                                    scale: tileMa.containsMouse ? 1.06 : 1.0
-                                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+
+                                    scale: tileMa.containsMouse ? 1.08 : 1.0
+                                    transform: Translate {
+                                        y: tileMa.containsMouse ? -2 : 0
+                                        Behavior on y { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                                    }
+                                    Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
                                 }
 
                                 Text {
@@ -249,7 +297,6 @@ Window {
                     color: Theme.border
                 }
 
-                // Bottom User & Power Footer
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -286,8 +333,8 @@ Window {
                         color: lockMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
-                        scale: lockMa.pressed ? 0.92 : 1.0
-                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                        scale: lockMa.pressed ? 0.90 : 1.0
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Image {
                             anchors.centerIn: parent
@@ -313,8 +360,8 @@ Window {
                         color: sleepMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
-                        scale: sleepMa.pressed ? 0.92 : 1.0
-                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                        scale: sleepMa.pressed ? 0.90 : 1.0
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Image {
                             anchors.centerIn: parent
@@ -340,8 +387,8 @@ Window {
                         color: pwrMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.30) : Theme.cardBg
                         border.width: 1
                         border.color: pwrMa.containsMouse ? "#f87171" : Theme.border
-                        scale: pwrMa.pressed ? 0.92 : 1.0
-                        Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                        scale: pwrMa.pressed ? 0.90 : 1.0
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Image {
                             anchors.centerIn: parent
