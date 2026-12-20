@@ -3,22 +3,22 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
+# Refraction OS 3.0 Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.14"
-export SHELL_DEB_VER="2.9.6.14"
+export OS_VER="3.0.0"
+export SHELL_DEB_VER="3.0.0"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 MODE_FLAG="iso"
 UNLOCK_BOOT="false"
-
 for arg in "$@"; do
   case "$arg" in
-    --mode=ota) MODE_FLAG="ota" ;;
-    --mode=iso) MODE_FLAG="iso" ;;
+    --mode=ota)    MODE_FLAG="ota" ;;
+    --mode=iso)    MODE_FLAG="iso" ;;
     --unlock-boot) UNLOCK_BOOT="true" ;;
   esac
 done
@@ -43,7 +43,6 @@ CHANNEL=stable
 BOOT_LOCKED=true
 EOF
 fi
-
 CHANNEL="stable"
 BOOT_LOCKED="true"
 if [ -f "$MACHINE_CONF" ]; then
@@ -97,7 +96,6 @@ bash "$SCRIPT_DIR/01-core-os.sh"
 # Native Liquid Glass Wi-Fi & Bluetooth + BlueZ Battery1 & Auto-Connect Config
 # ==============================================================================
 echo "==> Enabling BlueZ Battery1 reporting, auto-connect & native Liquid Glass Wi-Fi/BT..."
-
 mkdir -p /etc/bluetooth
 cat << 'EOF' > /etc/bluetooth/main.conf
 [General]
@@ -113,7 +111,6 @@ EOF
 if [ "$MODE_FLAG" = "ota" ]; then
   systemctl restart bluetooth.service 2>/dev/null || true
   sleep 0.6
-  # Mark all already-paired Bluetooth devices as Trusted so they auto-connect when powered on
   if command -v bluetoothctl >/dev/null 2>&1; then
     while read -r _ mac _; do
       [ -n "$mac" ] && bluetoothctl trust "$mac" >/dev/null 2>&1 || true
@@ -189,7 +186,7 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
     -e "s|^export XCURSOR_SIZE=.*|export XCURSOR_SIZE=${CURSOR_PX}|" \
     /usr/local/bin/refraction-session-start
   if ! grep -q 'gsettings set org.gnome.desktop.interface cursor-size' /usr/local/bin/refraction-session-start; then
-    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true\ngsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true\n[ -f \"\$HOME/.Xresources\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"\$HOME/.Xresources\" >/dev/null 2>&1 || true" \
+    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true\ngsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true" \
       /usr/local/bin/refraction-session-start
   else
     sed -i "s/cursor-size [0-9]\+/cursor-size ${CURSOR_PX}/g" /usr/local/bin/refraction-session-start
@@ -233,15 +230,12 @@ done
 sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
-
   [ -f "$H/.bash_profile" ] && sed -i "s/export XCURSOR_SIZE=[0-9]\+/export XCURSOR_SIZE=${CURSOR_PX}/g" "$H/.bash_profile"
   for gtkver in gtk-3.0 gtk-4.0; do
     [ -f "$H/.config/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "$H/.config/$gtkver/settings.ini"
   done
-
   mkdir -p "$H/.icons/default"
   printf '[Icon Theme]\nInherits=Bibata-Modern-Classic\n' > "$H/.icons/default/index.theme"
-
   if [ -f "$H/.config/wayfire.ini" ]; then
     local WF_TMP
     WF_TMP=$(mktemp "$H/.config/wayfire.ini.XXXXXX")
@@ -289,7 +283,6 @@ sync_home_cursor_and_motion() {
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
     mv -f "$WF_TMP" "$H/.config/wayfire.ini"
   fi
-
   printf 'Xcursor.theme: Bibata-Modern-Classic\nXcursor.size: %s\n' "${CURSOR_PX}" > "$H/.Xresources"
 }
 
