@@ -4,7 +4,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
 # Layer 3: Guarded Boot Layer (Silent GRUB 10_linux Without Console Blank,
-#          LZ4 Compact Initramfs, tty1 Auto-Login & Automatic BOOT_LOCKED=true)
+#          LZ4 Compact Initramfs, Zero-Text tty1 Auto-Login & BOOT_LOCKED=true)
 # ==============================================================================
 MODE_FLAG="${MODE_FLAG:-iso}"
 UNLOCK_BOOT="${UNLOCK_BOOT:-false}"
@@ -17,7 +17,7 @@ echo "==> [Layer 3/3] Evaluating boot policy (mode=${MODE_FLAG}, boot_locked=${B
 
 mkdir -p /etc/default/grub.d /etc/plymouth /etc/initramfs-tools/conf.d /usr/local/sbin
 
-# Always install the post-install tty1 auto-login helper (never modifies Live ISO chroot)
+# Always install the post-install silent tty1 auto-login helper (never touches Live ISO chroot)
 cat << 'EOF' > /usr/local/sbin/refraction-enable-autologin
 #!/bin/bash
 set -euo pipefail
@@ -41,7 +41,7 @@ fi
 EOF
 chmod 755 /usr/local/sbin/refraction-enable-autologin
 
-# ISO chroot mode: stage BGRT ShowDelay=0 Plymouth & rebuild ISO initramfs cleanly
+# ISO chroot mode: stage BGRT ShowDelay=0 Plymouth cleanly (firstboot optimizes installed drive)
 if [ "$MODE_FLAG" = "iso" ]; then
   PLY_THEME="refraction"
   [ -d /usr/share/plymouth/themes/bgrt ] && PLY_THEME="bgrt"
@@ -56,7 +56,7 @@ EOF
   exit 0
 fi
 
-# Installed laptop (OTA): always keep userspace tty1 auto-login healthy
+# Installed laptop (OTA): keep zero-text userspace tty1 auto-login healthy
 if [ -n "$USER_NAME" ] && [ ! -d /run/live/medium ]; then
   /usr/local/sbin/refraction-enable-autologin "$USER_NAME"
   systemctl daemon-reload 2>/dev/null || true
@@ -68,24 +68,25 @@ if [ "$BOOT_LOCKED" = "true" ] && [ "$UNLOCK_BOOT" != "true" ]; then
   exit 0
 fi
 
-echo "    Applying silent GRUB (10_linux quiet_boot=1), UEFI framebuffer keep & compact LZ4 initramfs..."
+echo "    Applying silent GRUB (quiet_boot=1, vt_handoff=0), UEFI framebuffer keep & compact LZ4 initramfs..."
 
-# 1. Remove any legacy forced early amdgpu from initramfs (prevents blank screen flash & bloated initrd)
+# 1. Never pack early amdgpu into initramfs (prevents blank screen flash & bloated initrd)
 if [ -f /etc/initramfs-tools/modules ]; then
   sed -i '/^[[:space:]]*amdgpu[[:space:]]*$/d' /etc/initramfs-tools/modules
 fi
 
-# 2. Silence Debian 10_linux "Loading Linux / Loading initial ramdisk" echo lines so Lenovo logo stays untouched
+# 2. Silence "Loading Linux / Loading initial ramdisk" without triggering vt.handoff=7
 if [ -f /etc/grub.d/10_linux ]; then
-  sed -i -e 's/^quiet_boot="0"/quiet_boot="1"/' -e 's/^vt_handoff="0"/vt_handoff="1"/' /etc/grub.d/10_linux
+  sed -i -e 's/^quiet_boot="0"/quiet_boot="1"/' -e 's/^vt_handoff="1"/vt_handoff="0"/' /etc/grub.d/10_linux
 fi
 
-# 3. Hidden GRUB preserving UEFI native framebuffer (NO GRUB_TERMINAL_OUTPUT=console!)
+# 3. Hidden GRUB preserving UEFI native framebuffer (no console blank, no blue desktop-base flash)
 cat << 'EOF' > /etc/default/grub.d/99-refraction-boot.cfg
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=0
 GRUB_TIMEOUT_STYLE=hidden
 GRUB_RECORDFAIL_TIMEOUT=0
+GRUB_BACKGROUND=""
 GRUB_GFXPAYLOAD_LINUX=keep
 GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
 EOF
