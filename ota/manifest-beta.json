@@ -1,10 +1,11 @@
 {
-  "version": "2.9.6.12",
-  "title": "Refraction OS 2.9.6.12 (Beta) — Browser & XWayland 16px Cursor Lock",
+  "version": "2.9.6.13",
+  "title": "Refraction OS 2.9.6.13 (Beta) — Async Zero-Stutter Engine & ProMotion Polish",
   "requires_reboot": false,
   "changelog": [
-    "Locked XCURSOR_THEME and XCURSOR_SIZE=16 directly inside Brave, Edge, Gemini & SumatraPDF launchers",
-    "Auto-merges ~/.Xresources via xrdb right before launching XWayland apps so Edge/SumatraPDF never revert to 24px after lazy XWayland start",
-    "Added ~/.icons/default/index.theme sync for Chromium cursor fallback consistency"
+    "Rewrote SystemTelemetry & ControlBackend D-Bus paths to 100% non-blocking async calls + instant push signals (eliminates 4-second main-thread introspection hitches and idle QML churn)",
+    "Added Dock dirty-checking in AppRegistry (prevents icon wave resets during drags) and routed PDF launcher through refraction-pdf for locked 16px XWayland cursor",
+    "Upgraded AudioFlyout & OSD HUD to macOS 27 BezierSpline animations with automatic OSD unmap (zero idle GPU overdraw) and zero-drop rapid overlay toggling",
+    "Tuned Wayfire Kawase blur bandwidth (-40% shared-RAM load), ProMotion sigmoid speeds, CPUWeight=200 shell priority, vm.compaction_proactiveness=0 & TCP BBR"
   ]
 }
