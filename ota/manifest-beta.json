@@ -1,11 +1,10 @@
 {
-  "version": "2.9.6.13",
-  "title": "Refraction OS 2.9.6.13 (Beta) — Async Zero-Stutter Engine & ProMotion Polish",
+  "version": "2.9.6.14",
+  "title": "Refraction OS 2.9.6.14 (Beta) — Native Liquid Glass Wi-Fi & Bluetooth (Win 11 Parity)",
   "requires_reboot": false,
   "changelog": [
-    "Rewrote SystemTelemetry & ControlBackend D-Bus paths to 100% non-blocking async calls + instant push signals (eliminates 4-second main-thread introspection hitches and idle QML churn)",
-    "Added Dock dirty-checking in AppRegistry (prevents icon wave resets during drags) and routed PDF launcher through refraction-pdf for locked 16px XWayland cursor",
-    "Upgraded AudioFlyout & OSD HUD to macOS 27 BezierSpline animations with automatic OSD unmap (zero idle GPU overdraw) and zero-drop rapid overlay toggling",
-    "Tuned Wayfire Kawase blur bandwidth (-40% shared-RAM load), ProMotion sigmoid speeds, CPUWeight=200 shell priority, vm.compaction_proactiveness=0 & TCP BBR"
+    "Replaced legacy GTK3 Python Wi-Fi & Bluetooth windows with native C++20/Qt6 macOS 27 Liquid Glass flyouts (/usr/bin/refraction-connectivity) without touching refraction-shell",
+    "Added Windows 11 Bluetooth features: BlueZ Experimental=true live battery % badges, automatic Trusted auto-connect, built-in pairing agent, device-type icons, and per-device auto-connect/remove controls",
+    "Added Windows 11 Wi-Fi features: 4-bar signal & 5GHz/2.4GHz badges, inline Connect Automatically drawer, Disconnect/Forget, Hidden Networks, Known Networks manager, Metered & Random MAC toggles, IP/DNS properties & Show/Copy password"
   ]
 }
