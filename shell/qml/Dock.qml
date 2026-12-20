@@ -30,6 +30,9 @@ Window {
     property bool hoverDesktopSliver: false
     property bool desktopLocked: false
 
+    // Maps Studio Glass Opacity (0.60..0.96) -> macOS 27 Clarity (0.0 Clear .. 1.0 Tinted)
+    readonly property real glassT: Math.max(0.0, Math.min(1.0, (Theme.opacity - 0.60) / 0.36))
+
     readonly property bool wantShow: (!Wayfire.dockBlocked)
         || manualForceShow
         || dockHover.hovered
@@ -141,19 +144,19 @@ Window {
             }
         }
 
-        // Clean macOS frosted tooltip pill
+        // macOS 27 Liquid Glass Tooltip
         Rectangle {
             id: tooltip
             visible: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
             z: 5
             height: 25
             width: Math.ceil(tipLbl.implicitWidth + 20)
-            radius: 8
+            radius: 9
             x: Math.max(6, Math.min(win.width - width - 6, win.hoverLocalX - width / 2))
             y: pill.y - height - 10
-            color: Theme.isLight ? Qt.rgba(0.97, 0.98, 0.99, 0.90) : Qt.rgba(0.14, 0.16, 0.20, 0.88)
+            color: Theme.glassBg
             border.width: 1
-            border.color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.12) : Qt.rgba(1.0, 1.0, 1.0, 0.20)
+            border.color: Theme.border
             opacity: visible ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
 
@@ -161,14 +164,14 @@ Window {
                 id: tipLbl
                 anchors.centerIn: parent
                 text: win.hoverTip
-                color: Theme.isLight ? "#111827" : "#f3f4f6"
+                color: Theme.fg
                 font.family: "Inter"
                 font.pixelSize: 12
                 font.weight: Font.Medium
             }
         }
 
-        // Clean single-rim macOS Glass Dock Tray (zero fake shadow boxes, zero double wireframe)
+        // macOS 27 Golden Gate Liquid Glass Dock Tray
         Rectangle {
             id: pill
             height: 58
@@ -179,21 +182,27 @@ Window {
             opacity: win.wantShow ? 1.0 : 0.0
             border.width: 1
             border.color: Theme.isLight
-                ? Qt.rgba(1.0, 1.0, 1.0, 0.72)
-                : Qt.rgba(1.0, 1.0, 1.0, 0.24)
+                ? Qt.rgba(1.0, 1.0, 1.0, 0.78)
+                : Qt.rgba(1.0, 1.0, 1.0, 0.28 - win.glassT * 0.06)
 
             gradient: Gradient {
                 GradientStop {
                     position: 0.0
                     color: Theme.isLight
-                        ? Qt.rgba(0.98, 0.99, 1.00, 0.58)
-                        : Qt.rgba(0.20, 0.23, 0.28, 0.54)
+                        ? Qt.rgba(0.99, 0.99, 1.00, 0.44 + win.glassT * 0.34)
+                        : Qt.rgba(0.22, 0.25, 0.31, 0.38 + win.glassT * 0.34)
+                }
+                GradientStop {
+                    position: 0.55
+                    color: Theme.isLight
+                        ? Qt.rgba(0.94, 0.96, 0.99, 0.36 + win.glassT * 0.36)
+                        : Qt.rgba(0.12, 0.14, 0.19, 0.44 + win.glassT * 0.34)
                 }
                 GradientStop {
                     position: 1.0
                     color: Theme.isLight
-                        ? Qt.rgba(0.90, 0.93, 0.96, 0.48)
-                        : Qt.rgba(0.11, 0.13, 0.17, 0.64)
+                        ? Qt.rgba(0.91, 0.94, 0.98, 0.42 + win.glassT * 0.36)
+                        : Qt.rgba(0.09, 0.11, 0.15, 0.52 + win.glassT * 0.32)
                 }
             }
 
@@ -209,7 +218,7 @@ Window {
                 }
             }
 
-            // Soft upper Liquid Glass internal sheen (seamless, no hard lines)
+            // Optical top-to-bottom specular lensing sheen
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -218,16 +227,22 @@ Window {
                     GradientStop {
                         position: 0.0
                         color: Theme.isLight
-                            ? Qt.rgba(1.0, 1.0, 1.0, 0.36)
-                            : Qt.rgba(1.0, 1.0, 1.0, 0.13)
+                            ? Qt.rgba(1.0, 1.0, 1.0, 0.46)
+                            : Qt.rgba(1.0, 1.0, 1.0, 0.18)
                     }
                     GradientStop {
-                        position: 0.45
+                        position: 0.32
+                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
+                    }
+                    GradientStop {
+                        position: 0.85
                         color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
                     }
                     GradientStop {
                         position: 1.0
-                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
+                        color: Theme.isLight
+                            ? Qt.rgba(1.0, 1.0, 1.0, 0.22)
+                            : Qt.rgba(1.0, 1.0, 1.0, 0.07)
                     }
                 }
             }
@@ -249,14 +264,13 @@ Window {
                         width: 47 + (showSep ? 13 : 0)
                         height: 58
 
-                        // Clean macOS vertical divider before dynamic open apps
                         Rectangle {
                             visible: slotWrap.showSep
                             x: 6
                             anchors.verticalCenter: parent.verticalCenter
                             width: 1
                             height: 34
-                            color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.22)
+                            color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.24)
                         }
 
                         Item {
@@ -288,7 +302,6 @@ Window {
                                 Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                             }
 
-                            // Crisp 4px macOS running dot — completely hidden on closed apps
                             Rectangle {
                                 visible: modelData.open
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -298,8 +311,8 @@ Window {
                                 height: width
                                 radius: width / 2
                                 color: modelData.active
-                                    ? (Theme.isLight ? "#111827" : "#ffffff")
-                                    : (Theme.isLight ? Qt.rgba(0.12, 0.15, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.60))
+                                    ? (Theme.isLight ? "#0f172a" : "#ffffff")
+                                    : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.62))
                             }
 
                             MouseArea {
@@ -355,7 +368,6 @@ Window {
                     }
                 }
 
-                // Subtle macOS divider + quiet Desktop Peek sliver (same behavior)
                 Item {
                     id: deskSliver
                     width: 14
@@ -366,7 +378,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
                         height: 34
-                        color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.22)
+                        color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.24)
                     }
 
                     Rectangle {
@@ -377,7 +389,7 @@ Window {
                         radius: 1
                         color: (win.hoverDesktopSliver || win.desktopLocked)
                             ? Theme.accent
-                            : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.18))
+                            : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.20))
                         Behavior on color { ColorAnimation { duration: Theme.durMicro } }
                     }
 
