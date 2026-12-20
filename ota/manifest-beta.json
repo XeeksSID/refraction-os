@@ -1,10 +1,11 @@
 {
-  "version": "2.9.6.10",
-  "title": "Refraction OS 2.9.6.10 (Beta) — Fixed Qt6 Integer QML + Full macOS 27 Proportions & 16px Cursor",
+  "version": "2.9.6.11",
+  "title": "Refraction OS 2.9.6.11 (Beta) — macOS Animations, Focus Card Fix & Locked 16px Cursor",
   "requires_reboot": false,
   "changelog": [
-    "Fixed Qt6 startup crash caused by decimal font.pixelSize and border.width values across Dock, TopIsland, StartMenu, DesktopClock & FocusCard",
-    "Restored full macOS 27 proportions (48px GPU-wave Dock, 28px Top Island, 4-row unclipped Start Menu, sleek Desktop Clock & Focus Card)",
-    "Kept uniform crisp 16px Bibata cursor sync across Wayfire, GTK3/4, Qt6 & XWayland"
+    "Fixed Focus Card collapsing to a 1px vertical line by locking LayerShellQt min/max window geometry",
+    "Locked 16px Bibata cursor unconditionally across /etc/environment, systemd --user, refraction-shell.service, gsettings, GTK3/4, wayfire.ini & XWayland",
+    "Upgraded all shell animations (Dock Intellihide/Wave/Launch Bounce, Dynamic Island morph, Start Menu, Spotlight, TaskView, Power, Context Menu, Task Manager & Clipboard) to authentic macOS BezierSpline and spring physics",
+    "Switched Wayfire compositor window open, close, minimize, snap & switcher curves to macOS zoom + sigmoid"
   ]
 }
