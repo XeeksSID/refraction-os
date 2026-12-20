@@ -10,15 +10,41 @@ Window {
     visible: false
 
     signal requestClose()
+    property bool shown: false
 
     function openFlyout() {
+        if (visible && shown) return
+        closeTimer.stop()
         Layer.configure(flyout, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-audio-flyout")
+        shown = false
         visible = true
+        openTimer.restart()
         keyTrap.forceActiveFocus()
     }
 
     function closeFlyout() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: flyout.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 150
+        onTriggered: {
+            if (!flyout.shown) flyout.visible = false
+        }
     }
 
     Item {
@@ -34,22 +60,59 @@ Window {
 
         Rectangle {
             id: card
-            width: 320
+            width: 316
             height: cardCol.implicitHeight + 28
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: 48
+            anchors.topMargin: 40
             radius: 16
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            transformOrigin: Item.Top
 
-            opacity: flyout.visible ? 1.0 : 0.0
+            opacity: flyout.shown ? 1.0 : 0.0
+            scale: flyout.shown ? 1.0 : 0.94
+
             transform: Translate {
-                y: flyout.visible ? 0 : -10
-                Behavior on y { SpringAnimation { spring: 5.5; damping: 0.45 } }
+                y: flyout.shown ? 0 : -10
+                Behavior on y {
+                    NumberAnimation {
+                        duration: flyout.shown ? 220 : 145
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                    }
+                }
             }
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: flyout.shown ? 220 : 145
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: flyout.shown ? 175 : 130
+                    easing.type: flyout.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 15
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.34) : Qt.rgba(1.0, 1.0, 1.0, 0.11)
+                    }
+                    GradientStop {
+                        position: 0.28
+                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
+                    }
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -80,6 +143,9 @@ Window {
                         color: muteMa.containsMouse ? Theme.cardHover : Theme.inputBg
                         border.width: 1
                         border.color: Audio.muted ? Theme.accent : Theme.border
+                        scale: muteMa.pressed ? 0.93 : 1.0
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Text {
                             id: muteLbl
@@ -144,6 +210,8 @@ Window {
                             color: Theme.fg
                             border.width: 1
                             border.color: Theme.border
+                            scale: volSlider.pressed ? 1.15 : 1.0
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
                         }
                     }
 
@@ -189,6 +257,9 @@ Window {
                                 : (sinkMa.containsMouse ? Theme.cardBg : Qt.rgba(Theme.cardBg.r, Theme.cardBg.g, Theme.cardBg.b, 0.03))
                             border.width: 1
                             border.color: modelData.active ? Theme.accent : Theme.border
+                            scale: sinkMa.pressed ? 0.97 : 1.0
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -197,7 +268,7 @@ Window {
                                 spacing: 8
 
                                 Rectangle {
-                                    width: 7; height: 7; radius: 3.5
+                                    width: 8; height: 8; radius: 4
                                     color: modelData.active ? Theme.accent : "transparent"
                                     border.width: modelData.active ? 0 : 1
                                     border.color: Theme.sub
@@ -231,6 +302,9 @@ Window {
                     color: mixMa.containsMouse ? Theme.cardHover : Theme.inputBg
                     border.width: 1
                     border.color: Theme.border
+                    scale: mixMa.pressed ? 0.96 : 1.0
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                     Text {
                         anchors.centerIn: parent
