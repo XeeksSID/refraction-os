@@ -1,10 +1,10 @@
 {
-  "version": "2.9.6.6",
-  "title": "Refraction OS 2.9.6.6 — macOS Glass Dock UI",
-  "requires_reboot": true,
+  "version": "2.9.6.7",
+  "title": "Refraction OS 2.9.6.7 (Beta) — Clean macOS Glass Dock Fix",
+  "requires_reboot": false,
   "changelog": [
-    "Redesigned Dock tray to translucent macOS glass with dual-ring specular rim and elevation shadow",
-    "Replaced rectangular Windows hover/active tiles and wide bars with clean floating squircle icons and 4px circular macOS indicator dots",
-    "Slimmed Desktop Peek handle to a quiet macOS hairline while preserving all existing Dock, Peek, and context-menu functionality"
+    "Removed the fake dark dashes beneath icons and the unblurred bottom-edge shadow artifact",
+    "Replaced the double-wireframe border with a single luminous frosted glass rim and soft upper Liquid Glass sheen",
+    "Adjusted Dock proportions (58px height, 16px squircle radius, 38px icons) to match authentic macOS geometry"
   ]
 }
