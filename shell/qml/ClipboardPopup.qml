@@ -67,11 +67,10 @@ Window {
     Rectangle {
         anchors.fill: parent
         color: Theme.isLight
-            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.28 : 0.0)
-            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.34 : 0.0)
+               ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.28 : 0.0)
+               : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.34 : 0.0)
         focus: true
         Keys.onEscapePressed: win.closeClipboard()
-
         Behavior on color { ColorAnimation { duration: win.shown ? 200 : 145 } }
 
         MouseArea {
@@ -120,7 +119,6 @@ Window {
                         sourceSize: Qt.size(32, 32)
                         source: "image://icon/clipboard/" + Theme.hex(Theme.accent)
                     }
-
                     Text {
                         text: "Clipboard History"
                         color: Theme.fg
@@ -129,7 +127,6 @@ Window {
                         font.weight: Font.DemiBold
                         Layout.fillWidth: true
                     }
-
                     Rectangle {
                         visible: Clip.items.length > 0
                         width: clrLbl.implicitWidth + 16
@@ -150,7 +147,6 @@ Window {
                             font.family: "Inter"
                             font.pixelSize: 11
                         }
-
                         MouseArea {
                             id: clrMa
                             anchors.fill: parent
@@ -173,13 +169,11 @@ Window {
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
                         spacing: 8
-
                         Image {
                             width: 14; height: 14
                             sourceSize: Qt.size(28, 28)
                             source: "image://icon/search/" + Theme.hex(Theme.sub)
                         }
-
                         TextInput {
                             id: searchInput
                             Layout.fillWidth: true
@@ -188,7 +182,6 @@ Window {
                             font.pixelSize: 13
                             verticalAlignment: TextInput.AlignVCenter
                             onTextChanged: win.refreshList()
-
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
@@ -221,8 +214,9 @@ Window {
                     Layout.fillHeight: true
                     clip: true
                     spacing: 6
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200
                     model: win.filteredItems
-
                     delegate: Rectangle {
                         required property var modelData
                         width: ListView.view.width
@@ -254,7 +248,6 @@ Window {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
-
                                 Text {
                                     text: modelData.preview
                                     color: Theme.fg
@@ -265,9 +258,8 @@ Window {
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
-
                                 Text {
-                                    text: "Copied at " + modelData.time + "  ·  Click to copy"
+                                    text: "Copied at " + modelData.time + " · Click to copy"
                                     color: Theme.sub
                                     font.family: "Inter"
                                     font.pixelSize: 10
@@ -279,14 +271,12 @@ Window {
                                 radius: 7
                                 color: delMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.28) : "transparent"
                                 Behavior on color { ColorAnimation { duration: 110 } }
-
                                 Image {
                                     anchors.centerIn: parent
                                     width: 12; height: 12
                                     sourceSize: Qt.size(24, 24)
                                     source: "image://icon/trash/" + (delMa.containsMouse ? "fca5a5" : Theme.hex(Theme.sub))
                                 }
-
                                 MouseArea {
                                     id: delMa
                                     anchors.fill: parent
