@@ -56,11 +56,10 @@ Window {
         id: keyTrap
         anchors.fill: parent
         color: Theme.isLight
-            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.34 : 0.0)
-            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.40 : 0.0)
+               ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.34 : 0.0)
+               : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.40 : 0.0)
         focus: true
         Keys.onEscapePressed: win.closeMonitor()
-
         Behavior on color { ColorAnimation { duration: win.shown ? 220 : 150 } }
 
         MouseArea {
@@ -138,7 +137,6 @@ Window {
                             font.family: "Inter"
                             font.pixelSize: 12
                         }
-
                         MouseArea {
                             id: sortMa
                             anchors.fill: parent
@@ -154,14 +152,12 @@ Window {
                         scale: closeMa.pressed ? 0.90 : 1.0
                         Behavior on color { ColorAnimation { duration: 120 } }
                         Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
-
                         Image {
                             anchors.centerIn: parent
                             width: 12; height: 12
                             sourceSize: Qt.size(24, 24)
                             source: "image://icon/close/" + (closeMa.containsMouse ? "ffffff" : Theme.hex(Theme.fg))
                         }
-
                         MouseArea {
                             id: closeMa
                             anchors.fill: parent
@@ -182,16 +178,14 @@ Window {
                         color: Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
-
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 6
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: "CPU"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
-                                Text { text: SysMon.cpuPercent + "%"; color: Theme.fg; font.family: "JetBrains Mono"; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                Text { text: SysMon.cpuPercent + "%"; color: Theme.fg; font.family: "JetBrains Mono"; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
                             Rectangle {
                                 Layout.fillWidth: true; height: 5; radius: 3; color: Theme.inputBg
@@ -218,12 +212,10 @@ Window {
                         color: Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
-
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 6
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: "RAM"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
@@ -254,12 +246,10 @@ Window {
                         color: Theme.cardBg
                         border.width: 1
                         border.color: Theme.border
-
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 4
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: "ZRAM"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
@@ -267,8 +257,8 @@ Window {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "HDD I/O"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
-                                Text { text: SysMon.diskMbPerSec.toFixed(1) + " MB/s"; color: Theme.accent; font.family: "JetBrains Mono"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                Text { text: "Disk I/O"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
+                                Text { text: SysMon.diskMbPerSec.toFixed(1) + " MB/s"; color: Theme.accent; font.family: "JetBrains Mono"; font.pixelSize: 12 }
                             }
                         }
                     }
@@ -279,9 +269,9 @@ Window {
                     Layout.leftMargin: 10
                     Layout.rightMargin: 10
                     Text { text: "Process"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.fillWidth: true }
-                    Text { text: "CPU"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 56; horizontalAlignment: Text.AlignRight }
-                    Text { text: "RAM"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 72; horizontalAlignment: Text.AlignRight }
-                    Text { text: "Action"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 104; horizontalAlignment: Text.AlignRight }
+                    Text { text: "CPU"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 54; horizontalAlignment: Text.AlignRight }
+                    Text { text: "RAM"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 68; horizontalAlignment: Text.AlignRight }
+                    Text { text: "Action"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 100; horizontalAlignment: Text.AlignRight }
                 }
 
                 ListView {
@@ -289,8 +279,9 @@ Window {
                     Layout.fillHeight: true
                     clip: true
                     spacing: 4
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200
                     model: SysMon.processes
-
                     delegate: Rectangle {
                         required property var modelData
                         width: ListView.view.width
@@ -312,7 +303,7 @@ Window {
                             spacing: 8
 
                             Text {
-                                text: modelData.name + "  (" + modelData.pid + ")"
+                                text: modelData.name + " (" + modelData.pid + ")"
                                 color: Theme.fg
                                 font.family: "Inter"
                                 font.pixelSize: 12
@@ -351,7 +342,7 @@ Window {
                                     scale: killMa.pressed ? 0.92 : 1.0
                                     Behavior on color { ColorAnimation { duration: 110 } }
                                     Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
-                                    Text { anchors.centerIn: parent; text: "Kill"; color: killMa.containsMouse ? "#ffffff" : "#fca5a5"; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium }
+                                    Text { anchors.centerIn: parent; text: "Kill"; color: killMa.containsMouse ? "#ffffff" : "#fca5a5"; font.family: "Inter"; font.pixelSize: 11 }
                                     MouseArea {
                                         id: killMa
                                         anchors.fill: parent
