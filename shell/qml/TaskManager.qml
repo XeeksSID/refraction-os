@@ -8,30 +8,60 @@ Window {
     flags: Qt.FramelessWindowHint
     visible: false
 
+    property bool shown: false
+
     function openMonitor() {
-        if (visible) return
+        if (visible && shown) return
+        closeTimer.stop()
         SysMon.active = true
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-sysmon")
+        shown = false
         visible = true
+        openTimer.restart()
         keyTrap.forceActiveFocus()
     }
 
     function closeMonitor() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
         SysMon.active = false
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function toggleMonitor() {
-        if (visible) closeMonitor()
+        if (visible && shown) closeMonitor()
         else openMonitor()
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 165
+        onTriggered: {
+            if (!win.shown) win.visible = false
+        }
     }
 
     Rectangle {
         id: keyTrap
         anchors.fill: parent
-        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.34) : Qt.rgba(0.03, 0.05, 0.08, 0.40)
+        color: Theme.isLight
+            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.34 : 0.0)
+            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.40 : 0.0)
         focus: true
         Keys.onEscapePressed: win.closeMonitor()
+
+        Behavior on color { ColorAnimation { duration: win.shown ? 220 : 150 } }
 
         MouseArea {
             anchors.fill: parent
@@ -42,15 +72,26 @@ Window {
             width: 660
             height: 470
             anchors.centerIn: parent
-            radius: Theme.radius + 2
+            radius: 18
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 0.95
 
-            opacity: win.visible ? 1.0 : 0.0
-            scale: win.visible ? 1.0 : 0.96
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.45 } }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 200 : 145
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 245 : 160
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -59,7 +100,6 @@ Window {
                 anchors.margins: 18
                 spacing: 12
 
-                // Header
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
@@ -79,7 +119,6 @@ Window {
                         Layout.fillWidth: true
                     }
 
-                    // Sort toggle pill
                     Rectangle {
                         width: sortLbl.implicitWidth + 18
                         height: 26
@@ -87,6 +126,9 @@ Window {
                         color: sortMa.containsMouse ? Theme.cardHover : Theme.inputBg
                         border.width: 1
                         border.color: Theme.border
+                        scale: sortMa.pressed ? 0.94 : 1.0
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Text {
                             id: sortLbl
@@ -109,6 +151,9 @@ Window {
                         width: 26; height: 26
                         radius: 8
                         color: closeMa.containsMouse ? "#dc2626" : Theme.inputBg
+                        scale: closeMa.pressed ? 0.90 : 1.0
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Image {
                             anchors.centerIn: parent
@@ -126,12 +171,10 @@ Window {
                     }
                 }
 
-                // Live Telemetry Cards (CPU, RAM, ZRAM, HDD)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
 
-                    // CPU Card
                     Rectangle {
                         Layout.fillWidth: true
                         height: 62
@@ -156,13 +199,18 @@ Window {
                                     width: parent.width * (SysMon.cpuPercent / 100.0)
                                     height: parent.height; radius: 3
                                     color: SysMon.cpuPercent > 85 ? "#f25252" : Theme.accent
-                                    Behavior on width { NumberAnimation { duration: 180 } }
+                                    Behavior on width {
+                                        NumberAnimation {
+                                            duration: 220
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // RAM Card
                     Rectangle {
                         Layout.fillWidth: true
                         height: 62
@@ -187,13 +235,18 @@ Window {
                                     width: parent.width * (SysMon.ramPercent / 100.0)
                                     height: parent.height; radius: 3
                                     color: SysMon.ramPercent > 85 ? "#f5b838" : Theme.accent
-                                    Behavior on width { NumberAnimation { duration: 180 } }
+                                    Behavior on width {
+                                        NumberAnimation {
+                                            duration: 220
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // ZRAM + HDD Card
                     Rectangle {
                         Layout.fillWidth: true
                         height: 62
@@ -221,7 +274,6 @@ Window {
                     }
                 }
 
-                // Process Table Header
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 10
@@ -232,7 +284,6 @@ Window {
                     Text { text: "Action"; color: Theme.sub; font.family: "Inter"; font.pixelSize: 11; Layout.preferredWidth: 104; horizontalAlignment: Text.AlignRight }
                 }
 
-                // Scrollable Process List
                 ListView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -246,6 +297,7 @@ Window {
                         height: 36
                         radius: 9
                         color: rowMa.containsMouse ? Theme.cardHover : Theme.cardBg
+                        Behavior on color { ColorAnimation { duration: 120 } }
 
                         MouseArea {
                             id: rowMa
@@ -296,6 +348,9 @@ Window {
                                     visible: modelData.canKill
                                     width: 44; height: 24; radius: 6
                                     color: killMa.containsMouse ? "#dc2626" : Qt.rgba(0.86, 0.20, 0.20, 0.24)
+                                    scale: killMa.pressed ? 0.92 : 1.0
+                                    Behavior on color { ColorAnimation { duration: 110 } }
+                                    Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
                                     Text { anchors.centerIn: parent; text: "Kill"; color: killMa.containsMouse ? "#ffffff" : "#fca5a5"; font.family: "Inter"; font.pixelSize: 11; font.weight: Font.Medium }
                                     MouseArea {
                                         id: killMa
@@ -311,6 +366,9 @@ Window {
                                     color: endMa.containsMouse ? Theme.cardHover : Theme.inputBg
                                     border.width: 1
                                     border.color: Theme.border
+                                    scale: endMa.pressed ? 0.92 : 1.0
+                                    Behavior on color { ColorAnimation { duration: 110 } }
+                                    Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
                                     Text { anchors.centerIn: parent; text: "End"; color: Theme.fg; font.family: "Inter"; font.pixelSize: 11 }
                                     MouseArea {
                                         id: endMa
