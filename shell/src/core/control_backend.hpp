@@ -1,7 +1,9 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 
 class ControlBackend : public QObject {
     Q_OBJECT
@@ -38,10 +40,14 @@ signals:
     void brightnessOsd(int percent);
     void appearanceChanged();
 
+private slots:
+    void onNmPropsChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+    void onBtPropsChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+
 private:
     void discoverHardware();
     void pollStates();
-    void readBrightness();
+    bool readBrightness();
     void readThemeNightLight();
     void saveThemeNightLight(bool enabled);
     void syncGtkAndWayfireTheme(bool toLight);
