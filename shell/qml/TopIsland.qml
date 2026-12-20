@@ -86,19 +86,19 @@ Window {
 
     Timer {
         id: blockDebounce
-        interval: 140
+        interval: 90
         onTriggered: win.debouncedBlocked = Wayfire.topBlocked
     }
 
     Timer {
         id: peekTimer
-        interval: 2500
+        interval: 1800
         onTriggered: win.peeking = false
     }
 
     Timer {
         id: hideMaskTimer
-        interval: 240
+        interval: 195
         onTriggered: win.syncInputRegion()
     }
 
@@ -147,28 +147,28 @@ Window {
 
             Behavior on width {
                 NumberAnimation {
-                    duration: 240
+                    duration: 220
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on y {
                 NumberAnimation {
-                    duration: win.wantShow ? 250 : 185
+                    duration: win.wantShow ? 230 : 175
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on scale {
                 NumberAnimation {
-                    duration: win.wantShow ? 240 : 170
+                    duration: win.wantShow ? 220 : 160
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on opacity {
                 NumberAnimation {
-                    duration: win.wantShow ? 200 : 145
+                    duration: win.wantShow ? 185 : 135
                     easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic
                 }
             }
@@ -182,10 +182,7 @@ Window {
                         position: 0.0
                         color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.42) : Qt.rgba(1.0, 1.0, 1.0, 0.14)
                     }
-                    GradientStop {
-                        position: 0.48
-                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
-                    }
+                    GradientStop { position: 0.48; color: Qt.rgba(1.0, 1.0, 1.0, 0.0) }
                 }
             }
 
@@ -220,7 +217,7 @@ Window {
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
                             scale: btnMinMa.pressed ? 0.86 : (btnMinMa.containsMouse ? 1.18 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.46; epsilon: 0.002 } }
                             MouseArea {
                                 id: btnMinMa
                                 anchors.fill: parent
@@ -237,7 +234,7 @@ Window {
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
                             scale: btnMaxMa.pressed ? 0.86 : (btnMaxMa.containsMouse ? 1.18 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.46; epsilon: 0.002 } }
                             MouseArea {
                                 id: btnMaxMa
                                 anchors.fill: parent
@@ -259,7 +256,7 @@ Window {
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
                             scale: btnCloseMa.pressed ? 0.86 : (btnCloseMa.containsMouse ? 1.18 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.46; epsilon: 0.002 } }
                             MouseArea {
                                 id: btnCloseMa
                                 anchors.fill: parent
@@ -287,7 +284,7 @@ Window {
                     color: mediaMa.containsMouse
                         ? Theme.cardHover
                         : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent")
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
                         id: mediaRow
@@ -331,7 +328,7 @@ Window {
                     color: Telemetry.caffeine
                         ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
                         : (cafMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Image {
                         anchors.centerIn: parent
@@ -354,7 +351,7 @@ Window {
                     width: wifiRow.implicitWidth + 14
                     radius: 11
                     color: wifiMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
                         id: wifiRow
@@ -395,7 +392,7 @@ Window {
                     color: win.flyoutOpen
                         ? Theme.cardHover
                         : (volMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
                         id: volRow
@@ -442,7 +439,7 @@ Window {
                     width: batRow.implicitWidth + 12
                     radius: 11
                     color: batMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
                         id: batRow
@@ -480,7 +477,7 @@ Window {
                     width: clkRow.implicitWidth + 14
                     radius: 11
                     color: win.controlOpen ? Theme.cardHover : (clkMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
                         id: clkRow
