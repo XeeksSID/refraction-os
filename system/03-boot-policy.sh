@@ -30,7 +30,7 @@ mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat << AUTOLOGIN_EOF > /etc/systemd/system/getty@tty1.service.d/autologin.conf
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty --autologin ${TARGET_USER} --noclear --skip-login %I \$TERM
+ExecStart=-/sbin/agetty --skip-login --noclear --noissue --nonewline --login-options "-f ${TARGET_USER}" %I \$TERM
 AUTOLOGIN_EOF
 
 : > /etc/motd 2>/dev/null || true
