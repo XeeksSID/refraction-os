@@ -5,8 +5,8 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.13"
-export SHELL_DEB_VER="2.9.6.13"
+export OS_VER="2.9.6.14"
+export SHELL_DEB_VER="2.9.6.14"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -94,12 +94,63 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
+# Native Liquid Glass Wi-Fi & Bluetooth + BlueZ Battery1 & Auto-Connect Config
+# ==============================================================================
+echo "==> Enabling BlueZ Battery1 reporting, auto-connect & native Liquid Glass Wi-Fi/BT..."
+
+mkdir -p /etc/bluetooth
+cat << 'EOF' > /etc/bluetooth/main.conf
+[General]
+Experimental = true
+FastConnectable = true
+
+[Policy]
+AutoEnable = true
+ReconnectAttempts = 7
+ReconnectIntervals = 1, 2, 4, 8, 16, 32, 64
+EOF
+
+if [ "$MODE_FLAG" = "ota" ]; then
+  systemctl restart bluetooth.service 2>/dev/null || true
+  sleep 0.6
+  # Mark all already-paired Bluetooth devices as Trusted so they auto-connect when powered on
+  if command -v bluetoothctl >/dev/null 2>&1; then
+    while read -r _ mac _; do
+      [ -n "$mac" ] && bluetoothctl trust "$mac" >/dev/null 2>&1 || true
+    done < <(bluetoothctl devices Paired 2>/dev/null || true)
+  fi
+fi
+
+if [ -x /usr/bin/refraction-connectivity ]; then
+  cat << EOF > /usr/local/bin/refraction-wifi
+#!/bin/bash
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+export XCURSOR_THEME=Bibata-Modern-Classic
+export XCURSOR_SIZE=${CURSOR_PX}
+/usr/bin/refraction-ctl close-overlays >/dev/null 2>&1 || true
+exec /usr/bin/refraction-connectivity wifi "\$@"
+EOF
+  chmod 755 /usr/local/bin/refraction-wifi
+
+  cat << EOF > /usr/local/bin/refraction-bluetooth
+#!/bin/bash
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+export XCURSOR_THEME=Bibata-Modern-Classic
+export XCURSOR_SIZE=${CURSOR_PX}
+/usr/bin/refraction-ctl close-overlays >/dev/null 2>&1 || true
+exec /usr/bin/refraction-connectivity bluetooth "\$@"
+EOF
+  chmod 755 /usr/local/bin/refraction-bluetooth
+fi
+
+# ==============================================================================
 # Unconditional 16px Cursor Lock + Shell CPU Priority + Crisp macOS Wayfire Tuning
 # ==============================================================================
 echo "==> Locking ${CURSOR_PX}px cursor, boosting shell priority & tuning Wayfire GPU curves..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
-# 1. System-wide PAM & systemd --user defaults
 sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
 printf 'XCURSOR_THEME=Bibata-Modern-Classic\nXCURSOR_SIZE=%s\n' "${CURSOR_PX}" >> /etc/environment
 
@@ -120,7 +171,6 @@ Environment=XCURSOR_THEME=Bibata-Modern-Classic
 Environment=XCURSOR_SIZE=${CURSOR_PX}
 EOF
 
-# 2. GSettings Schema, Theme & Session Scripts
 if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
   sed -i "s/^cursor-size=.*/cursor-size=${CURSOR_PX}/" /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
   glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
@@ -146,7 +196,6 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
   fi
 fi
 
-# 3. Lock Cursor Inside Browser & XWayland Wrappers
 patch_browser_wrapper() {
   local F="$1"
   [ -f "$F" ] || return 0
@@ -181,7 +230,6 @@ for gtkver in gtk-3.0 gtk-4.0; do
   [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
 done
 
-# 4. Sync Cursor (16px), Lean Blur Bandwidth & Crisp ProMotion Wayfire Curves
 sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
