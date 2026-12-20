@@ -5,7 +5,7 @@ export DEBIAN_FRONTEND=noninteractive
 # ==============================================================================
 # Refraction OS Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="2.9.6.4"
+export OS_VER="2.9.6.5"
 export SHELL_DEB_VER="2.9.6"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -33,7 +33,7 @@ if [ -z "$USER_HOME" ] && [ -n "$USER_NAME" ]; then
 fi
 export USER_NAME USER_HOME
 
-# Default BOOT_LOCKED=true on OTA so experience updates NEVER alter GRUB/Plymouth/initramfs
+# Keep BOOT_LOCKED=true on OTA so GRUB/Plymouth/initramfs stay untouched
 mkdir -p /etc/refraction /var/backups/refraction /usr/local/sbin
 MACHINE_CONF="/etc/refraction/machine.conf"
 if [ ! -f "$MACHINE_CONF" ] && [ "$MODE_FLAG" = "ota" ]; then
