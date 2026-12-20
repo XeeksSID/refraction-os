@@ -4,11 +4,11 @@ import QtQuick.Window
 Window {
     id: win
     width: 760
-    height: 92
+    height: 96
     minimumWidth: 760
     maximumWidth: 760
-    minimumHeight: 92
-    maximumHeight: 92
+    minimumHeight: 96
+    maximumHeight: 96
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -47,7 +47,7 @@ Window {
         if (!wantShow) {
             Layer.setInputRect(win, px, win.height - 4, pw, 4)
         } else {
-            Layer.setInputRect(win, px, win.height - 64, pw, 64)
+            Layer.setInputRect(win, px, win.height - 66, pw, 66)
         }
     }
 
@@ -79,7 +79,7 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 200
+        interval: 240
         onTriggered: win.syncInputRegion()
     }
 
@@ -143,21 +143,33 @@ Window {
             }
         }
 
-        // macOS 27 Liquid Glass Tooltip Pill
+        // macOS 27 Animated Gliding Tooltip Pill
         Rectangle {
             id: tooltip
-            visible: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
+            readonly property bool tipActive: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
+            visible: opacity > 0.01
             z: 5
             height: 24
             width: Math.ceil(tipLbl.implicitWidth + 18)
             radius: 8
             x: Math.max(6, Math.min(win.width - width - 6, win.hoverLocalX - width / 2))
-            y: pill.y - height - 10
+            y: tipActive ? (pill.y - height - 11) : (pill.y - height - 5)
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
-            opacity: visible ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: Theme.durMicro } }
+            opacity: tipActive ? 1.0 : 0.0
+            scale: tipActive ? 1.0 : 0.94
+
+            Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutQuint } }
+            Behavior on y {
+                NumberAnimation {
+                    duration: 160
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity { NumberAnimation { duration: tipActive ? 140 : 100; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
 
             Text {
                 id: tipLbl
@@ -182,7 +194,7 @@ Window {
             border.width: 1
             border.color: Theme.isLight
                 ? Qt.rgba(1.0, 1.0, 1.0, 0.80)
-                : Qt.rgba(1.0, 1.0, 1.0, 0.28 - win.glassT * 0.06)
+                : Qt.rgba(1.0, 1.0, 1.0, 0.28 + win.glassT * 0.06)
 
             gradient: Gradient {
                 GradientStop {
@@ -209,10 +221,23 @@ Window {
                 if (win.visible) win.syncInputRegion()
             }
 
-            Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
+            Behavior on width {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on y {
+                NumberAnimation {
+                    duration: win.wantShow ? 260 : 190
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
             Behavior on opacity {
                 NumberAnimation {
-                    duration: win.wantShow ? Theme.durEnter : Theme.durExit
+                    duration: win.wantShow ? 210 : 150
                     easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic
                 }
             }
@@ -225,23 +250,13 @@ Window {
                 gradient: Gradient {
                     GradientStop {
                         position: 0.0
-                        color: Theme.isLight
-                            ? Qt.rgba(1.0, 1.0, 1.0, 0.48)
-                            : Qt.rgba(1.0, 1.0, 1.0, 0.20)
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.48) : Qt.rgba(1.0, 1.0, 1.0, 0.20)
                     }
-                    GradientStop {
-                        position: 0.30
-                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
-                    }
-                    GradientStop {
-                        position: 0.85
-                        color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
-                    }
+                    GradientStop { position: 0.30; color: Qt.rgba(1.0, 1.0, 1.0, 0.0) }
+                    GradientStop { position: 0.85; color: Qt.rgba(1.0, 1.0, 1.0, 0.0) }
                     GradientStop {
                         position: 1.0
-                        color: Theme.isLight
-                            ? Qt.rgba(1.0, 1.0, 1.0, 0.22)
-                            : Qt.rgba(1.0, 1.0, 1.0, 0.08)
+                        color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.22) : Qt.rgba(1.0, 1.0, 1.0, 0.08)
                     }
                 }
             }
@@ -252,7 +267,6 @@ Window {
                 width: dockRow.implicitWidth
                 height: pill.height
 
-                // Continuous pointer tracker for 60 FPS GPU macOS neighbor magnification wave
                 HoverHandler { id: rowHover }
 
                 Row {
@@ -271,7 +285,7 @@ Window {
                             readonly property bool showSep: !modelData.pinned && index > 0 && Apps.dockItems[index - 1].pinned
                             readonly property real iconCenterX: x + (showSep ? 11 : 0) + 21
                             readonly property real ptrDist: rowHover.hovered ? Math.abs(rowHover.point.position.x - iconCenterX) : 999
-                            readonly property real wave: ptrDist < 74 ? (0.5 * (1.0 + Math.cos(Math.PI * ptrDist / 74.0))) : 0.0
+                            readonly property real wave: ptrDist < 82 ? (0.5 * (1.0 + Math.cos(Math.PI * ptrDist / 82.0))) : 0.0
 
                             width: 42 + (showSep ? 11 : 0)
                             height: 48
@@ -294,6 +308,16 @@ Window {
 
                                 readonly property bool isHovered: slotMa.containsMouse
                                 readonly property bool isPressed: slotMa.pressed
+                                property real bounceY: 0
+
+                                // Authentic macOS Dock ballistic two-hop launch bounce
+                                SequentialAnimation {
+                                    id: launchBounce
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 150; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 165; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5;  duration: 115; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 130; easing.type: Easing.InQuad }
+                                }
 
                                 Image {
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -307,26 +331,35 @@ Window {
                                     opacity: modelData.minimized ? 0.65 : 1.0
                                     source: "image://appicon/" + Apps.encodeIcon(modelData.icon)
 
-                                    scale: iconSlot.isPressed ? 0.88 : (1.0 + 0.24 * slotWrap.wave)
-                                    transform: Translate {
-                                        y: iconSlot.isPressed ? 2 : (-5.5 * slotWrap.wave)
-                                        Behavior on y { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                                    }
-                                    Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
+                                    scale: iconSlot.isPressed ? 0.86 : (1.0 + 0.26 * slotWrap.wave)
+                                    transform: [
+                                        Translate {
+                                            y: iconSlot.isPressed ? 2 : (-6.0 * slotWrap.wave)
+                                            Behavior on y { SpringAnimation { spring: 6.2; damping: 0.48; epsilon: 0.002 } }
+                                        },
+                                        Translate {
+                                            y: iconSlot.bounceY
+                                        }
+                                    ]
+                                    Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.48; epsilon: 0.002 } }
                                 }
 
-                                // Crisp 4px macOS running dot
+                                // Crisp 4px macOS running indicator dot
                                 Rectangle {
-                                    visible: modelData.open
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 3
                                     width: 4
                                     height: 4
                                     radius: 2
+                                    opacity: modelData.open ? 1.0 : 0.0
+                                    scale: modelData.open ? 1.0 : 0.3
                                     color: modelData.active
                                         ? (Theme.isLight ? "#0f172a" : "#ffffff")
-                                        : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.62))
+                                        : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.52))
+
+                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.46; epsilon: 0.002 } }
                                 }
 
                                 MouseArea {
@@ -370,8 +403,10 @@ Window {
                                         dwellPeekTimer.stop()
                                         win.closePeekRequested()
                                         if (mouse.button === Qt.LeftButton) {
+                                            if (!modelData.open && !modelData.isStart) launchBounce.restart()
                                             Apps.activateItem(modelData.key)
                                         } else if (mouse.button === Qt.MiddleButton) {
+                                            if (!modelData.isStart) launchBounce.restart()
                                             Apps.launchNewWindow(modelData.key)
                                         } else if (mouse.button === Qt.RightButton && !modelData.isStart) {
                                             win.openContextMenuRequested(modelData, win.iconCenterScreenX(iconSlot))
@@ -405,7 +440,7 @@ Window {
                             color: (win.hoverDesktopSliver || win.desktopLocked)
                                 ? Theme.accent
                                 : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.22))
-                            Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                            Behavior on color { ColorAnimation { duration: 150 } }
                         }
 
                         MouseArea {
