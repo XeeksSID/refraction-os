@@ -9,27 +9,52 @@ Window {
     visible: false
 
     property var filteredItems: []
+    property bool shown: false
 
     function openClipboard() {
-        if (visible) return
+        if (visible && shown) return
+        closeTimer.stop()
         searchInput.text = ""
         refreshList()
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-clipboard")
+        shown = false
         visible = true
+        openTimer.restart()
         searchInput.forceActiveFocus()
     }
 
     function closeClipboard() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function toggleClipboard() {
-        if (visible) closeClipboard()
+        if (visible && shown) closeClipboard()
         else openClipboard()
     }
 
     function refreshList() {
         filteredItems = Clip.search(searchInput.text)
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 160
+        onTriggered: {
+            if (!win.shown) win.visible = false
+        }
     }
 
     Connections {
@@ -41,9 +66,13 @@ Window {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.28) : Qt.rgba(0.03, 0.05, 0.08, 0.34)
+        color: Theme.isLight
+            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.28 : 0.0)
+            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.34 : 0.0)
         focus: true
         Keys.onEscapePressed: win.closeClipboard()
+
+        Behavior on color { ColorAnimation { duration: win.shown ? 200 : 145 } }
 
         MouseArea {
             anchors.fill: parent
@@ -51,18 +80,29 @@ Window {
         }
 
         Rectangle {
-            width: 440
-            height: 480
+            width: 420
+            height: 450
             anchors.centerIn: parent
-            radius: Theme.radius + 2
+            radius: 18
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 0.94
 
-            opacity: win.visible ? 1.0 : 0.0
-            scale: win.visible ? 1.0 : 0.96
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.45 } }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 195 : 140
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 240 : 155
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -98,6 +138,9 @@ Window {
                         color: clrMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.28) : Theme.inputBg
                         border.width: 1
                         border.color: clrMa.containsMouse ? "#f87171" : Theme.border
+                        scale: clrMa.pressed ? 0.93 : 1.0
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         Text {
                             id: clrLbl
@@ -148,8 +191,8 @@ Window {
 
                             Text {
                                 anchors.fill: parent
-                                verticalAlignment: TextInput.AlignVCenter
-                                text: "Filter text or screenshots…"
+                                verticalAlignment: Text.AlignVCenter
+                                text: "Filter copied text..."
                                 color: Theme.sub
                                 font.family: "Inter"
                                 font.pixelSize: 13
@@ -161,7 +204,7 @@ Window {
 
                 Text {
                     visible: win.filteredItems.length === 0
-                    text: "Copy text (Ctrl+C) or take a screenshot (PrintScreen) — items appear here in RAM."
+                    text: "Copy any text with Ctrl+C and it will appear here (stored in RAM only)."
                     color: Theme.sub
                     font.family: "Inter"
                     font.pixelSize: 12
@@ -177,18 +220,20 @@ Window {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    spacing: 7
+                    spacing: 6
                     model: win.filteredItems
 
                     delegate: Rectangle {
                         required property var modelData
-                        readonly property bool isImage: modelData.kind === "image"
                         width: ListView.view.width
-                        height: isImage ? 116 : 56
+                        height: 54
                         radius: 10
                         color: itemMa.containsMouse ? Theme.cardHover : Theme.cardBg
                         border.width: 1
                         border.color: itemMa.containsMouse ? Theme.accent : Theme.border
+                        scale: itemMa.pressed ? 0.98 : 1.0
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                         MouseArea {
                             id: itemMa
@@ -202,52 +247,27 @@ Window {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
+                            anchors.leftMargin: 12
                             anchors.rightMargin: 8
-                            anchors.topMargin: 8
-                            anchors.bottomMargin: 8
-                            spacing: 10
-
-                            // Inline PrintScreen Thumbnail Preview
-                            Rectangle {
-                                visible: isImage
-                                Layout.preferredWidth: 148
-                                Layout.fillHeight: true
-                                radius: 7
-                                clip: true
-                                color: Qt.rgba(0.04, 0.06, 0.09, 0.7)
-                                border.width: 1
-                                border.color: Theme.border
-
-                                Image {
-                                    anchors.fill: parent
-                                    fillMode: Image.PreserveAspectCrop
-                                    smooth: true
-                                    source: isImage ? ("file://" + modelData.imgPath) : ""
-                                }
-                            }
+                            spacing: 8
 
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: 3
+                                spacing: 2
 
                                 Text {
                                     text: modelData.preview
                                     color: Theme.fg
                                     font.family: "Inter"
                                     font.pixelSize: 12
-                                    font.weight: isImage ? Font.Medium : Font.Normal
                                     elide: Text.ElideRight
                                     maximumLineCount: 2
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
 
-                                Item { Layout.fillHeight: true }
-
                                 Text {
-                                    text: (isImage ? "Image · " : "Text · ") + modelData.time + " · Click to copy"
+                                    text: "Copied at " + modelData.time + "  ·  Click to copy"
                                     color: Theme.sub
                                     font.family: "Inter"
                                     font.pixelSize: 10
@@ -257,8 +277,8 @@ Window {
                             Rectangle {
                                 width: 24; height: 24
                                 radius: 7
-                                Layout.alignment: Qt.AlignTop
                                 color: delMa.containsMouse ? Qt.rgba(0.86, 0.20, 0.20, 0.28) : "transparent"
+                                Behavior on color { ColorAnimation { duration: 110 } }
 
                                 Image {
                                     anchors.centerIn: parent
