@@ -152,10 +152,14 @@ public:
         auto* lw = LayerShellQt::Window::get(win);
         if (!lw) return;
         lw->setLayer(LayerShellQt::Window::LayerOverlay);
-        lw->setAnchors(LayerShellQt::Window::AnchorTop |
-                       LayerShellQt::Window::AnchorBottom |
-                       LayerShellQt::Window::AnchorLeft |
-                       LayerShellQt::Window::AnchorRight);
+
+        LayerShellQt::Window::Anchors anchors;
+        anchors |= LayerShellQt::Window::AnchorTop;
+        anchors |= LayerShellQt::Window::AnchorBottom;
+        anchors |= LayerShellQt::Window::AnchorLeft;
+        anchors |= LayerShellQt::Window::AnchorRight;
+        lw->setAnchors(anchors);
+
         lw->setExclusiveZone(-1);
         lw->setMargins(QMargins(0, 0, 0, 0));
         lw->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
