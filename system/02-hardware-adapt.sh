@@ -13,28 +13,15 @@ echo "==> [Layer 2/3] Running hardware-adaptive kernel, storage, NTFS & service 
 
 mkdir -p \
   /etc/polkit-1/rules.d /etc/sudoers.d /etc/systemd/journald.conf.d \
-  /etc/systemd/user.conf.d /etc/sysctl.d /etc/udev/rules.d \
-  /etc/modprobe.d /etc/udisks2 \
+  /etc/systemd/user.conf.d /etc/sysctl.d /etc/udev/rules.d /etc/modprobe.d \
   /etc/pipewire/pipewire.conf.d /etc/fonts /etc/tlp.d /etc/tmpfiles.d /etc/refraction
 
-# 1. Force udisks2/Thunar to mount Windows NTFS via ntfs-3g & hard-block strict ntfs3
-cat << 'EOF' > /etc/udisks2/mount_options.conf
-[defaults]
-ntfs_drivers=ntfs
-EOF
-
+# 1. Blacklist strict kernel ntfs3 so udisks2/Thunar always mount Windows NTFS cleanly via ntfs-3g
 cat << 'EOF' > /etc/modprobe.d/99-refraction-ntfs.conf
 blacklist ntfs3
-install ntfs3 /bin/false
 EOF
 
-# Hide leftover Windows Recovery & MSR partitions in Thunar (keeps real NTFS data drives visible)
-cat << 'EOF' > /etc/udev/rules.d/80-refraction-hide-winre.rules
-ENV{ID_PART_ENTRY_TYPE}=="de94bba4-06d1-4d40-a16a-bfd50179d6ac", ENV{UDISKS_IGNORE}="1"
-ENV{ID_PART_ENTRY_TYPE}=="e3c9e316-0b5c-4db8-817d-f92df00215ae", ENV{UDISKS_IGNORE}="1"
-EOF
-
-# 2. Wallpaper path compatibility symlink (keeps older sister theme.json paths working forever)
+# 2. Wallpaper path compatibility symlink
 mkdir -p /usr/share/refraction /usr/share/backgrounds/refraction
 if [ ! -e /usr/share/refraction/wallpapers ]; then
   ln -s /usr/share/backgrounds/refraction /usr/share/refraction/wallpapers
@@ -90,11 +77,13 @@ compression-algorithm = lz4
 swap-priority = 100
 EOF
 
-# 5. SMR-Safe Memory, Dirty Writeback & Interactive Autogroup Sysctl
+# 5. Low-Latency Desktop Memory, Zero-Compaction-Stutter & BBR Wi-Fi Sysctl
 cat << 'EOF' > /etc/sysctl.d/99-refraction-perf.conf
 vm.swappiness = 100
 vm.page-cluster = 0
 vm.vfs_cache_pressure = 50
+vm.compaction_proactiveness = 0
+vm.min_free_kbytes = 65536
 vm.watermark_boost_factor = 0
 vm.watermark_scale_factor = 125
 vm.dirty_background_bytes = 16777216
@@ -103,6 +92,8 @@ vm.dirty_writeback_centisecs = 1500
 vm.dirty_expire_centisecs = 3000
 kernel.sched_autogroup_enabled = 1
 kernel.printk = 0 0 0 0
+net.core.default_qdisc = fq_codel
+net.ipv4.tcp_congestion_control = bbr
 EOF
 
 cat << 'EOF' > /etc/systemd/journald.conf.d/99-refraction-ram.conf
@@ -194,12 +185,10 @@ for t in man-db.timer apt-daily-upgrade.timer apt-daily.timer; do
   systemctl disable "$t" 2>/dev/null || true
 done
 
-# 10. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 via Pure awk + Live Reload)
+# 10. Live-Machine Hardware Sync (Root ext4 noatime,commit=60 + BBR + Live Queue Apply)
 if [ "$MODE_FLAG" = "ota" ]; then
   modprobe -r ntfs3 2>/dev/null || true
-  udevadm control --reload-rules 2>/dev/null || true
-  udevadm trigger 2>/dev/null || true
-  systemctl restart udisks2.service 2>/dev/null || true
+  modprobe tcp_bbr 2>/dev/null || true
 
   if [ -f /etc/fstab ]; then
     TMP_FSTAB=$(mktemp /tmp/refraction-fstab.XXXXXX)
