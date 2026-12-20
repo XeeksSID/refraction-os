@@ -148,7 +148,7 @@ Window {
             id: tooltip
             visible: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
             z: 5
-            height: 23
+            height: 24
             width: Math.ceil(tipLbl.implicitWidth + 18)
             radius: 8
             x: Math.max(6, Math.min(win.width - width - 6, win.hoverLocalX - width / 2))
@@ -165,7 +165,7 @@ Window {
                 text: win.hoverTip
                 color: Theme.fg
                 font.family: "Inter"
-                font.pixelSize: 11.5
+                font.pixelSize: 12
                 font.weight: Font.Medium
             }
         }
@@ -309,21 +309,21 @@ Window {
 
                                     scale: iconSlot.isPressed ? 0.88 : (1.0 + 0.24 * slotWrap.wave)
                                     transform: Translate {
-                                        y: iconSlot.isPressed ? 1.5 : (-5.5 * slotWrap.wave)
+                                        y: iconSlot.isPressed ? 2 : (-5.5 * slotWrap.wave)
                                         Behavior on y { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                                     }
                                     Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
                                 }
 
-                                // Crisp 3.5px macOS running dot
+                                // Crisp 4px macOS running dot
                                 Rectangle {
                                     visible: modelData.open
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 2.5
-                                    width: modelData.active ? 4 : 3.5
-                                    height: width
-                                    radius: width / 2
+                                    anchors.bottomMargin: 3
+                                    width: 4
+                                    height: 4
+                                    radius: 2
                                     color: modelData.active
                                         ? (Theme.isLight ? "#0f172a" : "#ffffff")
                                         : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.62))
