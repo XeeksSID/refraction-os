@@ -9,21 +9,32 @@ Window {
     visible: false
 
     property int selectedIdx: 0
+    property bool shown: false
 
     function openTaskView() {
-        if (visible) return
+        if (visible && shown) return
+        closeTimer.stop()
         selectedIdx = 0
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-taskview")
+        shown = false
         visible = true
+        openTimer.restart()
         keyTrap.forceActiveFocus()
     }
 
     function closeTaskView() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function toggleTaskView() {
-        if (visible) closeTaskView()
+        if (visible && shown) closeTaskView()
         else openTaskView()
     }
 
@@ -37,11 +48,29 @@ Window {
         }
     }
 
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 170
+        onTriggered: {
+            if (!win.shown) win.visible = false
+        }
+    }
+
     Rectangle {
         id: keyTrap
         anchors.fill: parent
-        color: Theme.isLight ? Qt.rgba(0.95, 0.93, 0.90, 0.34) : Qt.rgba(0.03, 0.05, 0.08, 0.42)
+        color: Theme.isLight
+            ? Qt.rgba(0.95, 0.93, 0.90, win.shown ? 0.34 : 0.0)
+            : Qt.rgba(0.03, 0.05, 0.08, win.shown ? 0.40 : 0.0)
         focus: true
+
+        Behavior on color { ColorAnimation { duration: win.shown ? 220 : 155 } }
 
         Keys.onPressed: (event) => {
             const n = Wayfire.views.length
@@ -72,18 +101,30 @@ Window {
         }
 
         Rectangle {
-            width: 720
-            height: 450
+            id: card
+            width: 640
+            height: 380
             anchors.centerIn: parent
-            radius: Theme.radius + 2
+            radius: 18
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 1.04
 
-            opacity: win.visible ? 1.0 : 0.0
-            scale: win.visible ? 1.0 : 0.96
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on scale { SpringAnimation { spring: 5.5; damping: 0.45 } }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 210 : 150
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 260 : 165
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -105,7 +146,7 @@ Window {
                     }
 
                     Text {
-                        text: "Enter to switch  ·  Esc to close"
+                        text: "Enter to switch · Esc to close"
                         color: Theme.sub
                         font.family: "Inter"
                         font.pixelSize: 12
@@ -129,7 +170,7 @@ Window {
                     Layout.fillHeight: true
                     clip: true
                     cellWidth: Math.floor(width / 3)
-                    cellHeight: 158
+                    cellHeight: 98
                     model: Wayfire.views
 
                     delegate: Item {
@@ -140,10 +181,6 @@ Window {
 
                         readonly property bool isSel: index === win.selectedIdx
                         readonly property bool isAct: modelData.activated && !modelData.minimized
-                        readonly property int thumbRev: {
-                            const _v = Thumbs.version
-                            return Thumbs.revisionFor(modelData.id)
-                        }
 
                         Rectangle {
                             anchors.fill: parent
@@ -152,6 +189,10 @@ Window {
                             color: (tileMa.containsMouse || isSel) ? Theme.cardHover : Theme.cardBg
                             border.width: 1
                             border.color: (isSel || isAct) ? Theme.accent : Theme.border
+                            scale: tileMa.pressed ? 0.95 : (tileMa.containsMouse ? 1.02 : 1.0)
+
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
 
                             MouseArea {
                                 id: tileMa
@@ -172,7 +213,7 @@ Window {
 
                             ColumnLayout {
                                 anchors.fill: parent
-                                anchors.margins: 8
+                                anchors.margins: 10
                                 spacing: 6
 
                                 RowLayout {
@@ -183,22 +224,23 @@ Window {
                                         text: (modelData.title && modelData.title.length > 0) ? modelData.title : (modelData.appId || "Window")
                                         color: Theme.fg
                                         font.family: "Inter"
-                                        font.pixelSize: 12
+                                        font.pixelSize: 13
                                         font.weight: Font.Medium
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
 
                                     Rectangle {
-                                        width: 18; height: 18
-                                        radius: 9
-                                        color: xMa.containsMouse ? "#ff5f57" : "transparent"
+                                        width: 20; height: 20
+                                        radius: 6
+                                        color: xMa.containsMouse ? "#dc2626" : "transparent"
+                                        Behavior on color { ColorAnimation { duration: 120 } }
 
                                         Image {
                                             anchors.centerIn: parent
-                                            width: 10; height: 10
-                                            sourceSize: Qt.size(20, 20)
-                                            source: "image://icon/close/" + (xMa.containsMouse ? "4d0000" : Theme.hex(Theme.sub))
+                                            width: 11; height: 11
+                                            sourceSize: Qt.size(22, 22)
+                                            source: "image://icon/close/" + (xMa.containsMouse ? "ffffff" : Theme.hex(Theme.sub))
                                         }
 
                                         MouseArea {
@@ -210,29 +252,21 @@ Window {
                                     }
                                 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    radius: 7
-                                    clip: true
-                                    color: Theme.isLight ? Qt.rgba(0.12, 0.16, 0.22, 0.08) : Qt.rgba(0.04, 0.06, 0.09, 0.78)
-                                    border.width: 1
-                                    border.color: Theme.border
+                                Item { Layout.fillHeight: true }
 
-                                    Image {
-                                        anchors.fill: parent
-                                        fillMode: Image.PreserveAspectCrop
-                                        smooth: true
-                                        cache: false
-                                        visible: thumbRev > 0
-                                        source: thumbRev > 0 ? ("image://thumb/" + modelData.id + "/" + thumbRev) : ""
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Rectangle {
+                                        width: 7; height: 7
+                                        radius: 4
+                                        color: isAct ? Theme.accent : Theme.sub
                                     }
 
                                     Text {
-                                        visible: thumbRev === 0
-                                        anchors.centerIn: parent
                                         text: isAct ? "Active" : (modelData.minimized ? "Minimized" : "Open")
-                                        color: Theme.sub
+                                        color: isAct ? Theme.accent : Theme.sub
                                         font.family: "Inter"
                                         font.pixelSize: 11
                                     }
