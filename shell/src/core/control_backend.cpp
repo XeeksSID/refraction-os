@@ -20,14 +20,13 @@ ControlBackend::ControlBackend(QObject* parent) : QObject(parent) {
     discoverHardware();
     readThemeNightLight();
 
-    // Instant push updates from NetworkManager & BlueZ (zero blocking D-Bus)
     QDBusConnection::systemBus().connect(
         QStringLiteral("org.freedesktop.NetworkManager"),
         QStringLiteral("/org/freedesktop/NetworkManager"),
         QStringLiteral("org.freedesktop.DBus.Properties"),
         QStringLiteral("PropertiesChanged"),
         this,
-        SLOT(onNmPropsChanged(QString,QVariantMap,QStringList)));
+        SLOT(onNmPropsChanged(QString, QVariantMap, QStringList)));
 
     if (!btAdapterPath_.isEmpty()) {
         QDBusConnection::systemBus().connect(
@@ -36,11 +35,10 @@ ControlBackend::ControlBackend(QObject* parent) : QObject(parent) {
             QStringLiteral("org.freedesktop.DBus.Properties"),
             QStringLiteral("PropertiesChanged"),
             this,
-            SLOT(onBtPropsChanged(QString,QVariantMap,QStringList)));
+            SLOT(onBtPropsChanged(QString, QVariantMap, QStringList)));
     }
 
     pollStates();
-
     pollTimer_.setInterval(15000);
     connect(&pollTimer_, &QTimer::timeout, this, &ControlBackend::pollStates);
     pollTimer_.start();
@@ -148,54 +146,71 @@ void ControlBackend::syncGtkAndWayfireTheme(bool toLight) {
     color: %3;
     border-bottom: 1px solid %4;
     box-shadow: none;
-    min-height: 34px;
+    min-height: 32px;
     padding: 0 10px;
     font-family: "Inter", sans-serif;
     font-weight: 500;
 }
 headerbar:backdrop, .titlebar:backdrop {
     background-color: %2;
-    color: alpha(%3, 0.65);
+    color: alpha(%3, 0.60);
 }
 headerbar button.titlebutton, .titlebar button.titlebutton {
     min-width: 13px;
     min-height: 13px;
     padding: 0;
-    margin: 0 3px;
+    margin: 0 3.5px;
     border-radius: 999px;
-    border: 1px solid rgba(0, 0, 0, 0.22);
-    box-shadow: none;
+    border: 1px solid rgba(0, 0, 0, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     background-image: none;
     color: transparent;
     -gtk-icon-shadow: none;
+    transition: all 120ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
-headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
-headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
+headerbar button.titlebutton image, .titlebar button.titlebutton image {
+    opacity: 0;
+    transition: opacity 110ms ease;
+}
+headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize {
+    background-color: #febc2e;
+    border-color: rgba(180, 120, 0, 0.38);
+}
+headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize {
+    background-color: #28c840;
+    border-color: rgba(16, 130, 32, 0.38);
+}
+headerbar button.titlebutton.close, .titlebar button.titlebutton.close {
+    background-color: #ff5f57;
+    border-color: rgba(190, 42, 34, 0.38);
+}
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton {
-    background-color: alpha(%3, 0.22);
-    border-color: transparent;
+    background-color: alpha(%3, 0.20);
+    border-color: alpha(%3, 0.10);
+    box-shadow: none;
     color: transparent;
 }
-headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton {
-    color: rgba(0, 0, 0, 0.65);
-}
+headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton,
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover {
-    color: rgba(0, 0, 0, 0.85);
-    opacity: 0.94;
+    color: rgba(0, 0, 0, 0.72);
+}
+headerbar:hover button.titlebutton image, .titlebar:hover button.titlebutton image,
+headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image {
+    opacity: 0.78;
+}
+headerbar button.titlebutton:active, .titlebar button.titlebutton:active {
+    opacity: 0.78;
 }
 )").arg(tbBg, tbInact, tbFg, tbBorder);
 
     for (const QString& ver : {QStringLiteral("gtk-3.0"), QStringLiteral("gtk-4.0")}) {
         const QString dir = cfg + "/" + ver;
         QDir().mkpath(dir);
-
         QSaveFile cssOut(dir + "/gtk.css");
         if (cssOut.open(QIODevice::WriteOnly)) {
             cssOut.write(css.toUtf8());
             cssOut.commit();
         }
-
         const QString sPath = dir + "/settings.ini";
         QString sTxt;
         QFile sf(sPath);
@@ -208,7 +223,6 @@ headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover {
         sTxt.remove(QRegularExpression(QStringLiteral("(?m)^gtk-application-prefer-dark-theme=.*\\n?")));
         if (!sTxt.endsWith('\n')) sTxt += '\n';
         sTxt += QString("gtk-theme-name=%1\ngtk-application-prefer-dark-theme=%2\n").arg(gtkTheme, darkFlag);
-
         QSaveFile sOut(sPath);
         if (sOut.open(QIODevice::WriteOnly)) {
             sOut.write(sTxt.toUtf8());
@@ -233,9 +247,9 @@ headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover {
     }
 
     QProcess::startDetached(QStringLiteral("gsettings"),
-                            {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.interface"),
-                             QStringLiteral("color-scheme"),
-                             toLight ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
+        {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.interface"),
+         QStringLiteral("color-scheme"),
+         toLight ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
 }
 
 void ControlBackend::toggleAppearance() {
@@ -250,7 +264,6 @@ void ControlBackend::toggleAppearance() {
     const bool currentlyLight = (obj.value(QStringLiteral("mode")).toString("dark").compare("light", Qt::CaseInsensitive) == 0);
     const bool nextLight = !currentlyLight;
     obj.insert(QStringLiteral("mode"), nextLight ? QStringLiteral("light") : QStringLiteral("dark"));
-
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile out(path);
     if (out.open(QIODevice::WriteOnly)) {
@@ -266,7 +279,6 @@ void ControlBackend::pollStates() {
         emit changed();
     }
 
-    // Async NetworkManager WirelessEnabled read (zero UI thread blocking)
     auto nmMsg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.NetworkManager"),
         QStringLiteral("/org/freedesktop/NetworkManager"),
@@ -274,7 +286,6 @@ void ControlBackend::pollStates() {
         QStringLiteral("Get"));
     nmMsg << QStringLiteral("org.freedesktop.NetworkManager")
           << QStringLiteral("WirelessEnabled");
-
     auto* nw = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(nmMsg), this);
     connect(nw, &QDBusPendingCallWatcher::finished, this, [this, nw]() {
         QDBusPendingReply<QDBusVariant> reply = *nw;
@@ -287,7 +298,6 @@ void ControlBackend::pollStates() {
         }
     });
 
-    // Async BlueZ Powered read
     if (!btAdapterPath_.isEmpty()) {
         auto btMsg = QDBusMessage::createMethodCall(
             QStringLiteral("org.bluez"),
@@ -296,7 +306,6 @@ void ControlBackend::pollStates() {
             QStringLiteral("Get"));
         btMsg << QStringLiteral("org.bluez.Adapter1")
               << QStringLiteral("Powered");
-
         auto* bw = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(btMsg), this);
         connect(bw, &QDBusPendingCallWatcher::finished, this, [this, bw]() {
             QDBusPendingReply<QDBusVariant> reply = *bw;
@@ -314,7 +323,6 @@ void ControlBackend::pollStates() {
 void ControlBackend::setBrightness(int percent) {
     const int clamped = std::clamp(percent, 5, 100);
     brightness_ = clamped;
-
     bool wroteDirect = false;
     if (!backlightDir_.isEmpty()) {
         const int target = std::max(1, static_cast<int>(std::lround(maxBrightness_ * (clamped / 100.0))));
@@ -348,7 +356,6 @@ void ControlBackend::toggleWifi() {
         << QStringLiteral("WirelessEnabled")
         << QVariant::fromValue(QDBusVariant(next));
     QDBusConnection::systemBus().asyncCall(msg);
-
     wifiEnabled_ = next;
     emit changed();
 }
@@ -365,7 +372,6 @@ void ControlBackend::toggleBluetooth() {
         << QStringLiteral("Powered")
         << QVariant::fromValue(QDBusVariant(next));
     QDBusConnection::systemBus().asyncCall(msg);
-
     bluetoothEnabled_ = next;
     emit changed();
 }
@@ -378,8 +384,8 @@ void ControlBackend::toggleNightLight() {
     if (nightLight_) {
         QTimer::singleShot(140, this, [this]() {
             QProcess::startDetached(QStringLiteral("wlsunset"),
-                                    {QStringLiteral("-T"), QStringLiteral("6500"),
-                                     QStringLiteral("-t"), QString::number(nightTemp_)});
+                {QStringLiteral("-T"), QStringLiteral("6500"),
+                 QStringLiteral("-t"), QString::number(nightTemp_)});
         });
     }
     emit changed();
