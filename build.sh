@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
+ISO_VER="3.0.0"
+
 echo "=== Cleaning previous build state & stale lb config ==="
 lb clean --purge || true
 rm -f config/binary config/bootstrap config/chroot config/common config/source
@@ -14,7 +16,7 @@ cp system/apply-refraction.sh \
    config/includes.chroot/usr/local/lib/refraction/system/
 chmod 755 config/includes.chroot/usr/local/lib/refraction/system/*.sh
 
-echo "=== Configuring Refraction OS (Debian 13 Trixie) ==="
+echo "=== Configuring Refraction OS v${ISO_VER} (Debian 13 Trixie) ==="
 lb config \
   --distribution trixie \
   --architecture amd64 \
@@ -22,9 +24,9 @@ lb config \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi grub-pc" \
   --debian-installer none \
-  --iso-application "Refraction OS" \
+  --iso-application "Refraction OS ${ISO_VER}" \
   --iso-publisher "Refraction OS Project" \
-  --iso-volume "REFRACTION_OS" \
+  --iso-volume "REFRACTION_OS_3" \
   --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata keyboard-layouts=us username=refraction hostname=refraction-os"
 
 echo "=== Building ISO ==="
@@ -38,8 +40,8 @@ if ! grep -rnq "username=refraction" binary/boot/grub/ 2>/dev/null; then
 fi
 echo "BOOT GATE PASSED: GRUB live entry verified with username=refraction."
 
-echo "=== Packaging artifacts ==="
+echo "=== Packaging v${ISO_VER} artifacts ==="
 ISO_FILE=$(ls -1 *.iso | head -n 1)
-mv "$ISO_FILE" dist/refraction-os-amd64.iso
-(cd dist && sha256sum refraction-os-amd64.iso > SHA256SUMS)
+mv "$ISO_FILE" "dist/refraction-os-v${ISO_VER}-amd64.iso"
+(cd dist && sha256sum "refraction-os-v${ISO_VER}-amd64.iso" > SHA256SUMS)
 ls -lh dist/
