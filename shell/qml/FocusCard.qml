@@ -61,7 +61,7 @@ Window {
                     text: "Focus"
                     color: Theme.fg
                     font.family: "Inter"
-                    font.pixelSize: 13.5
+                    font.pixelSize: 14
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
@@ -108,11 +108,11 @@ Window {
                         spacing: 8
 
                         Rectangle {
-                            width: 15; height: 15
-                            radius: 7.5
+                            width: 16; height: 16
+                            radius: 8
                             Layout.alignment: Qt.AlignVCenter
                             color: modelData.done ? Theme.accent : "transparent"
-                            border.width: 1.5
+                            border.width: 2
                             border.color: modelData.done ? Theme.accent : Theme.sub
 
                             Image {
@@ -134,7 +134,7 @@ Window {
                             text: modelData.text
                             color: modelData.done ? Theme.sub : Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             font.strikeout: modelData.done
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
@@ -158,7 +158,7 @@ Window {
                             Layout.fillWidth: true
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             background: Rectangle {
                                 radius: 7
                                 color: Theme.inputBg
@@ -205,7 +205,7 @@ Window {
                 placeholderTextColor: Theme.sub
                 color: Theme.fg
                 font.family: "Inter"
-                font.pixelSize: 12.5
+                font.pixelSize: 13
                 background: Rectangle {
                     radius: 8
                     color: Theme.inputBg
