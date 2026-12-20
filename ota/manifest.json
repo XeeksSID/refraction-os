@@ -1,11 +1,11 @@
 {
-  "version": "2.9.6.3",
-  "title": "Refraction OS 2.9.6.3 — Win11 Snap Layouts, Snap Assist, 16px Cursor & Display Scaling",
+  "version": "2.9.6.4",
+  "title": "Refraction OS 2.9.6.4 — Instant Native Snapping, Fixed Win+Z Layouts, Uniform 20px Cursor & Sharp 100% Scale",
   "requires_reboot": false,
   "changelog": [
-    "Added full Windows 11 Snap Layouts (Win+Z with all 6 grid layouts) + automatic Snap Assist to fill remaining zones",
-    "Added progressive Win+Arrow multitasking (halves, quarters, maximize, restore, minimize), Win+Alt+Up/Down halves & native drag-to-edge snapping",
-    "Reduced default pointer cursor to crisp native 16 px (configurable 16/20/24 px in Refraction Studio)",
-    "Added Display, Scale & Snap tab in Refraction Studio with live Display Scale (80%–150% + native 100%) and zero-blur Compact UI Density"
+    "Restored 0ms native Wayfire [grid] for Win+Arrows (halves, quarters, maximize, restore) & clean drag-to-edge snapping with zero keyboard hijacking",
+    "Fixed Win+Z Snap Layouts & centered Snap Assist (clean untiling, SSD titlebar compensation, valid Wayfire IPC)",
+    "Removed blurry sub-1.0 output & browser scaling; added sharp Windows-100% Compact UI Density (Inter 9, slim bars) & 100%–150% scale in Refraction Studio",
+    "Synced uniform 20px Bibata cursor across Wayfire, GTK, Qt6 & XWayland (xrdb), fixed triple wayfire.ini reload flash & OTA wallpaper preservation"
   ]
 }
