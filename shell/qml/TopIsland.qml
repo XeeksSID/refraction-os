@@ -253,7 +253,7 @@ Window {
                             text: Telemetry.mediaTitle
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
                     }
@@ -314,7 +314,7 @@ Window {
                             text: Telemetry.wifiSsid
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.Medium
                         }
                     }
@@ -352,9 +352,8 @@ Window {
                             text: Audio.muted ? "Mute" : (Audio.volume + "%")
                             color: Audio.muted ? Theme.sub : Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.Medium
-                            font.features: ({ "tnum": 1 })
                         }
                     }
 
@@ -398,9 +397,8 @@ Window {
                             text: Telemetry.batteryPercent + "%"
                             color: win.batColor
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.Medium
-                            font.features: ({ "tnum": 1 })
                         }
                     }
 
@@ -424,9 +422,8 @@ Window {
                             text: Telemetry.clockText
                             color: Theme.fg
                             font.family: "Inter"
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: Font.DemiBold
-                            font.features: ({ "tnum": 1 })
                         }
                         Image {
                             width: 12; height: 12
@@ -437,7 +434,7 @@ Window {
                         Rectangle {
                             visible: Notifs.count > 0 && !Control.dnd
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 5; height: 5; radius: 2.5
+                            width: 6; height: 6; radius: 3
                             color: Theme.accent
                         }
                     }
