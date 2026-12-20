@@ -31,14 +31,13 @@ Window {
     property bool desktopLocked: false
 
     readonly property real glassT: Math.max(0.0, Math.min(1.0, (Theme.opacity - 0.60) / 0.36))
-
     readonly property bool wantShow: (!Wayfire.dockBlocked)
-        || manualForceShow
-        || dockHover.hovered
-        || pointerInPeek
-        || peekOpen
-        || contextMenuOpen
-        || peekingBar
+                                     || manualForceShow
+                                     || dockHover.hovered
+                                     || pointerInPeek
+                                     || peekOpen
+                                     || contextMenuOpen
+                                     || peekingBar
 
     function syncInputRegion() {
         if (!win.visible) return
@@ -79,7 +78,7 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 200
+        interval: 210
         onTriggered: win.syncInputRegion()
     }
 
@@ -160,16 +159,10 @@ Window {
             opacity: tipActive ? 1.0 : 0.0
             scale: tipActive ? 1.0 : 0.94
 
-            Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutQuint } }
-            Behavior on y {
-                NumberAnimation {
-                    duration: 150
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
-                }
-            }
-            Behavior on opacity { NumberAnimation { duration: tipActive ? 130 : 95; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
+            Behavior on x { SpringAnimation { spring: 7.5; damping: 0.62; epsilon: 0.25 } }
+            Behavior on y { SpringAnimation { spring: 7.0; damping: 0.65; epsilon: 0.25 } }
+            Behavior on opacity { NumberAnimation { duration: tipActive ? 125 : 90; easing.type: Easing.OutCubic } }
+            Behavior on scale { SpringAnimation { spring: 7.0; damping: 0.58; epsilon: 0.002 } }
 
             Text {
                 id: tipLbl
@@ -193,27 +186,27 @@ Window {
             opacity: win.wantShow ? 1.0 : 0.0
             border.width: 1
             border.color: Theme.isLight
-                ? Qt.rgba(1.0, 1.0, 1.0, 0.80)
-                : Qt.rgba(1.0, 1.0, 1.0, 0.28 + win.glassT * 0.06)
+                          ? Qt.rgba(1.0, 1.0, 1.0, 0.80)
+                          : Qt.rgba(1.0, 1.0, 1.0, 0.28 + win.glassT * 0.06)
 
             gradient: Gradient {
                 GradientStop {
                     position: 0.0
                     color: Theme.isLight
-                        ? Qt.rgba(0.99, 0.99, 1.00, 0.54 + win.glassT * 0.30)
-                        : Qt.rgba(0.20, 0.23, 0.29, 0.48 + win.glassT * 0.32)
+                           ? Qt.rgba(0.99, 0.99, 1.00, 0.54 + win.glassT * 0.30)
+                           : Qt.rgba(0.20, 0.23, 0.29, 0.48 + win.glassT * 0.32)
                 }
                 GradientStop {
                     position: 0.55
                     color: Theme.isLight
-                        ? Qt.rgba(0.94, 0.96, 0.99, 0.48 + win.glassT * 0.32)
-                        : Qt.rgba(0.11, 0.13, 0.18, 0.54 + win.glassT * 0.30)
+                           ? Qt.rgba(0.94, 0.96, 0.99, 0.48 + win.glassT * 0.32)
+                           : Qt.rgba(0.11, 0.13, 0.18, 0.54 + win.glassT * 0.30)
                 }
                 GradientStop {
                     position: 1.0
                     color: Theme.isLight
-                        ? Qt.rgba(0.91, 0.94, 0.98, 0.54 + win.glassT * 0.32)
-                        : Qt.rgba(0.08, 0.10, 0.14, 0.62 + win.glassT * 0.28)
+                           ? Qt.rgba(0.91, 0.94, 0.98, 0.54 + win.glassT * 0.32)
+                           : Qt.rgba(0.08, 0.10, 0.14, 0.62 + win.glassT * 0.28)
                 }
             }
 
@@ -221,23 +214,11 @@ Window {
                 if (win.visible) win.syncInputRegion()
             }
 
-            Behavior on width {
-                NumberAnimation {
-                    duration: 220
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
-                }
-            }
-            Behavior on y {
-                NumberAnimation {
-                    duration: win.wantShow ? 235 : 175
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
-                }
-            }
+            Behavior on width { SpringAnimation { spring: 6.2; damping: 0.68; epsilon: 0.25 } }
+            Behavior on y { SpringAnimation { spring: 5.6; damping: 0.72; epsilon: 0.25 } }
             Behavior on opacity {
                 NumberAnimation {
-                    duration: win.wantShow ? 190 : 140
+                    duration: win.wantShow ? 180 : 135
                     easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic
                 }
             }
@@ -275,17 +256,14 @@ Window {
 
                     Repeater {
                         model: Apps.dockItems
-
                         Item {
                             id: slotWrap
                             required property var modelData
                             required property int index
-
                             readonly property bool showSep: !modelData.pinned && index > 0 && Apps.dockItems[index - 1].pinned
                             readonly property real iconCenterX: x + (showSep ? 11 : 0) + 21
                             readonly property real ptrDist: rowHover.hovered ? Math.abs(rowHover.point.position.x - iconCenterX) : 999
                             readonly property real wave: ptrDist < 82 ? (0.5 * (1.0 + Math.cos(Math.PI * ptrDist / 82.0))) : 0.0
-
                             width: 42 + (showSep ? 11 : 0)
                             height: 48
                             z: iconSlot.isHovered ? 3 : (wave > 0.1 ? 2 : 1)
@@ -304,17 +282,16 @@ Window {
                                 x: slotWrap.showSep ? 11 : 0
                                 width: 42
                                 height: 48
-
                                 readonly property bool isHovered: slotMa.containsMouse
                                 readonly property bool isPressed: slotMa.pressed
                                 property real bounceY: 0
 
                                 SequentialAnimation {
                                     id: launchBounce
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 145; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 160; easing.type: Easing.InQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5;  duration: 110; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 125; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 135; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 130; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5;  duration: 100; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0;   duration: 105; easing.type: Easing.InQuad }
                                 }
 
                                 Image {
@@ -328,7 +305,6 @@ Window {
                                     mipmap: true
                                     opacity: modelData.minimized ? 0.65 : 1.0
                                     source: "image://appicon/" + Apps.encodeIcon(modelData.icon)
-
                                     scale: iconSlot.isPressed ? 0.86 : (1.0 + 0.26 * slotWrap.wave)
                                     transform: [
                                         Translate {
@@ -352,9 +328,8 @@ Window {
                                     opacity: modelData.open ? 1.0 : 0.0
                                     scale: modelData.open ? 1.0 : 0.3
                                     color: modelData.active
-                                        ? (Theme.isLight ? "#0f172a" : "#ffffff")
-                                        : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.52))
-
+                                           ? (Theme.isLight ? "#0f172a" : "#ffffff")
+                                           : (Theme.isLight ? Qt.rgba(0.10, 0.14, 0.20, 0.45) : Qt.rgba(1.0, 1.0, 1.0, 0.48))
                                     Behavior on opacity { NumberAnimation { duration: 165; easing.type: Easing.OutCubic } }
                                     Behavior on scale { SpringAnimation { spring: 5.8; damping: 0.46; epsilon: 0.002 } }
                                 }
@@ -364,12 +339,10 @@ Window {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-
                                     onEntered: {
                                         win.hoverKey = modelData.key
                                         win.hoverTip = modelData.tip
                                         win.hoverLocalX = iconSlot.mapToItem(null, iconSlot.width / 2, 0).x
-
                                         const sx = win.iconCenterScreenX(iconSlot)
                                         if (!modelData.isStart && modelData.views && modelData.views.length > 0) {
                                             if (win.peekOpen) {
@@ -385,7 +358,6 @@ Window {
                                             if (win.peekOpen) win.closePeekRequested()
                                         }
                                     }
-
                                     onExited: {
                                         if (win.hoverKey === modelData.key) {
                                             win.hoverKey = ""
@@ -395,7 +367,6 @@ Window {
                                             dwellPeekTimer.stop()
                                         }
                                     }
-
                                     onClicked: (mouse) => {
                                         dwellPeekTimer.stop()
                                         win.closePeekRequested()
@@ -426,7 +397,6 @@ Window {
                             height: 26
                             color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.24)
                         }
-
                         Rectangle {
                             x: 7
                             anchors.verticalCenter: parent.verticalCenter
@@ -434,11 +404,10 @@ Window {
                             height: 18
                             radius: 1
                             color: (win.hoverDesktopSliver || win.desktopLocked)
-                                ? Theme.accent
-                                : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.22))
+                                   ? Theme.accent
+                                   : (Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.22))
                             Behavior on color { ColorAnimation { duration: 140 } }
                         }
-
                         MouseArea {
                             anchors.fill: parent
                             hoverEnabled: true
