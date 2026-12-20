@@ -3,10 +3,10 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Layer 1: Universal Core OS — Native 0ms Wayfire [grid] + Clean Win+Z Snap
-#          Layouts, Sharp 100% UI Density, Uniform 20px Cursor & Atomic Apply
+# Layer 1: Universal Core OS — Clean v2.9.6 Baseline + Window Snapping ONLY
+# (All display scaling / 100% / 125% / UI density / cursor overrides removed)
 # ==============================================================================
-OS_VER="${OS_VER:-2.9.6.4}"
+OS_VER="${OS_VER:-2.9.6.5}"
 SHELL_DEB_VER="${SHELL_DEB_VER:-2.9.6}"
 PKG_NAME="refraction-shell_${SHELL_DEB_VER}_amd64.deb"
 REPO="${REPO:-XeeksSID/refraction-os}"
@@ -14,7 +14,7 @@ SKEL_CFG="${SKEL_CFG:-/etc/skel/.config}"
 MODE_FLAG="${MODE_FLAG:-iso}"
 DEB_TMP="/tmp/${PKG_NAME}"
 
-echo "==> [Layer 1/3] Applying fixed Win11 Snapping, sharp 100% density, uniform 20px cursor & atomic config..."
+echo "==> [Layer 1/3] Removing all scaling tweaks & keeping clean v2.9.6 + Window Snapping..."
 
 mkdir -p \
   "$SKEL_CFG/refraction" "$SKEL_CFG/gtk-3.0" "$SKEL_CFG/gtk-4.0" \
@@ -23,7 +23,7 @@ mkdir -p \
   /etc/refraction /usr/local/bin /usr/local/lib/refraction \
   /usr/share/icons/default /usr/share/xdg-desktop-portal
 
-# 1. Remove Legacy Bars/Daemons Without Ever Touching user-setup or live-config
+# 1. Remove Legacy Bars/Daemons & Scaling Leftovers Without Touching Live Packages
 apt-mark manual user-setup live-boot live-config live-config-systemd sudo 2>/dev/null || true
 apt-get purge -y \
   waybar sway-notification-center wf-shell wofi wlogout greetd preload celluloid \
@@ -31,6 +31,8 @@ apt-get purge -y \
 
 rm -rf \
   "$SKEL_CFG/waybar" "$SKEL_CFG/swaync" \
+  "$SKEL_CFG/refraction/display.env" "/etc/skel/.Xresources" \
+  /tmp/refraction-display-sig-* \
   /etc/xdg/autostart/*waybar* /etc/xdg/autostart/*swaync* \
   /usr/local/lib/refraction/refraction-autohide.py \
   /usr/local/bin/refraction-start-swaync \
@@ -44,7 +46,7 @@ rm -rf \
   /etc/systemd/user/refraction-launcher.service \
   /etc/systemd/user/refraction-swaync.service 2>/dev/null || true
 
-# 2. Ensure Verified C++20 Shell (.deb v2.9.6) + LayerShell & RandR Helper
+# 2. Ensure Verified C++20 Shell (.deb v2.9.6) + LayerShell for Win+Z Snap Overlay
 CUR_SHELL_VER=$(dpkg-query -W -f='${Version}' refraction-shell 2>/dev/null || true)
 if [ "$CUR_SHELL_VER" != "$SHELL_DEB_VER" ]; then
   echo "    Installing ${PKG_NAME} from GitHub Releases..."
@@ -65,13 +67,9 @@ else
   echo "    refraction-shell ${SHELL_DEB_VER} already installed."
 fi
 
-NEED_UI_PKGS=()
-for p in gir1.2-gtklayershell-0.1 wlr-randr x11-xserver-utils; do
-  dpkg -s "$p" >/dev/null 2>&1 || NEED_UI_PKGS+=("$p")
-done
-if [ "${#NEED_UI_PKGS[@]}" -gt 0 ]; then
+if ! dpkg -s gir1.2-gtklayershell-0.1 >/dev/null 2>&1; then
   apt-get update -qq || true
-  apt-get install -y --no-install-recommends "${NEED_UI_PKGS[@]}" 2>/dev/null || true
+  apt-get install -y --no-install-recommends gir1.2-gtklayershell-0.1 2>/dev/null || true
 fi
 
 HAS_WINSHADOWS=0
@@ -88,7 +86,7 @@ org.freedesktop.impl.portal.Screencast=wlr
 org.freedesktop.impl.portal.Screenshot=wlr
 EOF
 
-# 4. Priority-Scheduled systemd --user Session
+# 4. Priority-Scheduled systemd --user Session (KillMode=process keeps Update Center open!)
 cat << 'EOF' > /etc/systemd/user/refraction-session.target
 [Unit]
 Description=Refraction OS Desktop Shell Target
@@ -100,6 +98,7 @@ cat << 'EOF' > /etc/systemd/user/refraction-shell.service.d/99-refraction-prio.c
 Nice=-5
 IOSchedulingClass=best-effort
 IOSchedulingPriority=0
+KillMode=process
 EOF
 
 cat << 'EOF' > /etc/systemd/user/refraction-thunar.service
@@ -142,11 +141,11 @@ Restart=on-failure
 RestartSec=2
 EOF
 
-# 5. Clean Win+Z Snap Layouts & Centered Snap Assist (ONLY invoked on Win+Z; Win+Arrows stay 0ms C++ [grid])
+# 5. Clean Win+Z Snap Layouts & Centered Snap Assist (Win+Arrows run in 0ms C++ Wayfire [grid])
 cat << 'EOF' > /usr/local/lib/refraction/refraction-snap.py
 #!/usr/bin/env python3
 """
-Refraction OS — Clean Win+Z Snap Layouts (all 6 Win11 grids) + Centered Snap Assist.
+Refraction OS — Win+Z Snap Layouts (all 6 Win11 grids) + Centered Snap Assist.
 Win+Arrows run directly in Wayfire's 0ms C++ [grid] plugin; this helper only runs on Win+Z.
 """
 import fcntl
@@ -157,7 +156,6 @@ import os
 import signal
 import socket
 import struct
-import sys
 import time
 
 import cairo
@@ -236,7 +234,7 @@ LAYOUTS = [
 ]
 
 def load_theme():
-    t = {"mode": "dark", "accent": "#73a9c6", "radius": 16, "snap_assist": True}
+    t = {"mode": "dark", "accent": "#73a9c6", "radius": 16}
     if os.path.exists(THEME_FILE):
         try:
             with open(THEME_FILE, "r", encoding="utf-8") as f:
@@ -273,7 +271,6 @@ def get_palette():
             "sub": "rgba(30, 41, 59, 0.66)",
             "zone_rgb": (0.12, 0.16, 0.23),
             "radius": rad,
-            "snap_assist": bool(t.get("snap_assist", True)),
         }
     return {
         "is_light": False,
@@ -287,7 +284,6 @@ def get_palette():
         "sub": "rgba(220, 227, 238, 0.68)",
         "zone_rgb": (0.92, 0.95, 0.98),
         "radius": rad,
-        "snap_assist": bool(t.get("snap_assist", True)),
     }
 
 def find_wayfire_socket():
@@ -407,7 +403,6 @@ def zone_to_rect(wa, fx, fy, fw, fh):
     return (x1, y1, max(160, x2 - x1), max(120, y2 - y1))
 
 def snap_view_to_rect(view, rect, output_id):
-    """Untiles cleanly first, compensates for SSD titlebar/borders, and configures via valid Wayfire IPC."""
     vid = view.get("id")
     if vid is None:
         return
@@ -416,7 +411,6 @@ def snap_view_to_rect(view, rect, output_id):
     if view.get("fullscreen"):
         wf_call("wm-actions/set-fullscreen", {"view_id": vid, "state": False})
 
-    # Clear existing maximized/tiled state cleanly so Wayfire honors exact custom geometry
     if view.get("tiled-edges", 0) != 0:
         wf_call("window-rules/focus-view", {"id": vid})
         wf_call("grid/restore", {"view_id": vid})
@@ -426,7 +420,6 @@ def snap_view_to_rect(view, rect, output_id):
         if refreshed:
             view = refreshed
 
-    # Compensate for Wayfire server-side decoration (Thunar, VLC) so full window aligns edge-to-edge
     g = view.get("geometry") or {}
     b = view.get("bbox") or g
     pad_l = max(0, min(24, int(g.get("x", 0)) - int(b.get("x", 0))))
@@ -486,7 +479,6 @@ def configure_overlay_window(win, namespace):
         win.fullscreen()
 
 class ZonePreview(Gtk.DrawingArea):
-    """Mini layout diagram showing already-filled zones vs the next zone to fill."""
     def __init__(self, layout, pal):
         super().__init__()
         self.layout = layout
@@ -532,7 +524,6 @@ class ZonePreview(Gtk.DrawingArea):
         return False
 
 class SnapAssistWindow(Gtk.Window):
-    """Clean centered Snap Assist card (zero Gtk.Fixed layout bugs)."""
     def __init__(self, pal, layout, workarea, output_id, filled_zone_idxs, remaining_zone_idxs, used_view_ids):
         super().__init__()
         self.pal = pal
@@ -1046,7 +1037,7 @@ def run_flyout():
 
         pal = get_palette()
         remaining = [i for i in range(len(layout["zones"])) if i != z_idx]
-        if pal.get("snap_assist", True) and remaining:
+        if remaining:
             others = [v for v in get_toplevel_views() if v.get("id") != active.get("id")]
             if others:
                 assist = SnapAssistWindow(pal, layout, wa, oid, {z_idx}, remaining, {active.get("id")})
@@ -1101,7 +1092,7 @@ for bdir in /opt/brave.com/brave /opt/microsoft/msedge; do
   fi
 done
 
-# 7. Crisp Native-Scale Browser Wrappers (NO --force-device-scale-factor blur, restores --ozone-platform-hint=auto)
+# 7. Clean Browser Wrappers (Zero Scaling Flags)
 cat << 'EOF' > /usr/local/bin/refraction-brave
 #!/bin/bash
 BRAVE_CACHE=134217728
@@ -1215,7 +1206,7 @@ if ! timeout 2 /usr/bin/thunar "$@" >/dev/null 2>&1; then
 fi
 EOF
 
-# 8. Native C++20 refraction-ctl Shims & Single-Atomic Live Theme/Display/Cursor Applier
+# 8. Native C++20 refraction-ctl Shims & Clean Theme Applier (Zero Scaling/Shell Restart)
 cat << 'EOF' > /usr/local/bin/refraction-launcher
 #!/bin/bash
 exec /usr/bin/refraction-ctl toggle-start
@@ -1346,6 +1337,7 @@ cat << 'EOF' > /usr/local/bin/refraction-power-action
 #!/bin/bash
 set -euo pipefail
 dmesg -n 1 2>/dev/null || true
+printf '\033[?25l\033[30;40m\033[2J\033[H' > /dev/tty1 2>/dev/null || true
 if [ "${1:-poweroff}" = "reboot" ]; then
   exec systemctl reboot -i --no-block
 else
@@ -1355,72 +1347,24 @@ EOF
 
 cat << 'EOF' > /usr/local/bin/refraction-shutdown-ui
 #!/bin/bash
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x /usr/local/lib/refraction/refraction-shutdown-ui.py ]; then
+  exec /usr/local/lib/refraction/refraction-shutdown-ui.py "${1:-poweroff}"
+fi
 exec sudo /usr/local/bin/refraction-power-action "${1:-poweroff}"
 EOF
 
-# Unified Live Theme + Sharp Display Scale + Uniform Cursor Applier (1 Atomic wayfire.ini Write)
 cat << 'EOF' > /usr/local/bin/refraction-apply-theme
 #!/bin/bash
 set -euo pipefail
 CFG="$HOME/.config/refraction/theme.json"
 [ -f "$CFG" ] || exit 0
-
 MODE=$(jq -r '.mode // "dark"' "$CFG" 2>/dev/null || echo "dark")
 WP=$(jq -r '.wallpaper // "/usr/share/backgrounds/refraction/misty-forest.png"' "$CFG" 2>/dev/null)
 WP="${WP/#\~/$HOME}"
-DISPLAY_SCALE=$(jq -r '.display_scale // 1.0' "$CFG" 2>/dev/null || echo "1.0")
-UI_DENSITY=$(jq -r '.ui_density // "compact"' "$CFG" 2>/dev/null || echo "compact")
-CURSOR_SIZE=$(jq -r '.cursor_size // 20' "$CFG" 2>/dev/null || echo "20")
-
-# Strictly allow sharp native >= 1.0 output scales & native Bibata cursor bitmaps
-[[ "$CURSOR_SIZE" =~ ^(16|20|22|24|28|32)$ ]] || CURSOR_SIZE="20"
-case "$DISPLAY_SCALE" in
-  1|1.0|1.00) DISPLAY_SCALE="1.0" ;;
-  1.15)       DISPLAY_SCALE="1.15" ;;
-  1.25)       DISPLAY_SCALE="1.25" ;;
-  1.5|1.50)   DISPLAY_SCALE="1.5" ;;
-  *)          DISPLAY_SCALE="1.0" ;;
-esac
-
-case "$UI_DENSITY" in
-  compact)
-    FONT_NAME="Inter 9"
-    TEXT_SCALE="0.95"
-    HDR_H="30px"
-    ;;
-  comfortable)
-    FONT_NAME="Inter 11"
-    TEXT_SCALE="1.10"
-    HDR_H="38px"
-    ;;
-  *)
-    FONT_NAME="Inter 10"
-    TEXT_SCALE="1.0"
-    HDR_H="34px"
-    ;;
-esac
-
-mkdir -p "$HOME/.config/refraction"
-cat << ENVEOF > "$HOME/.config/refraction/display.env"
-export XCURSOR_THEME=Bibata-Modern-Classic
-export XCURSOR_SIZE=${CURSOR_SIZE}
-ENVEOF
-
-# Sync XWayland cursor size (Edge, SumatraPDF) cleanly via ~/.Xresources + xrdb
-cat << XREOF > "$HOME/.Xresources"
-Xcursor.theme: Bibata-Modern-Classic
-Xcursor.size: ${CURSOR_SIZE}
-XREOF
-if [ -n "${DISPLAY:-}" ] && command -v xrdb >/dev/null 2>&1; then
-  xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true
-fi
-
-# Never kill running swaybg if WAYLAND_DISPLAY is missing (prevents black wallpaper on non-Wayland OTA)
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -f "$WP" ]; then
   pkill -x swaybg 2>/dev/null || true
   nohup swaybg -i "$WP" -m fill >/dev/null 2>&1 &
 fi
-
 if [ "$MODE" = "light" ]; then
   GTK_THEME="Adwaita"; DARK_FLAG=0; SCHEME="prefer-light"
   TB_BG="#ebe4da"; TB_INACT="#dfd8ce"; TB_FG="#1e293b"; TB_BORDER="rgba(30, 41, 59, 0.14)"
@@ -1430,24 +1374,23 @@ else
   TB_BG="#151b24"; TB_INACT="#10151d"; TB_FG="#e2e8f0"; TB_BORDER="rgba(240, 244, 248, 0.10)"
   WF_ACT="0.082 0.106 0.141 1.0"; WF_INACT="0.063 0.082 0.114 1.0"
 fi
-
 for gtkver in gtk-3.0 gtk-4.0; do
   mkdir -p "$HOME/.config/$gtkver"
   cat << INIEOF > "$HOME/.config/$gtkver/settings.ini"
 [Settings]
 gtk-theme-name=${GTK_THEME}
 gtk-icon-theme-name=Papirus-Dark
-gtk-font-name=${FONT_NAME}
+gtk-font-name=Inter 10
 gtk-application-prefer-dark-theme=${DARK_FLAG}
 gtk-cursor-theme-name=Bibata-Modern-Classic
-gtk-cursor-theme-size=${CURSOR_SIZE}
+gtk-cursor-theme-size=24
 gtk-decoration-layout=:minimize,maximize,close
 INIEOF
   cat << CSSEOF > "$HOME/.config/$gtkver/gtk.css"
-headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; min-height: ${HDR_H}; padding: 0 8px; }
+headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; }
 headerbar:backdrop, .titlebar:backdrop { background-color: ${TB_INACT}; color: alpha(${TB_FG}, 0.65); }
-headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 13px; min-height: 13px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
-headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.62); }
+headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
+headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.65); }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
@@ -1455,69 +1398,30 @@ headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton { b
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover { color: rgba(0, 0, 0, 0.78); background-image: none; box-shadow: none; opacity: 0.94; }
 CSSEOF
 done
-
-# Single atomic wayfire.ini update (eliminates triple inotify reload flicker)
 WF_INI="$HOME/.config/wayfire.ini"
 if [ -f "$WF_INI" ]; then
-  OUT_NAMES=()
-  for st in /sys/class/drm/card*-*/status; do
-    [ -f "$st" ] || continue
-    if [ "$(cat "$st" 2>/dev/null || true)" = "connected" ]; then
-      base=$(basename "$(dirname "$st")")
-      OUT_NAMES+=("${base#card*-}")
-    fi
-  done
-  [ "${#OUT_NAMES[@]}" -eq 0 ] && OUT_NAMES=("eDP-1")
-
   WF_TMP=$(mktemp "${WF_INI}.XXXXXX")
-  awk -v act="$WF_ACT" -v inact="$WF_INACT" -v csz="$CURSOR_SIZE" '
-    /^\[output:.*\]/ { skip=1; next }
-    /^\[/ { skip=0 }
-    skip { next }
+  awk -v act="$WF_ACT" -v inact="$WF_INACT" '
     /^active_color[[:space:]]*=/   { print "active_color = " act; next }
     /^inactive_color[[:space:]]*=/ { print "inactive_color = " inact; next }
-    /^cursor_size[[:space:]]*=/    { print "cursor_size = " csz; next }
     { print }
   ' "$WF_INI" > "$WF_TMP"
-
-  for oname in "${OUT_NAMES[@]}"; do
-    printf '\n[output:%s]\nscale = %s\n' "$oname" "$DISPLAY_SCALE" >> "$WF_TMP"
-  done
   mv -f "$WF_TMP" "$WF_INI"
-
-  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wlr-randr >/dev/null 2>&1; then
-    for oname in "${OUT_NAMES[@]}"; do
-      wlr-randr --output "$oname" --scale "$DISPLAY_SCALE" >/dev/null 2>&1 || true
-    done
-  fi
 fi
-
 gsettings set org.gnome.desktop.interface color-scheme "$SCHEME" 2>/dev/null || true
-gsettings set org.gnome.desktop.interface font-name "$FONT_NAME" 2>/dev/null || true
-gsettings set org.gnome.desktop.interface text-scaling-factor "$TEXT_SCALE" 2>/dev/null || true
-gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" 2>/dev/null || true
+gsettings set org.gnome.desktop.interface font-name "Inter 10" 2>/dev/null || true
+gsettings set org.gnome.desktop.interface text-scaling-factor 1.0 2>/dev/null || true
+gsettings set org.gnome.desktop.interface cursor-size 24 2>/dev/null || true
 gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
-
-export XCURSOR_SIZE="$CURSOR_SIZE"
-systemctl --user import-environment XCURSOR_SIZE 2>/dev/null || true
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   /usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
   /usr/bin/refraction-ctl reload-theme 2>/dev/null || true
-
-  PREV_SIG=$(cat /tmp/refraction-display-sig-"$(id -u)" 2>/dev/null || true)
-  CUR_SIG="${DISPLAY_SCALE}:${CURSOR_SIZE}"
-  if [ "$PREV_SIG" != "$CUR_SIG" ]; then
-    echo "$CUR_SIG" > /tmp/refraction-display-sig-"$(id -u)"
-    systemctl --user restart --no-block refraction-shell.service 2>/dev/null || true
-  fi
 fi
 EOF
 
-# Frame-0 wallpaper + uniform cursor + non-blocking session startup
+# Frame-0 wallpaper + non-blocking session startup (zero display.env / scaling)
 cat << 'EOF' > /usr/local/bin/refraction-session-start
 #!/bin/bash
-[ -f "$HOME/.config/refraction/display.env" ] && source "$HOME/.config/refraction/display.env"
-
 WP="/usr/share/backgrounds/refraction/misty-forest.png"
 if [ -f "$HOME/.config/refraction/theme.json" ]; then
   CAND=$(jq -r '.wallpaper // empty' "$HOME/.config/refraction/theme.json" 2>/dev/null || true)
@@ -1536,12 +1440,7 @@ if [ -z "${DISPLAY:-}" ]; then
   export DISPLAY="${XDISP:-:0}"
 fi
 export XCURSOR_THEME="${XCURSOR_THEME:-Bibata-Modern-Classic}"
-export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
-
-# Apply XWayland cursor size immediately so Edge & SumatraPDF match Wayfire/GTK/Qt6
-if [ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1; then
-  xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true
-fi
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 
 timeout 3 dbus-update-activation-environment --systemd \
   WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET GDK_BACKEND NO_AT_BRIDGE \
@@ -1560,7 +1459,7 @@ systemctl --user restart --no-block refraction-session.target 2>/dev/null || tru
 (sleep 15; exec ionice -c 3 nice -n 19 /usr/bin/refraction-warmer) >/dev/null 2>&1 &
 EOF
 
-# 9. Upgraded Refraction Studio (Clean >= 100% Display Scale, Sharp UI Density, 16/20/24px Cursor, Snap Assist)
+# 9. Clean Original 4-Tab Refraction Studio (Display/Scale Tab Completely Removed)
 cat << 'EOF' > /usr/local/lib/refraction/refraction-studio.py
 #!/usr/bin/env python3
 import json, os, shutil, subprocess, gi
@@ -1578,25 +1477,6 @@ PRESETS = [
     {"id": "warm-paper", "name": "Warm Paper", "mode": "light", "wallpaper": f"{BG_DIR}/warm-paper.png", "wallpaper_blur": f"{BG_DIR}/warm-paper-blur.png", "accent": "#8c6d46", "opacity": 0.86, "radius": 16},
     {"id": "midnight-oled", "name": "Midnight OLED", "mode": "dark", "wallpaper": f"{BG_DIR}/midnight-oled.png", "wallpaper_blur": f"{BG_DIR}/midnight-oled-blur.png", "accent": "#60a5fa", "opacity": 0.88, "radius": 14},
     {"id": "pastel-blossom", "name": "Pastel Blossom", "mode": "light", "wallpaper": f"{BG_DIR}/pastel-blossom.png", "wallpaper_blur": f"{BG_DIR}/pastel-blossom-blur.png", "accent": "#9b6b9e", "opacity": 0.84, "radius": 18},
-]
-
-SCALE_OPTIONS = [
-    ("1.0",  "100% (Native Sharp — Recommended)"),
-    ("1.15", "115% (Slightly Larger)"),
-    ("1.25", "125% (Zoomed)"),
-    ("1.5",  "150% (Large)"),
-]
-
-DENSITY_OPTIONS = [
-    ("compact",     "Compact — Windows 100% Feel (Inter 9, Slim Bars)"),
-    ("standard",    "Standard — Balanced (Inter 10)"),
-    ("comfortable", "Comfortable — Larger Text (Inter 11)"),
-]
-
-CURSOR_OPTIONS = [
-    ("16", "16 px  (Extra Small)"),
-    ("20", "20 px  (Windows 100% — Recommended)"),
-    ("24", "24 px  (Large)"),
 ]
 
 class RefractionStudio(Gtk.Window):
@@ -1620,7 +1500,7 @@ class RefractionStudio(Gtk.Window):
         self.add(root)
 
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        sidebar.set_size_request(198, -1)
+        sidebar.set_size_request(196, -1)
         sidebar.get_style_context().add_class("studio-sidebar")
         root.pack_start(sidebar, False, False, 0)
 
@@ -1634,14 +1514,7 @@ class RefractionStudio(Gtk.Window):
         self.stack.set_transition_duration(130)
 
         self.nav_buttons = {}
-        nav_items = (
-            ("appearance", "Themes & Wallpaper"),
-            ("display", "Display, Scale & Snap"),
-            ("glass", "Glass & Mode"),
-            ("widgets", "Desktop Widgets"),
-            ("eyecare", "Night Shift"),
-        )
-        for key, label in nav_items:
+        for key, label in (("appearance", "Themes & Wallpaper"), ("glass", "Glass & Mode"), ("widgets", "Desktop Widgets"), ("eyecare", "Night Shift")):
             btn = Gtk.Button(label=label)
             btn.get_child().set_xalign(0)
             btn.get_style_context().add_class("nav-btn")
@@ -1655,7 +1528,6 @@ class RefractionStudio(Gtk.Window):
         right.pack_start(self.stack, True, True, 0)
 
         self.stack.add_named(self.build_appearance_page(), "appearance")
-        self.stack.add_named(self.build_display_page(), "display")
         self.stack.add_named(self.build_glass_page(), "glass")
         self.stack.add_named(self.build_widgets_page(), "widgets")
         self.stack.add_named(self.build_eyecare_page(), "eyecare")
@@ -1689,13 +1561,13 @@ class RefractionStudio(Gtk.Window):
         .studio-sidebar {{ background-color: {side}; border-right: 1px solid {border}; padding: 18px 14px; }}
         .studio-main {{ background-color: {bg}; padding: 20px 24px; }}
         .studio-brand {{ font-size: 13px; font-weight: 600; color: {sub}; margin-bottom: 8px; padding-left: 8px; }}
-        .studio-sub {{ font-size: 11.5px; color: {sub}; }}
-        .nav-btn {{ background: transparent; color: {sub}; border: none; box-shadow: none; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; }}
+        .studio-sub {{ font-size: 12px; color: {sub}; }}
+        .nav-btn {{ background: transparent; color: {sub}; border: none; box-shadow: none; border-radius: 10px; padding: 9px 12px; font-size: 13px; }}
         .nav-btn:hover {{ background: {card}; color: {fg}; }}
         .nav-active {{ background: rgba(115,169,198,0.22); color: {fg}; font-weight: 600; }}
         .preset-card {{ background: {card}; border: 1px solid {border}; border-radius: 13px; padding: 10px; box-shadow: none; }}
         .preset-selected {{ border: 2px solid {acc}; background: rgba(115,169,198,0.16); }}
-        .row-card {{ background: {card}; border: 1px solid {border}; border-radius: 12px; padding: 11px 14px; }}
+        .row-card {{ background: {card}; border: 1px solid {border}; border-radius: 12px; padding: 12px 14px; }}
         .secondary-btn {{ background: {card}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: 7px 14px; box-shadow: none; }}
         .primary-btn {{ background: {acc}; color: {acc_fg}; border: none; border-radius: 10px; padding: 9px 22px; font-weight: 600; box-shadow: none; }}
         switch {{ background: {border}; border: none; border-radius: 14px; min-width: 44px; min-height: 24px; }}
@@ -1720,18 +1592,12 @@ class RefractionStudio(Gtk.Window):
             "show_focus": True,
             "night_light": False,
             "night_temp": 4200,
-            "display_scale": 1.0,
-            "ui_density": "compact",
-            "cursor_size": 20,
-            "snap_assist": True,
         }
         if os.path.exists(THEME_FILE):
             try:
                 d.update(json.load(open(THEME_FILE, encoding="utf-8")))
             except Exception:
                 pass
-        if float(d.get("display_scale", 1.0)) < 1.0:
-            d["display_scale"] = 1.0
         return d
 
     def set_active_nav(self, key):
@@ -1773,77 +1639,6 @@ class RefractionStudio(Gtk.Window):
         pick.connect("clicked", self.on_pick_wallpaper)
         wp_row.pack_end(pick, False, False, 0)
         box.pack_start(wp_row, False, False, 0)
-        return box
-
-    def build_display_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-
-        sc_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        sc_card.get_style_context().add_class("row-card")
-        sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        sc_lbl = Gtk.Label(label="Display Scale (Output)")
-        sc_lbl.set_xalign(0)
-        sc_row.pack_start(sc_lbl, True, True, 0)
-        self.cb_scale = Gtk.ComboBoxText()
-        for sid, label in SCALE_OPTIONS:
-            self.cb_scale.append(sid, label)
-        cur_scale = str(float(self.theme.get("display_scale", 1.0))).rstrip("0")
-        if cur_scale.endswith("."):
-            cur_scale += "0"
-        if not self.cb_scale.set_active_id(cur_scale):
-            self.cb_scale.set_active_id("1.0")
-        sc_row.pack_end(self.cb_scale, False, False, 0)
-        sc_card.pack_start(sc_row, False, False, 0)
-        sc_hint = Gtk.Label(label="100% is pixel-sharp native resolution (matches Windows 100%).")
-        sc_hint.set_xalign(0)
-        sc_hint.get_style_context().add_class("studio-sub")
-        sc_card.pack_start(sc_hint, False, False, 0)
-        box.pack_start(sc_card, False, False, 0)
-
-        dn_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        dn_card.get_style_context().add_class("row-card")
-        dn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        dn_lbl = Gtk.Label(label="UI & Text Density")
-        dn_lbl.set_xalign(0)
-        dn_row.pack_start(dn_lbl, True, True, 0)
-        self.cb_density = Gtk.ComboBoxText()
-        for did, label in DENSITY_OPTIONS:
-            self.cb_density.append(did, label)
-        if not self.cb_density.set_active_id(str(self.theme.get("ui_density", "compact"))):
-            self.cb_density.set_active_id("compact")
-        dn_row.pack_end(self.cb_density, False, False, 0)
-        dn_card.pack_start(dn_row, False, False, 0)
-        dn_hint = Gtk.Label(label="Controls native font size & slim titlebars cleanly with zero blur.")
-        dn_hint.set_xalign(0)
-        dn_hint.get_style_context().add_class("studio-sub")
-        dn_card.pack_start(dn_hint, False, False, 0)
-        box.pack_start(dn_card, False, False, 0)
-
-        cur_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        cur_row.get_style_context().add_class("row-card")
-        cur_lbl = Gtk.Label(label="Pointer / Cursor Size")
-        cur_lbl.set_xalign(0)
-        cur_row.pack_start(cur_lbl, True, True, 0)
-        self.cb_cursor = Gtk.ComboBoxText()
-        for cid, label in CURSOR_OPTIONS:
-            self.cb_cursor.append(cid, label)
-        if not self.cb_cursor.set_active_id(str(int(self.theme.get("cursor_size", 20)))):
-            self.cb_cursor.set_active_id("20")
-        cur_row.pack_end(self.cb_cursor, False, False, 0)
-        box.pack_start(cur_row, False, False, 0)
-
-        self.sw_snap_assist = self.add_toggle(
-            box,
-            "Show Snap Assist after picking a Win+Z layout",
-            self.theme.get("snap_assist", True),
-        )
-        snap_info = Gtk.Label(
-            label="Snap Shortcuts:  Win+Z (All 6 Layouts) · Win+Arrows (Halves/Max/Restore) · Win+Alt+Up/Down (Top/Bottom) · Win+Ctrl+Left/Right (Quarters) · Drag to Edge"
-        )
-        snap_info.set_xalign(0)
-        snap_info.set_line_wrap(True)
-        snap_info.get_style_context().add_class("studio-sub")
-        box.pack_start(snap_info, False, False, 0)
         return box
 
     def highlight_preset(self, pid):
@@ -1948,10 +1743,6 @@ class RefractionStudio(Gtk.Window):
             "show_focus": self.sw_focus.get_active(),
             "night_light": self.sw_night.get_active(),
             "night_temp": int(self.sc_temp.get_value()),
-            "display_scale": float(self.cb_scale.get_active_id() or "1.0"),
-            "ui_density": self.cb_density.get_active_id() or "compact",
-            "cursor_size": int(self.cb_cursor.get_active_id() or "20"),
-            "snap_assist": self.sw_snap_assist.get_active(),
         })
         os.makedirs(REF_DIR, exist_ok=True)
         with open(THEME_FILE, "w", encoding="utf-8") as f:
@@ -2119,7 +1910,7 @@ chmod 755 \
   /usr/local/bin/refraction-ota /usr/local/bin/refraction-wifi \
   /usr/local/bin/refraction-studio /usr/local/bin/refraction-update
 
-# 11. Uniform 20px Bibata Cursor, Compact GTK Defaults & Native 0ms Wayfire [grid]
+# 11. Restore Exact v2.9.6 Cursor/Font/GTK Defaults & Wayfire With Snapping Only
 cat << 'EOF' > /usr/share/icons/default/index.theme
 [Icon Theme]
 Inherits=Bibata-Modern-Classic
@@ -2130,9 +1921,8 @@ cat << 'EOF' > /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
 button-layout=':minimize,maximize,close'
 [org.gnome.desktop.interface]
 cursor-theme='Bibata-Modern-Classic'
-cursor-size=20
-font-name='Inter 9'
-text-scaling-factor=0.95
+cursor-size=24
+font-name='Inter 10'
 color-scheme='prefer-dark'
 EOF
 glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
@@ -2142,6 +1932,9 @@ write_desktop_profile() {
   local TARGET_CFG="$TARGET_HOME/.config"
   local PRESERVE_THEME="$2"
   mkdir -p "$TARGET_CFG/refraction" "$TARGET_CFG/gtk-3.0" "$TARGET_CFG/gtk-4.0"
+
+  # Erase any leftover scaling/cursor files from v2.9.6.3 / v2.9.6.4
+  rm -f "$TARGET_CFG/refraction/display.env" "$TARGET_HOME/.Xresources" 2>/dev/null || true
 
   cat << 'EOF' > "$TARGET_HOME/.bash_profile"
 [ -f ~/.profile ] && . ~/.profile
@@ -2157,9 +1950,8 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export AMD_VULKAN_ICD=RADV
   export MESA_SHADER_CACHE_MAX_SIZE=2G
   export XCURSOR_THEME=Bibata-Modern-Classic
-  export XCURSOR_SIZE=20
-  [ -f "$HOME/.config/refraction/display.env" ] && . "$HOME/.config/refraction/display.env"
-  clear
+  export XCURSOR_SIZE=24
+  printf '\033[?25l\033[30;40m\033[2J\033[H'
   if nice -n -5 true 2>/dev/null; then
     nice -n -5 wayfire >/dev/null 2>&1
   else
@@ -2183,45 +1975,18 @@ EOF
   "show_clock": true,
   "show_focus": true,
   "night_light": false,
-  "night_temp": 4200,
-  "display_scale": 1.0,
-  "ui_density": "compact",
-  "cursor_size": 20,
-  "snap_assist": true
+  "night_temp": 4200
 }
 EOF
   else
-    # Heal any blurry < 1.0 display_scale from v2.9.6.3 back to crisp 1.0 & set clean defaults
+    # Strip scaling/density/cursor keys completely while preserving user wallpaper & theme
     tmp_t=$(mktemp)
-    jq '
-      .display_scale = (if ((.display_scale // 1.0) | tonumber) < 1.0 then 1.0 else (.display_scale // 1.0) end) |
-      .ui_density = (.ui_density // "compact") |
-      .cursor_size = (if (.cursor_size // 20) == 16 then 20 else (.cursor_size // 20) end) |
-      .snap_assist = (if has("snap_assist") then .snap_assist else true end)
-    ' "$TARGET_CFG/refraction/theme.json" > "$tmp_t" && mv -f "$tmp_t" "$TARGET_CFG/refraction/theme.json" || rm -f "$tmp_t"
+    jq 'del(.display_scale, .ui_density, .cursor_size, .snap_assist)' \
+      "$TARGET_CFG/refraction/theme.json" > "$tmp_t" && mv -f "$tmp_t" "$TARGET_CFG/refraction/theme.json" || rm -f "$tmp_t"
   fi
 
-  local THEME_MODE="dark" DISPLAY_SCALE="1.0" UI_DENSITY="compact" CURSOR_SIZE="20"
+  local THEME_MODE="dark"
   THEME_MODE=$(jq -r '.mode // "dark"' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "dark")
-  DISPLAY_SCALE=$(jq -r '.display_scale // 1.0' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "1.0")
-  UI_DENSITY=$(jq -r '.ui_density // "compact"' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "compact")
-  CURSOR_SIZE=$(jq -r '.cursor_size // 20' "$TARGET_CFG/refraction/theme.json" 2>/dev/null || echo "20")
-
-  local FONT_NAME="Inter 9" HDR_H="30px"
-  case "$UI_DENSITY" in
-    standard)    FONT_NAME="Inter 10"; HDR_H="34px" ;;
-    comfortable) FONT_NAME="Inter 11"; HDR_H="38px" ;;
-  esac
-
-  cat << ENVEOF > "$TARGET_CFG/refraction/display.env"
-export XCURSOR_THEME=Bibata-Modern-Classic
-export XCURSOR_SIZE=${CURSOR_SIZE}
-ENVEOF
-
-  cat << XREOF > "$TARGET_HOME/.Xresources"
-Xcursor.theme: Bibata-Modern-Classic
-Xcursor.size: ${CURSOR_SIZE}
-XREOF
 
   local GTK_THEME="Adwaita-dark" DARK_FLAG=1 TB_BG="#151b24" TB_INACT="#10151d" TB_FG="#e2e8f0" TB_BORDER="rgba(240, 244, 248, 0.10)"
   local WF_ACT="0.082 0.106 0.141 1.0" WF_INACT="0.063 0.082 0.114 1.0"
@@ -2235,17 +2000,17 @@ XREOF
 [Settings]
 gtk-theme-name=${GTK_THEME}
 gtk-icon-theme-name=Papirus-Dark
-gtk-font-name=${FONT_NAME}
+gtk-font-name=Inter 10
 gtk-application-prefer-dark-theme=${DARK_FLAG}
 gtk-cursor-theme-name=Bibata-Modern-Classic
-gtk-cursor-theme-size=${CURSOR_SIZE}
+gtk-cursor-theme-size=24
 gtk-decoration-layout=:minimize,maximize,close
 EOF
     cat << EOF > "$TARGET_CFG/$gtkver/gtk.css"
-headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; min-height: ${HDR_H}; padding: 0 8px; }
+headerbar, .titlebar { background-color: ${TB_BG}; background-image: none; color: ${TB_FG}; border-bottom: 1px solid ${TB_BORDER}; box-shadow: none; }
 headerbar:backdrop, .titlebar:backdrop { background-color: ${TB_INACT}; color: alpha(${TB_FG}, 0.65); }
-headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 13px; min-height: 13px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
-headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.62); }
+headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 9999px; border: none; box-shadow: none; background-image: none; color: transparent; }
+headerbar button.titlebutton image, .titlebar button.titlebutton image { -gtk-icon-transform: scale(0.65); }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
@@ -2257,7 +2022,7 @@ EOF
   local WF_PLUGINS="foreign-toplevel alpha animate autostart blur command decoration grid ipc ipc-rules move place resize switcher vswitch window-rules wm-actions"
   [ "$HAS_WINSHADOWS" = "1" ] && WF_PLUGINS="${WF_PLUGINS} winshadows"
 
-  # Build complete wayfire.ini in temp file, then move atomically (1 clean reload)
+  # Single atomic write of wayfire.ini — zero [output:*] scaling sections, snapping kept intact
   local WF_TMP
   WF_TMP=$(mktemp "$TARGET_CFG/wayfire.ini.XXXXXX")
   cat << EOF > "$WF_TMP"
@@ -2276,7 +2041,7 @@ tap_to_click = true
 disable_while_typing = true
 mouse_accel_profile = adaptive
 cursor_theme = Bibata-Modern-Classic
-cursor_size = ${CURSOR_SIZE}
+cursor_size = 24
 
 [blur]
 method = kawase
@@ -2388,16 +2153,6 @@ command_brt_up = /usr/local/bin/refraction-brightness up
 binding_brt_down = KEY_BRIGHTNESSDOWN
 command_brt_down = /usr/local/bin/refraction-brightness down
 EOF
-
-  if [ "$MODE_FLAG" = "ota" ]; then
-    for st in /sys/class/drm/card*-*/status; do
-      [ -f "$st" ] || continue
-      if [ "$(cat "$st" 2>/dev/null || true)" = "connected" ]; then
-        base=$(basename "$(dirname "$st")")
-        printf '\n[output:%s]\nscale = %s\n' "${base#card*-}" "$DISPLAY_SCALE" >> "$WF_TMP"
-      fi
-    done
-  fi
   mv -f "$WF_TMP" "$TARGET_CFG/wayfire.ini"
 }
 
@@ -2407,7 +2162,7 @@ for gtkver in gtk-3.0 gtk-4.0; do
   cp "$SKEL_CFG/$gtkver/settings.ini" "/etc/$gtkver/settings.ini"
 done
 
-# Sync all real user accounts on OTA & preserve live Wayland/XWayland env when refreshing session
+# Sync all real user accounts on OTA (resets live scale to 1.0, never restarts refraction-shell mid-OTA)
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
@@ -2421,13 +2176,25 @@ if [ "$MODE_FLAG" = "ota" ]; then
       [ -f "$fp" ] || continue
       tmp=$(mktemp "${fp}.XXXXXX") && jq '.browser = ((.browser // {}) + {"custom_chrome_frame": true})' "$fp" > "$tmp" && mv -f "$tmp" "$fp" || rm -f "${tmp:-}"
     done
-    chown -R "$uname:$uname" "$uhome/.config" "$uhome/.bash_profile" "$uhome/.Xresources" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.config" "$uhome/.bash_profile" 2>/dev/null || true
 
     if [ -d "/run/user/$uid" ]; then
       LIVE_WL=$(ls -1 "/run/user/$uid"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 | xargs -r basename || true)
       LIVE_WF=$(ls -1 "/run/user/$uid"/wayfire-wayland-*.socket /tmp/wayfire-wayland-*.socket 2>/dev/null | tail -n 1 || true)
-      LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
-      su - "$uname" -c "XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus WAYLAND_DISPLAY='${LIVE_WL}' WAYFIRE_SOCKET='${LIVE_WF}' DISPLAY='${LIVE_XD}' /usr/local/bin/refraction-apply-theme" >/dev/null 2>&1 || true
+      su - "$uname" -c "
+        export XDG_RUNTIME_DIR=/run/user/$uid
+        export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+        export WAYLAND_DISPLAY='${LIVE_WL}'
+        export WAYFIRE_SOCKET='${LIVE_WF}'
+        systemctl --user daemon-reload 2>/dev/null || true
+        if [ -n \"\$WAYLAND_DISPLAY\" ] && command -v wlr-randr >/dev/null 2>&1; then
+          for st in /sys/class/drm/card*-*/status; do
+            [ -f \"\$st\" ] && [ \"\$(cat \"\$st\" 2>/dev/null)\" = 'connected' ] && \
+              wlr-randr --output \"\$(basename \"\$(dirname \"\$st\")\" | sed 's/^card[0-9]*-//')\" --scale 1.0 >/dev/null 2>&1 || true
+          done
+        fi
+        /usr/local/bin/refraction-apply-theme >/dev/null 2>&1 || true
+      " >/dev/null 2>&1 || true
     fi
   done < /etc/passwd
 fi
