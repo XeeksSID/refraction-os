@@ -4,7 +4,11 @@ import QtQuick.Window
 Window {
     id: clk
     width: 280
+    minimumWidth: 280
+    maximumWidth: 280
     height: 100
+    minimumHeight: 100
+    maximumHeight: 100
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput
     visible: Theme.showClock
