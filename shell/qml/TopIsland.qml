@@ -24,7 +24,6 @@ Window {
 
     readonly property bool hasActiveWin: Wayfire.activeWindow && Wayfire.activeWindow.id !== undefined && Wayfire.activeWindow.id >= 0
     readonly property bool wantShow: (!debouncedBlocked) || manualForceShow || islandHover.hovered || flyoutOpen || controlOpen || peeking
-
     readonly property color warnAmber: "#f5b838"
     readonly property color warnRed: "#f25252"
     readonly property color batColor: (!Telemetry.batteryCharging && Telemetry.batteryPercent <= 10)
@@ -99,7 +98,7 @@ Window {
 
     Timer {
         id: hideMaskTimer
-        interval: 200
+        interval: 240
         onTriggered: win.syncInputRegion()
     }
 
@@ -127,15 +126,17 @@ Window {
             }
         }
 
-        // macOS 27 Whisper-Thin 28px Liquid Glass Island
+        // macOS 27 Whisper-Thin 28px Liquid Glass Dynamic Island
         Rectangle {
             id: pill
             width: Math.min(win.width - 16, Math.max(220, Math.ceil(pillContent.implicitWidth + 14)))
             height: 28
             radius: 14
+            clip: true
             anchors.horizontalCenter: parent.horizontalCenter
-            y: win.wantShow ? 5 : -36
+            y: win.wantShow ? 5 : -34
             opacity: win.wantShow ? 1.0 : 0.0
+            scale: win.wantShow ? 1.0 : 0.96
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
@@ -144,10 +145,34 @@ Window {
                 if (win.visible && win.wantShow) win.syncInputRegion()
             }
 
-            Behavior on y { SpringAnimation { spring: Theme.springSheet; damping: Theme.dampSheet } }
-            Behavior on opacity { NumberAnimation { duration: win.wantShow ? Theme.durEnter : Theme.durExit; easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic } }
+            Behavior on width {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on y {
+                NumberAnimation {
+                    duration: win.wantShow ? 250 : 185
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.wantShow ? 240 : 170
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.wantShow ? 200 : 145
+                    easing.type: win.wantShow ? Easing.OutQuint : Easing.InCubic
+                }
+            }
 
-            // Subtle Liquid Glass upper sheen
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -194,9 +219,16 @@ Window {
                             color: "#febc2e"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMinMa.pressed ? 0.88 : (btnMinMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnMinMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.setMinimized(Wayfire.activeWindow.id, true) }
+                            scale: btnMinMa.pressed ? 0.86 : (btnMinMa.containsMouse ? 1.18 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            MouseArea {
+                                id: btnMinMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (win.hasActiveWin) Wayfire.setMinimized(Wayfire.activeWindow.id, true)
+                                }
+                            }
                         }
 
                         Rectangle {
@@ -204,9 +236,21 @@ Window {
                             color: "#28c840"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnMaxMa.pressed ? 0.88 : (btnMaxMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnMaxMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.toggleMaximizeView(Wayfire.activeWindow.id) }
+                            scale: btnMaxMa.pressed ? 0.86 : (btnMaxMa.containsMouse ? 1.18 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            MouseArea {
+                                id: btnMaxMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (!win.hasActiveWin) return
+                                    if (typeof Wayfire.toggleMaximize === "function") {
+                                        Wayfire.toggleMaximize(Wayfire.activeWindow.id)
+                                    } else if (typeof Wayfire.toggleMaximizeActive === "function") {
+                                        Wayfire.toggleMaximizeActive()
+                                    }
+                                }
+                            }
                         }
 
                         Rectangle {
@@ -214,9 +258,16 @@ Window {
                             color: "#ff5f57"
                             border.width: 1
                             border.color: Qt.rgba(0, 0, 0, 0.22)
-                            scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampSnappy } }
-                            MouseArea { id: btnCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: Wayfire.closeView(Wayfire.activeWindow.id) }
+                            scale: btnCloseMa.pressed ? 0.86 : (btnCloseMa.containsMouse ? 1.18 : 1.0)
+                            Behavior on scale { SpringAnimation { spring: 6.0; damping: 0.46; epsilon: 0.002 } }
+                            MouseArea {
+                                id: btnCloseMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (win.hasActiveWin) Wayfire.closeView(Wayfire.activeWindow.id)
+                                }
+                            }
                         }
                     }
 
@@ -235,19 +286,21 @@ Window {
                     radius: 11
                     color: mediaMa.containsMouse
                         ? Theme.cardHover
-                        : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                        : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent")
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Row {
                         id: mediaRow
                         anchors.centerIn: parent
                         spacing: 5
+
                         Image {
                             width: 11; height: 11
                             sourceSize: Qt.size(22, 22)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + (Telemetry.mediaPlaying ? "pause" : "play") + "/" + Theme.hex(Theme.accent)
                         }
+
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Telemetry.mediaTitle
@@ -278,16 +331,21 @@ Window {
                     color: Telemetry.caffeine
                         ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
                         : (cafMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Image {
                         anchors.centerIn: parent
                         width: 13; height: 13
                         sourceSize: Qt.size(26, 26)
-                        source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.sub)
+                        source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.fg)
                     }
 
-                    MouseArea { id: cafMa; anchors.fill: parent; hoverEnabled: true; onClicked: Telemetry.toggleCaffeine() }
+                    MouseArea {
+                        id: cafMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: Telemetry.toggleCaffeine()
+                    }
                 }
 
                 // Wi-Fi
@@ -296,18 +354,20 @@ Window {
                     width: wifiRow.implicitWidth + 14
                     radius: 11
                     color: wifiMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Row {
                         id: wifiRow
                         anchors.centerIn: parent
                         spacing: 5
+
                         Image {
                             width: 13; height: 13
                             sourceSize: Qt.size(26, 26)
                             anchors.verticalCenter: parent.verticalCenter
                             source: "image://icon/" + (Telemetry.wifiConnected ? "wifi" : "wifi-off") + "/" + Theme.hex(Telemetry.wifiConnected ? Theme.fg : Theme.sub)
                         }
+
                         Text {
                             visible: Telemetry.wifiConnected && Telemetry.wifiSsid.length > 0
                             anchors.verticalCenter: parent.verticalCenter
@@ -335,18 +395,20 @@ Window {
                     color: win.flyoutOpen
                         ? Theme.cardHover
                         : (volMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Row {
                         id: volRow
                         anchors.centerIn: parent
                         spacing: 4
+
                         Image {
                             width: 13; height: 13
                             sourceSize: Qt.size(26, 26)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/" + ((Audio.muted || Audio.volume <= 0) ? "vol-mute" : (Audio.volume < 45 ? "vol-low" : "vol-high")) + "/" + Theme.hex(Audio.muted ? Theme.sub : Theme.fg)
+                            source: "image://icon/" + ((Audio.muted || Audio.volume <= 0) ? "vol-mute" : "vol-high") + "/" + Theme.hex(Audio.muted ? Theme.sub : Theme.fg)
                         }
+
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Audio.muted ? "Mute" : (Audio.volume + "%")
@@ -380,18 +442,20 @@ Window {
                     width: batRow.implicitWidth + 12
                     radius: 11
                     color: batMa.containsMouse ? Theme.cardBg : "transparent"
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Row {
                         id: batRow
                         anchors.centerIn: parent
                         spacing: 4
+
                         Image {
                             width: 14; height: 14
                             sourceSize: Qt.size(28, 28)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/" + (Telemetry.batteryCharging ? "battery-charging" : "battery") + "/" + Theme.hex(Telemetry.batteryCharging ? Theme.accent : win.batColor)
+                            source: "image://icon/" + (Telemetry.batteryCharging ? "battery-charging" : "battery") + "/" + Theme.hex(win.batColor)
                         }
+
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Telemetry.batteryPercent + "%"
@@ -402,7 +466,12 @@ Window {
                         }
                     }
 
-                    MouseArea { id: batMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
+                    MouseArea {
+                        id: batMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: win.toggleControlCenter()
+                    }
                 }
 
                 // Clock + Control Center Trigger
@@ -411,12 +480,13 @@ Window {
                     width: clkRow.implicitWidth + 14
                     radius: 11
                     color: win.controlOpen ? Theme.cardHover : (clkMa.containsMouse ? Theme.cardBg : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.durMicro } }
+                    Behavior on color { ColorAnimation { duration: 140 } }
 
                     Row {
                         id: clkRow
                         anchors.centerIn: parent
                         spacing: 6
+
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Telemetry.clockText
@@ -425,12 +495,14 @@ Window {
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
+
                         Image {
                             width: 12; height: 12
                             sourceSize: Qt.size(24, 24)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.sub)
+                            source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.fg)
                         }
+
                         Rectangle {
                             visible: Notifs.count > 0 && !Control.dnd
                             anchors.verticalCenter: parent.verticalCenter
@@ -439,7 +511,12 @@ Window {
                         }
                     }
 
-                    MouseArea { id: clkMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleControlCenter() }
+                    MouseArea {
+                        id: clkMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: win.toggleControlCenter()
+                    }
                 }
             }
         }
