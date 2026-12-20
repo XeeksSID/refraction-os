@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile C++20 Shell & Connectivity Suite & Package .deb in Debian 13 (Trixie)
+      - name: "Compile C++20 Shell & Connectivity Suite & Package .deb in Debian 13 (Trixie)"
         run: |
           mkdir -p dist
           docker run --rm \
@@ -52,35 +52,35 @@ jobs:
               fi
 
               mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
-              cat << EOF > "$STAGE/DEBIAN/control"
-Package: refraction-shell
-Version: ${PKG_VERSION}
-Section: x11
-Priority: optional
-Architecture: amd64
-Maintainer: Refraction OS <refraction@local>
-Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, liblayershellqtinterface6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, libpulse0, libsystemd0
-Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
- Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell,
- native Liquid Glass Wi-Fi & Bluetooth flyouts, zero-fork PipeWire/D-Bus
- telemetry, Wayfire IPC engine, and HDD warmer.
-EOF
+              printf "%s\n" \
+                "Package: refraction-shell" \
+                "Version: ${PKG_VERSION}" \
+                "Section: x11" \
+                "Priority: optional" \
+                "Architecture: amd64" \
+                "Maintainer: Refraction OS <refraction@local>" \
+                "Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, liblayershellqtinterface6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, libpulse0, libsystemd0" \
+                "Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell" \
+                " Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell," \
+                " native Liquid Glass Wi-Fi & Bluetooth flyouts, zero-fork PipeWire/D-Bus" \
+                " telemetry, Wayfire IPC engine, and HDD warmer." \
+                > "$STAGE/DEBIAN/control"
 
-              cat << EOF > "$STAGE/etc/systemd/user/refraction-shell.service"
-[Unit]
-Description=Refraction OS 3.0 Native C++20 GPU Shell
-PartOf=graphical-session.target
-
-[Service]
-Type=notify
-Nice=-5
-Environment=QT_QPA_PLATFORM=wayland
-Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
-Environment=QSG_RENDER_LOOP=threaded
-ExecStart=/usr/bin/refraction-shell
-Restart=on-failure
-RestartSec=1
-EOF
+              printf "%s\n" \
+                "[Unit]" \
+                "Description=Refraction OS 3.0 Native C++20 GPU Shell" \
+                "PartOf=graphical-session.target" \
+                "" \
+                "[Service]" \
+                "Type=notify" \
+                "Nice=-5" \
+                "Environment=QT_QPA_PLATFORM=wayland" \
+                "Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell" \
+                "Environment=QSG_RENDER_LOOP=threaded" \
+                "ExecStart=/usr/bin/refraction-shell" \
+                "Restart=on-failure" \
+                "RestartSec=1" \
+                > "$STAGE/etc/systemd/user/refraction-shell.service"
 
               dpkg-deb --build --root-owner-group "$STAGE" "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
               ls -lh dist/
