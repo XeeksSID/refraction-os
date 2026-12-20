@@ -10,22 +10,33 @@ Window {
 
     property var resultsModel: []
     property int selectedIdx: 0
+    property bool shown: false
 
     function openSpotlight() {
-        if (visible) return
+        if (visible && shown) return
+        closeTimer.stop()
         queryInput.text = ""
         refreshResults()
         Layer.configure(win, "overlay", true, true, true, true, -1, 0, 0, 0, 0, "exclusive", "refraction-spotlight")
+        shown = false
         visible = true
+        openTimer.restart()
         queryInput.forceActiveFocus()
     }
 
     function closeSpotlight() {
-        visible = false
+        if (!visible) return
+        openTimer.stop()
+        if (!shown) {
+            visible = false
+            return
+        }
+        shown = false
+        closeTimer.restart()
     }
 
     function toggleSpotlight() {
-        if (visible) closeSpotlight()
+        if (visible && shown) closeSpotlight()
         else openSpotlight()
     }
 
@@ -39,6 +50,20 @@ Window {
             const item = resultsModel[selectedIdx]
             closeSpotlight()
             Launcher.executeItem(item)
+        }
+    }
+
+    Timer {
+        id: openTimer
+        interval: 16
+        onTriggered: win.shown = true
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 150
+        onTriggered: {
+            if (!win.shown) win.visible = false
         }
     }
 
@@ -80,20 +105,49 @@ Window {
             id: card
             width: 560
             height: Math.min(440, col.implicitHeight + 20)
+            clip: true
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.topMargin: 118
-            radius: Theme.radius + 2
+            radius: 16
             color: Theme.glassBg
             border.width: 1
             border.color: Theme.border
+            transformOrigin: Item.Top
 
-            opacity: win.visible ? 1.0 : 0.0
+            opacity: win.shown ? 1.0 : 0.0
+            scale: win.shown ? 1.0 : 0.96
+
             transform: Translate {
-                y: win.visible ? 0 : -12
-                Behavior on y { SpringAnimation { spring: 5.8; damping: 0.46 } }
+                y: win.shown ? 0 : -10
+                Behavior on y {
+                    NumberAnimation {
+                        duration: win.shown ? 220 : 145
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                    }
+                }
             }
-            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on height {
+                NumberAnimation {
+                    duration: 185
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: win.shown ? 220 : 145
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.32, 0.72, 0.0, 1.0, 1.0, 1.0]
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.shown ? 175 : 135
+                    easing.type: win.shown ? Easing.OutQuint : Easing.InCubic
+                }
+            }
 
             MouseArea { anchors.fill: parent }
 
@@ -105,7 +159,6 @@ Window {
                 anchors.margins: 10
                 spacing: 8
 
-                // Command Input Row
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 6
@@ -133,7 +186,7 @@ Window {
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
-                            text: "Apps, files, math (18*42), or commands…"
+                            text: "Apps, files, math (18*42), or commands..."
                             color: Theme.sub
                             font.family: "Inter"
                             font.pixelSize: 15
@@ -156,7 +209,6 @@ Window {
                     color: Theme.border
                 }
 
-                // Results List
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3
@@ -170,11 +222,11 @@ Window {
                             Layout.fillWidth: true
                             height: 42
                             radius: 10
-
                             readonly property bool isSel: index === win.selectedIdx
                             color: isSel ? Theme.cardHover : "transparent"
                             border.width: isSel ? 1 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.border
+                            Behavior on color { ColorAnimation { duration: 120 } }
 
                             RowLayout {
                                 anchors.fill: parent
