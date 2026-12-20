@@ -1,10 +1,11 @@
 {
-  "version": "2.9.6.14",
-  "title": "Refraction OS 2.9.6.14 (Beta) — Native Liquid Glass Wi-Fi & Bluetooth (Win 11 Parity)",
+  "version": "3.0.0",
+  "title": "Refraction OS 3.0.0 — macOS 27 Liquid Glass, Zero-Stutter C++20 Shell & Native Wi-Fi/BT",
   "requires_reboot": false,
   "changelog": [
-    "Replaced legacy GTK3 Python Wi-Fi & Bluetooth windows with native C++20/Qt6 macOS 27 Liquid Glass flyouts (/usr/bin/refraction-connectivity) without touching refraction-shell",
-    "Added Windows 11 Bluetooth features: BlueZ Experimental=true live battery % badges, automatic Trusted auto-connect, built-in pairing agent, device-type icons, and per-device auto-connect/remove controls",
-    "Added Windows 11 Wi-Fi features: 4-bar signal & 5GHz/2.4GHz badges, inline Connect Automatically drawer, Disconnect/Forget, Hidden Networks, Known Networks manager, Metered & Random MAC toggles, IP/DNS properties & Show/Copy password"
+    "Official Refraction OS 3.0.0 stable release unifying the C++20/Qt6 GPU desktop shell, Liquid Glass connectivity suite, and ISO pipeline",
+    "macOS 27 Golden Gate Liquid Glass UI: 48px GPU-wave Dock with launch bounce, 28px Dynamic Island, unclipped 4-row Start Menu, Focus Card & live Glass Clarity slider",
+    "Native C++20/Qt6 Wi-Fi & Bluetooth flyouts with Windows 11 parity (Bluetooth battery %, Trusted auto-connect, Wi-Fi band badges, Properties & Hidden Networks)",
+    "Full macOS animation physics (BezierSpline sheets, Wayfire zoom + sigmoid curves), unconditional 16px Bibata cursor lock, async zero-stutter D-Bus telemetry & hardware-adaptive HDD/SSD tuning"
   ]
 }
