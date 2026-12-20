@@ -114,10 +114,8 @@ Window {
             border.width: 1
             border.color: Theme.border
             transformOrigin: Item.Top
-
             opacity: win.shown ? 1.0 : 0.0
             scale: win.shown ? 1.0 : 0.96
-
             transform: Translate {
                 y: win.shown ? 0 : -10
                 Behavior on y {
@@ -128,6 +126,7 @@ Window {
                     }
                 }
             }
+
             Behavior on height {
                 NumberAnimation {
                     duration: 185
@@ -209,81 +208,97 @@ Window {
                     color: Theme.border
                 }
 
-                ColumnLayout {
+                // Shared Gliding Selection Pill Container
+                Item {
+                    visible: win.resultsModel.length > 0
                     Layout.fillWidth: true
-                    spacing: 3
+                    implicitHeight: resultsCol.implicitHeight
 
-                    Repeater {
-                        model: win.resultsModel
+                    Rectangle {
+                        id: selectionPill
+                        visible: win.resultsModel.length > 0 && win.selectedIdx >= 0 && win.selectedIdx < win.resultsModel.length
+                        x: 0
+                        y: win.selectedIdx * 45
+                        width: parent.width
+                        height: 42
+                        radius: 10
+                        color: Theme.cardHover
+                        border.width: 1
+                        border.color: Theme.border
+                        Behavior on y { SpringAnimation { spring: 7.5; damping: 0.60; epsilon: 0.25 } }
+                    }
 
-                        Rectangle {
-                            required property var modelData
-                            required property int index
-                            Layout.fillWidth: true
-                            height: 42
-                            radius: 10
-                            readonly property bool isSel: index === win.selectedIdx
-                            color: isSel ? Theme.cardHover : "transparent"
-                            border.width: isSel ? 1 : 0
-                            border.color: Theme.border
-                            Behavior on color { ColorAnimation { duration: 120 } }
+                    ColumnLayout {
+                        id: resultsCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 3
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 12
-                                spacing: 10
+                        Repeater {
+                            model: win.resultsModel
+                            Item {
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                height: 42
+                                readonly property bool isSel: index === win.selectedIdx
 
-                                Image {
-                                    width: modelData.isSvg ? 18 : 24
-                                    height: modelData.isSvg ? 18 : 24
-                                    sourceSize: Qt.size(48, 48)
-                                    smooth: true
-                                    source: modelData.isSvg
-                                        ? ("image://icon/" + modelData.icon + "/" + Theme.hex(modelData.kind === "calc" ? Theme.accent : Theme.fg))
-                                        : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
-                                }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 12
+                                    spacing: 10
 
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-
-                                    Text {
-                                        text: modelData.title
-                                        color: modelData.kind === "calc" ? Theme.accent : Theme.fg
-                                        font.family: modelData.kind === "calc" ? "JetBrains Mono" : "Inter"
-                                        font.pixelSize: modelData.kind === "calc" ? 15 : 13
-                                        font.weight: Font.Medium
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
+                                    Image {
+                                        width: modelData.isSvg ? 18 : 24
+                                        height: modelData.isSvg ? 18 : 24
+                                        sourceSize: Qt.size(48, 48)
+                                        smooth: true
+                                        source: modelData.isSvg
+                                                ? ("image://icon/" + modelData.icon + "/" + Theme.hex(modelData.kind === "calc" ? Theme.accent : Theme.fg))
+                                                : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
                                     }
 
-                                    Text {
-                                        visible: modelData.subtitle && modelData.subtitle.length > 0
-                                        text: modelData.subtitle || ""
-                                        color: Theme.sub
-                                        font.family: "Inter"
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
+                                    ColumnLayout {
                                         Layout.fillWidth: true
+                                        spacing: 1
+                                        Text {
+                                            text: modelData.title
+                                            color: modelData.kind === "calc" ? Theme.accent : Theme.fg
+                                            font.family: modelData.kind === "calc" ? "JetBrains Mono" : "Inter"
+                                            font.pixelSize: modelData.kind === "calc" ? 15 : 13
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: modelData.subtitle && modelData.subtitle.length > 0
+                                            text: modelData.subtitle || ""
+                                            color: Theme.sub
+                                            font.family: "Inter"
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Image {
+                                        visible: isSel
+                                        width: 14; height: 14
+                                        sourceSize: Qt.size(28, 28)
+                                        source: "image://icon/chevron-right/" + Theme.hex(Theme.accent)
                                     }
                                 }
 
-                                Image {
-                                    visible: isSel
-                                    width: 14; height: 14
-                                    sourceSize: Qt.size(28, 28)
-                                    source: "image://icon/chevron-right/" + Theme.hex(Theme.accent)
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onEntered: win.selectedIdx = index
-                                onClicked: {
-                                    win.closeSpotlight()
-                                    Launcher.executeItem(modelData)
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onEntered: win.selectedIdx = index
+                                    onClicked: {
+                                        win.closeSpotlight()
+                                        Launcher.executeItem(modelData)
+                                    }
                                 }
                             }
                         }
