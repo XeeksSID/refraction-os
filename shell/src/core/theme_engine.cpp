@@ -66,31 +66,31 @@ void ThemeEngine::reload() {
     radius_ = rad;
     accent_ = acc;
 
-    // macOS 27 Golden Gate Liquid Glass curve:
-    // Studio Glass Opacity 60% = Clear Liquid Glass, 82% = Balanced default, 96% = Tinted Frosted
+    // macOS 27 Golden Gate Liquid Glass Clarity Curve:
+    // 60% = Clear (~0.58), 82% = Balanced (~0.78 dark / ~0.82 light), 96% = Tinted (~0.92)
     const double t = std::clamp((op - 0.60) / 0.36, 0.0, 1.0);
     if (isLight_) {
-        const int glassAlpha = static_cast<int>((0.52 + t * 0.36) * 255.0);
+        const int glassAlpha = static_cast<int>((0.62 + t * 0.32) * 255.0);
         accentFg_ = QColor("#ffffff");
         winBg_ = QColor("#f3f5f8");
         glassBg_ = QColor(246, 248, 252, glassAlpha);
-        cardBg_ = QColor(255, 255, 255, static_cast<int>(105 + t * 45));
-        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 52);
-        inputBg_ = QColor(15, 23, 42, 20);
-        border_ = QColor(255, 255, 255, 200);
+        cardBg_ = QColor(255, 255, 255, static_cast<int>(125 + t * 45));
+        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 54);
+        inputBg_ = QColor(15, 23, 42, 22);
+        border_ = QColor(255, 255, 255, 212);
         fg_ = QColor("#0f172a");
-        sub_ = QColor(30, 41, 59, 178);
+        sub_ = QColor(30, 41, 59, 184);
     } else {
-        const int glassAlpha = static_cast<int>((0.48 + t * 0.38) * 255.0);
+        const int glassAlpha = static_cast<int>((0.58 + t * 0.34) * 255.0);
         accentFg_ = QColor("#0b1016");
-        winBg_ = QColor("#12161d");
-        glassBg_ = QColor(20, 24, 32, glassAlpha);
-        cardBg_ = QColor(255, 255, 255, static_cast<int>(20 + t * 10));
-        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 60);
+        winBg_ = QColor("#11151c");
+        glassBg_ = QColor(18, 22, 30, glassAlpha);
+        cardBg_ = QColor(255, 255, 255, static_cast<int>(22 + t * 10));
+        cardHover_ = QColor(acc.red(), acc.green(), acc.blue(), 62);
         inputBg_ = QColor(255, 255, 255, 26);
-        border_ = QColor(255, 255, 255, static_cast<int>(60 - t * 14));
+        border_ = QColor(255, 255, 255, static_cast<int>(64 - t * 16));
         fg_ = QColor("#f1f5f9");
-        sub_ = QColor(226, 232, 240, 188);
+        sub_ = QColor(226, 232, 240, 192);
     }
 
     emit changed();
