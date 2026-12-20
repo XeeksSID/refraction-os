@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 
 class SystemTelemetry : public QObject {
     Q_OBJECT
@@ -41,17 +42,25 @@ signals:
     void clockChanged();
     void telemetryChanged();
 
+private slots:
+    void onNmPropsChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+    void onMprisPropsChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+    void onDbusNameOwnerChanged(const QString& name, const QString& oldOwner, const QString& newOwner);
+
 private:
+    void discoverBattery();
     void updateClock();
     void pollHardware();
     void pollBattery();
-    void pollWifiDBus();
-    void pollMprisDBus();
+    void pollWifiAsync();
+    void pollMprisAsync();
     void sendNotification(const QString& title, const QString& body, int urgency = 1);
 
     QTimer clockTimer_;
     QTimer pollTimer_;
+    QTimer mprisDebounce_;
 
+    QString batteryBasePath_;
     QString clockText_;
     QString dateText_;
     int batteryPercent_ = 100;
@@ -59,6 +68,7 @@ private:
     bool hasBattery_ = false;
     bool warned20_ = false;
     bool warned10_ = false;
+    bool suspended5_ = false;
 
     bool wifiConnected_ = false;
     QString wifiSsid_;
@@ -67,4 +77,10 @@ private:
     QString mediaTitle_;
     bool mediaPlaying_ = false;
     bool caffeine_ = false;
+
+    quint64 mprisGen_ = 0;
+    int mprisPending_ = 0;
+    QString mprisCandSvc_;
+    QString mprisCandTitle_;
+    bool mprisCandPlaying_ = false;
 };
