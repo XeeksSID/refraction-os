@@ -140,6 +140,7 @@ void ControlBackend::syncGtkAndWayfireTheme(bool toLight) {
     const QString gtkTheme = toLight ? QStringLiteral("Adwaita") : QStringLiteral("Adwaita-dark");
     const QString darkFlag = toLight ? QStringLiteral("0") : QStringLiteral("1");
 
+    // Pure macOS-style traffic light dots: zero symbols, tactile glow on hover & darken on press
     const QString css = QString(R"(headerbar, .titlebar {
     background-color: %1;
     background-image: none;
@@ -162,44 +163,71 @@ headerbar button.titlebutton, .titlebar button.titlebutton {
     margin: 0 3.5px;
     border-radius: 999px;
     border: 1px solid rgba(0, 0, 0, 0.24);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
     background-image: none;
     color: transparent;
     -gtk-icon-shadow: none;
-    transition: all 120ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: background-color 110ms ease, box-shadow 110ms ease, border-color 110ms ease;
 }
-headerbar button.titlebutton image, .titlebar button.titlebutton image {
+headerbar button.titlebutton image, .titlebar button.titlebutton image,
+headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
+headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image {
     opacity: 0;
-    transition: opacity 110ms ease;
+    color: transparent;
 }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize {
     background-color: #febc2e;
-    border-color: rgba(180, 120, 0, 0.38);
+    border-color: rgba(180, 120, 0, 0.36);
+}
+headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover {
+    background-color: #ffd35c;
+    border-color: rgba(255, 224, 130, 0.85);
+    box-shadow: 0 0 0 2px rgba(254, 188, 46, 0.34);
+}
+headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active {
+    background-color: #d69614;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
 }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize {
     background-color: #28c840;
-    border-color: rgba(16, 130, 32, 0.38);
+    border-color: rgba(16, 130, 32, 0.36);
+}
+headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover {
+    background-color: #4ce364;
+    border-color: rgba(130, 245, 148, 0.85);
+    box-shadow: 0 0 0 2px rgba(40, 200, 64, 0.34);
+}
+headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active {
+    background-color: #1ca131;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
 }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close {
     background-color: #ff5f57;
-    border-color: rgba(190, 42, 34, 0.38);
+    border-color: rgba(190, 42, 34, 0.36);
+}
+headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover {
+    background-color: #ff817a;
+    border-color: rgba(255, 165, 160, 0.85);
+    box-shadow: 0 0 0 2px rgba(255, 95, 87, 0.36);
+}
+headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active {
+    background-color: #d63d36;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
 }
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton {
-    background-color: alpha(%3, 0.20);
+    background-color: alpha(%3, 0.22);
     border-color: alpha(%3, 0.10);
     box-shadow: none;
     color: transparent;
 }
-headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton,
-headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover {
-    color: rgba(0, 0, 0, 0.72);
+headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover {
+    background-color: #febc2e;
 }
-headerbar:hover button.titlebutton image, .titlebar:hover button.titlebutton image,
-headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image {
-    opacity: 0.78;
+headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover {
+    background-color: #28c840;
 }
-headerbar button.titlebutton:active, .titlebar button.titlebutton:active {
-    opacity: 0.78;
+headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover {
+    background-color: #ff5f57;
 }
 )").arg(tbBg, tbInact, tbFg, tbBorder);
 
@@ -235,8 +263,8 @@ headerbar button.titlebutton:active, .titlebar button.titlebutton:active {
     if (wf.open(QIODevice::ReadOnly)) {
         QString txt = QString::fromUtf8(wf.readAll());
         wf.close();
-        const QString act = toLight ? QStringLiteral("0.922 0.894 0.855 1.0") : QStringLiteral("0.082 0.106 0.141 1.0");
-        const QString inact = toLight ? QStringLiteral("0.875 0.847 0.808 1.0") : QStringLiteral("0.063 0.082 0.114 1.0");
+        const QString act = toLight ? QStringLiteral("#ebe4daff") : QStringLiteral("#151b24ff");
+        const QString inact = toLight ? QStringLiteral("#dfd8ceff") : QStringLiteral("#10151dff");
         txt.replace(QRegularExpression(QStringLiteral("(?m)^active_color\\s*=.*$")), QString("active_color = %1").arg(act));
         txt.replace(QRegularExpression(QStringLiteral("(?m)^inactive_color\\s*=.*$")), QString("inactive_color = %1").arg(inact));
         QSaveFile wfOut(wfPath);
