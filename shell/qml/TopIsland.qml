@@ -47,8 +47,7 @@ Window {
     function syncInputRegion() {
         if (!win.visible) return
         if (!wantShow) {
-            // Wide 680px top-edge sensor makes summoning maximized window traffic lights effortless
-            Layer.setInputRect(win, Math.round((win.width - 680) / 2), 0, 680, 4)
+            Layer.setInputRect(win, Math.round((win.width - 260) / 2), 0, 260, 4)
         } else {
             const pw = Math.max(220, Math.min(win.width, Math.ceil(pill.width) + 12))
             const px = Math.max(0, Math.round((win.width - pw) / 2))
@@ -175,7 +174,7 @@ Window {
                 anchors.centerIn: parent
                 spacing: 3
 
-                // Active App Icon + macOS Group-Hover Traffic Lights (Yellow Min -> Green Max -> Red Close)
+                // Active App Icon + Clean Close Dot (No Yellow/Green circles, no symbols)
                 Row {
                     visible: win.hasActiveWin
                     height: 22
@@ -191,102 +190,21 @@ Window {
                         source: win.hasActiveWin ? ("image://appicon/" + Apps.encodeIcon(win.resolveActiveIcon())) : ""
                     }
 
-                    Item {
-                        id: trafficWrap
+                    Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: trafficRow.implicitWidth
-                        height: 18
-                        readonly property bool groupHovered: btnMinMa.containsMouse || btnMaxMa.containsMouse || btnCloseMa.containsMouse
-
-                        Row {
-                            id: trafficRow
-                            anchors.centerIn: parent
-                            spacing: 5
-
-                            Rectangle {
-                                width: 11; height: 11; radius: 6
-                                color: "#febc2e"
-                                border.width: 1
-                                border.color: Qt.rgba(0, 0, 0, 0.24)
-                                scale: btnMinMa.pressed ? 0.86 : (btnMinMa.containsMouse ? 1.15 : 1.0)
-                                Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.46; epsilon: 0.002 } }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "−"
-                                    color: Qt.rgba(0.18, 0.10, 0.0, 0.80)
-                                    font.family: "Inter"
-                                    font.pixelSize: 9
-                                    font.weight: Font.Bold
-                                    opacity: trafficWrap.groupHovered ? 1.0 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                }
-                                MouseArea {
-                                    id: btnMinMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        if (win.hasActiveWin) Wayfire.setMinimized(Wayfire.activeWindow.id, true)
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 11; height: 11; radius: 6
-                                color: "#28c840"
-                                border.width: 1
-                                border.color: Qt.rgba(0, 0, 0, 0.24)
-                                scale: btnMaxMa.pressed ? 0.86 : (btnMaxMa.containsMouse ? 1.15 : 1.0)
-                                Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.46; epsilon: 0.002 } }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "+"
-                                    color: Qt.rgba(0.0, 0.22, 0.04, 0.82)
-                                    font.family: "Inter"
-                                    font.pixelSize: 9
-                                    font.weight: Font.Bold
-                                    opacity: trafficWrap.groupHovered ? 1.0 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                }
-                                MouseArea {
-                                    id: btnMaxMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        if (!win.hasActiveWin) return
-                                        if (typeof Wayfire.toggleMaximize === "function") {
-                                            Wayfire.toggleMaximize(Wayfire.activeWindow.id)
-                                        } else if (typeof Wayfire.toggleMaximizeActive === "function") {
-                                            Wayfire.toggleMaximizeActive()
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 11; height: 11; radius: 6
-                                color: "#ff5f57"
-                                border.width: 1
-                                border.color: Qt.rgba(0, 0, 0, 0.24)
-                                scale: btnCloseMa.pressed ? 0.86 : (btnCloseMa.containsMouse ? 1.15 : 1.0)
-                                Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.46; epsilon: 0.002 } }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "×"
-                                    color: Qt.rgba(0.28, 0.02, 0.02, 0.82)
-                                    font.family: "Inter"
-                                    font.pixelSize: 9
-                                    font.weight: Font.Bold
-                                    opacity: trafficWrap.groupHovered ? 1.0 : 0.0
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                }
-                                MouseArea {
-                                    id: btnCloseMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        if (win.hasActiveWin) Wayfire.closeView(Wayfire.activeWindow.id)
-                                    }
-                                }
+                        width: 10; height: 10; radius: 5
+                        color: btnCloseMa.pressed ? "#d63d36" : (btnCloseMa.containsMouse ? "#ff817a" : "#ff5f57")
+                        border.width: 1
+                        border.color: btnCloseMa.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.45) : Qt.rgba(0, 0, 0, 0.22)
+                        scale: btnCloseMa.pressed ? 0.84 : (btnCloseMa.containsMouse ? 1.18 : 1.0)
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                        Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.46; epsilon: 0.002 } }
+                        MouseArea {
+                            id: btnCloseMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                if (win.hasActiveWin) Wayfire.closeView(Wayfire.activeWindow.id)
                             }
                         }
                     }
