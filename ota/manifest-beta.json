@@ -1,11 +1,11 @@
 {
-  "version": "3.0.1",
-  "title": "Refraction OS 3.0.1 (Beta) — System-Wide Traffic Lights, Maximize Fix & macOS Spring Physics",
+  "version": "3.0.2",
+  "title": "Refraction OS 3.0.2 (Beta) — Clean Traffic Lights, Opaque Slim Bar & Gemini Fix",
   "requires_reboot": false,
   "changelog": [
-    "Enabled zero-ribbon macOS traffic lights across Brave, Edge, Gemini (GTK system_theme=1 + custom_chrome_frame=true) & GTK3/4 apps with group-hover symbols",
-    "Fixed Gemini & SumatraPDF maximized button loss (WaylandWindowDecorations, ShowCaption=true & wider 680px TopIsland hover sensor with 11px traffic lights)",
-    "Upgraded Dock & TopIsland Intellihide to velocity-preserving SpringAnimation, added gliding selection pill to Spotlight, rubber-band overscroll to Task Manager/Clipboard & 3-finger Wayfire trackpad gestures",
-    "Added systemd-coredump disable (prevents HDD crash freezes), Multi-Gen LRU (lru_gen) memory tuning & Nice=+5 browser priority isolation"
+    "Removed Yellow & Green circles from Top Dynamic Island when apps are open and narrowed top hover sensor back to 260px",
+    "Removed all hover symbols (- + x) from traffic lights across browsers, GTK apps & Top Island; replaced with clean glow-hover and press-in feedback",
+    "Made Wayfire [decoration] bar 100% solid opaque (#151b24ff / #ebe4daff) with smaller Inter 7.5 title font",
+    "Routed Gemini app cleanly onto XWayland with Wayfire's solid slim bar so its 3 buttons never disappear when maximized"
   ]
 }
