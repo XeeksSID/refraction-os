@@ -140,112 +140,112 @@ void ControlBackend::syncGtkAndWayfireTheme(bool toLight) {
     const QString gtkTheme = toLight ? QStringLiteral("Adwaita") : QStringLiteral("Adwaita-dark");
     const QString darkFlag = toLight ? QStringLiteral("0") : QStringLiteral("1");
 
-    // Uniform 14px circular traffic lights: zero symbols, zero hover box across GTK3, GTK4 & Chromium
+    // Exact macOS HIG proportions: 12px outer diameter (10px + 1px border), 8px gap (margin 0 4px), 28px bar
     const QString css = QString(R"(headerbar, .titlebar {
-    background-color: %1;
-    background-image: none;
-    color: %3;
-    border-bottom: 1px solid %4;
-    box-shadow: none;
-    min-height: 32px;
-    padding: 0 10px;
-    font-family: "Inter", sans-serif;
-    font-weight: 500;
+  background-color: %1;
+  background-image: none;
+  color: %3;
+  border-bottom: 1px solid %4;
+  box-shadow: none;
+  min-height: 28px;
+  padding: 0 10px;
+  font-family: "Inter", sans-serif;
+  font-weight: 500;
 }
 headerbar:backdrop, .titlebar:backdrop {
-    background-color: %2;
-    color: alpha(%3, 0.60);
+  background-color: %2;
+  color: alpha(%3, 0.60);
 }
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-    min-width: 14px;
-    min-height: 14px;
-    padding: 0;
-    margin: 0 4px;
-    border-radius: 999px;
-    border: 1px solid rgba(0, 0, 0, 0.22);
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    font-size: 0;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
-    transition: background-color 110ms ease, border-color 110ms ease;
+  min-width: 10px;
+  min-height: 10px;
+  padding: 0;
+  margin: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  font-size: 0;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
 headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
 headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
 windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton image, .titlebar button.titlebutton image,
 headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
 headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
 windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
-    opacity: 0;
-    min-width: 0;
-    min-height: 0;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-    background-color: #febc2e;
-    border-color: rgba(165, 110, 0, 0.36);
+  background-color: #febc2e;
+  border-color: rgba(165, 110, 0, 0.36);
 }
 headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-    background-color: #ffd966;
-    border-color: rgba(255, 240, 175, 0.90);
+  background-color: #ffd966;
+  border-color: rgba(255, 240, 175, 0.90);
 }
 headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-    background-color: #c98a0e;
-    border-color: rgba(120, 75, 0, 0.60);
+  background-color: #c98a0e;
+  border-color: rgba(120, 75, 0, 0.60);
 }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-    background-color: #28c840;
-    border-color: rgba(14, 120, 28, 0.36);
+  background-color: #28c840;
+  border-color: rgba(14, 120, 28, 0.36);
 }
 headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-    background-color: #52e86a;
-    border-color: rgba(170, 255, 184, 0.90);
+  background-color: #52e86a;
+  border-color: rgba(170, 255, 184, 0.90);
 }
 headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-    background-color: #19942c;
-    border-color: rgba(10, 88, 22, 0.60);
+  background-color: #19942c;
+  border-color: rgba(10, 88, 22, 0.60);
 }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-    background-color: #ff5f57;
-    border-color: rgba(178, 36, 30, 0.36);
+  background-color: #ff5f57;
+  border-color: rgba(178, 36, 30, 0.36);
 }
 headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-    background-color: #ff8882;
-    border-color: rgba(255, 195, 190, 0.90);
+  background-color: #ff8882;
+  border-color: rgba(255, 195, 190, 0.90);
 }
 headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-    background-color: #cc362f;
-    border-color: rgba(120, 20, 16, 0.60);
+  background-color: #cc362f;
+  border-color: rgba(120, 20, 16, 0.60);
 }
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
 windowcontrols:backdrop > button {
-    background-color: alpha(%3, 0.22);
-    border-color: alpha(%3, 0.12);
-    color: transparent;
+  background-color: alpha(%3, 0.22);
+  border-color: alpha(%3, 0.12);
+  color: transparent;
 }
 headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-    background-color: #febc2e;
+  background-color: #febc2e;
 }
 headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-    background-color: #28c840;
+  background-color: #28c840;
 }
 headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-    background-color: #ff5f57;
+  background-color: #ff5f57;
 }
 )").arg(tbBg, tbInact, tbFg, tbBorder);
 
@@ -281,7 +281,6 @@ headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.tit
     if (wf.open(QIODevice::ReadOnly)) {
         QString txt = QString::fromUtf8(wf.readAll());
         wf.close();
-        // Float RGBA format required by Wayfire wf-config (unescaped # starts an INI comment!)
         const QString act = toLight ? QStringLiteral("0.922 0.894 0.855 1.0") : QStringLiteral("0.082 0.106 0.141 1.0");
         const QString inact = toLight ? QStringLiteral("0.875 0.847 0.808 1.0") : QStringLiteral("0.063 0.082 0.114 1.0");
         txt.replace(QRegularExpression(QStringLiteral("(?m)^active_color\\s*=.*$")), QString("active_color = %1").arg(act));
@@ -294,9 +293,9 @@ headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.tit
     }
 
     QProcess::startDetached(QStringLiteral("gsettings"),
-        {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.interface"),
-         QStringLiteral("color-scheme"),
-         toLight ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
+                            {QStringLiteral("set"), QStringLiteral("org.gnome.desktop.interface"),
+                             QStringLiteral("color-scheme"),
+                             toLight ? QStringLiteral("prefer-light") : QStringLiteral("prefer-dark")});
 }
 
 void ControlBackend::toggleAppearance() {
@@ -316,8 +315,8 @@ void ControlBackend::toggleAppearance() {
     if (out.open(QIODevice::WriteOnly)) {
         out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
         out.commit();
+        syncGtkAndWayfireTheme(nextLight);
     }
-    syncGtkAndWayfireTheme(nextLight);
     emit appearanceChanged();
 }
 
@@ -381,7 +380,8 @@ void ControlBackend::setBrightness(int percent) {
         }
     }
     if (!wroteDirect) {
-        QProcess::startDetached(QStringLiteral("brightnessctl"), {QStringLiteral("set"), QString("%1%").arg(clamped)});
+        QProcess::startDetached(QStringLiteral("brightnessctl"),
+                                {QStringLiteral("set"), QString("%1%").arg(clamped)});
     }
     emit changed();
 }
@@ -431,8 +431,8 @@ void ControlBackend::toggleNightLight() {
     if (nightLight_) {
         QTimer::singleShot(140, this, [this]() {
             QProcess::startDetached(QStringLiteral("wlsunset"),
-                {QStringLiteral("-T"), QStringLiteral("6500"),
-                 QStringLiteral("-t"), QString::number(nightTemp_)});
+                                    {QStringLiteral("-T"), QStringLiteral("6500"),
+                                     QStringLiteral("-t"), QString::number(nightTemp_)});
         });
     }
     emit changed();
