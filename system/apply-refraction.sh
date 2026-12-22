@@ -3,10 +3,10 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS 3.0.4 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# Refraction OS 3.0.5 Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="3.0.4"
-export SHELL_DEB_VER="3.0.4"
+export OS_VER="3.0.5"
+export SHELL_DEB_VER="3.0.5"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -94,10 +94,10 @@ bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
 # Patched Wayfire 0.9.0 Traffic-Light Decoration Plugin (Conflict-Free via dpkg-divert)
-# Gives SumatraPDF, VLC & Gemini always-colored 14px zero-symbol traffic lights
+# Gives SumatraPDF, VLC & Gemini exact 12px (6px radius) macOS traffic lights
 # ==============================================================================
 if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-gnu/wayfire ]; then
-  echo "==> Activating patched Wayfire traffic-light decoration plugin..."
+  echo "==> Activating patched Wayfire 12px macOS traffic-light decoration plugin..."
   dpkg-divert --package refraction-shell --add --rename \
     --divert /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.orig \
     /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so 2>/dev/null || true
@@ -156,9 +156,9 @@ EOF
 fi
 
 # ==============================================================================
-# Uniform 14px Traffic Lights (No Box, No Symbols) + Opaque Float-RGBA Wayfire Bar
+# Exact macOS HIG 12px (6px radius) Traffic Lights + 28px Titlebar Ratio Everywhere
 # ==============================================================================
-echo "==> Locking ${CURSOR_PX}px cursor, uniform 14px traffic lights & opaque Wayfire bar..."
+echo "==> Locking ${CURSOR_PX}px cursor, uniform 12px (6px radius) macOS traffic lights & 28px bar ratio..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
 sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
@@ -186,7 +186,7 @@ if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
   glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
 fi
 
-# Live theme switcher synced to uniform 14px box-free/symbol-free CSS & float RGBA Wayfire colors
+# Live theme switcher synced to exact macOS 12px (6px radius) CSS & float RGBA Wayfire colors
 cat << 'THEMEEOF' > /usr/local/bin/refraction-apply-theme
 #!/bin/bash
 set -euo pipefail
@@ -227,7 +227,7 @@ headerbar, .titlebar {
   color: ${TB_FG};
   border-bottom: 1px solid ${TB_BORDER};
   box-shadow: none;
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 10px;
   font-family: "Inter", sans-serif;
   font-weight: 500;
@@ -239,8 +239,8 @@ headerbar:backdrop, .titlebar:backdrop {
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-  min-width: 14px;
-  min-height: 14px;
+  min-width: 10px;
+  min-height: 10px;
   padding: 0;
   margin: 0 4px;
   border-radius: 999px;
@@ -391,7 +391,7 @@ patch_browser_wrapper /usr/local/bin/refraction-brave 1
 patch_browser_wrapper /usr/local/bin/refraction-edge 1
 patch_browser_wrapper /usr/local/bin/refraction-pdf 0
 
-# Rewrite refraction-gemini onto XWayland so Wayfire draws a solid slim bar with patched traffic lights
+# Rewrite refraction-gemini onto XWayland so Wayfire draws a solid 28px bar with 12px traffic lights
 cat << 'GEMEOF' > /usr/local/bin/refraction-gemini
 #!/bin/bash
 export XCURSOR_THEME=Bibata-Modern-Classic # refraction-cursor-lock
@@ -448,7 +448,7 @@ headerbar, .titlebar {
   color: ${TB_FG};
   border-bottom: 1px solid ${TB_BORDER};
   box-shadow: none;
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 10px;
   font-family: "Inter", sans-serif;
   font-weight: 500;
@@ -460,8 +460,8 @@ headerbar:backdrop, .titlebar:backdrop {
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-  min-width: 14px;
-  min-height: 14px;
+  min-width: 10px;
+  min-height: 10px;
   padding: 0;
   margin: 0 4px;
   border-radius: 999px;
@@ -674,8 +674,8 @@ sync_home_cursor_and_motion() {
         print "active_color = " wfa
         print "inactive_color = " wfi
         print "border_size = 1"
-        print "title_height = 20"
-        print "font = Inter 7.5"
+        print "title_height = 28"
+        print "font = Inter 8.5"
         print "button_order = minimize maximize close"
         print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id is \"foot\") | (app_id is \"Foot\")"
       }
