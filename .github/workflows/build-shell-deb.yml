@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 3.0.4)"
+        description: "Debian package version (e.g. 3.0.5)"
         required: true
-        default: "3.0.4"
+        default: "3.0.5"
 
 permissions:
   contents: write
@@ -107,7 +107,8 @@ jobs:
               + "    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);\n"
               + "    double cx = w / 2.0;\n"
               + "    double cy = h / 2.0;\n"
-              + "    double r = std::min(7.0, std::min(w, h) / 2.0 - 0.5);\n"
+              + "    // Exact macOS HIG circle: 6.0px outer radius (12.0px diameter = 5.5px arc + 0.5px half-stroke)\n"
+              + "    double r = std::min(6.0, std::min(w, h) / 2.0);\n"
               + "    if (r < 4.0) r = 4.0;\n"
               + f"    double hp = {hover_expr};\n"
               + "    double cr_r = 0.996, cr_g = 0.737, cr_b = 0.180;\n"
@@ -145,7 +146,7 @@ jobs:
           if "<cmath>" not in out:
               out = "#include <cmath>\n" + out
           cpp_p.write_text(out, encoding="utf-8")
-          print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (btn={btn_var}, state={state_var}, hover={hover_expr})")
+          print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (6.0px radius / 12.0px diameter, btn={btn_var})")
           PYEOF
 
           cat << 'SHEOF' > .ci-tmp/build_in_docker.sh
@@ -252,5 +253,5 @@ jobs:
         with:
           tag_name: "shell-v${{ inputs.version }}-b${{ github.run_number }}"
           name: "Refraction Shell C++ v${{ inputs.version }} (#${{ github.run_number }})"
-          body: "Compiled native C++20 Refraction Shell + Connectivity + Patched Wayfire Traffic-Light Decor for Debian 13 (Trixie) amd64."
+          body: "Compiled native C++20 Refraction Shell + Connectivity + Patched Wayfire 12px Traffic-Light Decor for Debian 13 (Trixie) amd64."
           files: dist/*.deb
