@@ -1,10 +1,10 @@
 {
-  "version": "3.0.3",
-  "title": "Refraction OS 3.0.3 (Beta) — Box-Free Uniform 14px Traffic Lights & Opaque Wayfire Bar",
-  "requires_reboot": false,
+  "version": "3.0.4",
+  "title": "Refraction OS 3.0.4 (Beta) — Always-Colored 14px Traffic Lights on SumatraPDF, VLC & Gemini",
+  "requires_reboot": true,
   "changelog": [
-    "Removed outer box-shadow from GTK3/4 traffic lights so hovering browser buttons stays 100% circular with zero square hover box",
-    "Locked uniform 14px diameter and stripped all icons/symbols across GTK3, GTK4 (windowcontrols), Brave & Edge on every state",
-    "Fixed Wayfire [decoration] active_color/inactive_color to float RGBA (fixes # comment parser bug that caused ugly transparent ribbon)"
+    "Compiled patched Wayfire 0.9.0 libdecoration.so from Debian 13 source with always-colored, zero-symbol 14px macOS traffic lights",
+    "Replaced grey-until-hover Wayfire buttons on SumatraPDF, VLC & Gemini with Yellow/Green/Red dots matching Brave, Edge & Files 1:1",
+    "Activated conflict-free via dpkg-divert so apt upgrades never overwrite the patched plugin"
   ]
 }
