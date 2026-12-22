@@ -3,10 +3,10 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS 3.0.5 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# Refraction OS 3.0.6 Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
-export OS_VER="3.0.5"
-export SHELL_DEB_VER="3.0.5"
+export OS_VER="3.0.6"
+export SHELL_DEB_VER="3.0.6"
 export CURSOR_PX="16"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
@@ -34,7 +34,6 @@ if [ -z "$USER_HOME" ] && [ -n "$USER_NAME" ]; then
 fi
 export USER_NAME USER_HOME
 
-# Keep BOOT_LOCKED=true on OTA so GRUB/Plymouth/initramfs stay untouched
 mkdir -p /etc/refraction /var/backups/refraction /usr/local/sbin
 MACHINE_CONF="/etc/refraction/machine.conf"
 if [ ! -f "$MACHINE_CONF" ] && [ "$MODE_FLAG" = "ota" ]; then
@@ -53,7 +52,7 @@ export CHANNEL BOOT_LOCKED MACHINE_CONF
 
 echo "=== [Refraction OS v${OS_VER}] Unified Apply (mode=${MODE_FLAG}, channel=${CHANNEL}, boot_locked=${BOOT_LOCKED}) ==="
 
-# Crash-safe rollback helper (restores last-good.tar.gz or a specific versioned snapshot path)
+# Crash-safe rollback helper
 cat << 'EOF' > /usr/local/sbin/refraction-rollback
 #!/bin/bash
 set -euo pipefail
@@ -78,6 +77,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
   else
     BACKUP_ITEMS=()
     for p in \
+      /etc/refraction/window-buttons.conf \
       /etc/skel/.config \
       /etc/gtk-3.0 \
       /etc/gtk-4.0 \
@@ -100,9 +100,8 @@ if [ "$MODE_FLAG" = "ota" ]; then
       SNAP_FILE="/var/backups/refraction/backup-v${PREV_VER}-${STAMP}.tar.gz"
       tar -czf "$SNAP_FILE" -C / "${BACKUP_ITEMS[@]}" 2>/dev/null || true
       cp -f "$SNAP_FILE" /var/backups/refraction/last-good.tar.gz
-      # Keep the 5 most recent versioned backups
       ls -1t /var/backups/refraction/backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
-      echo "==> Saved versioned backup: $SNAP_FILE (also linked to last-good.tar.gz)"
+      echo "==> Saved versioned backup: $SNAP_FILE"
     fi
   fi
   touch "$IN_PROGRESS"
@@ -111,11 +110,262 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# Patched Wayfire 0.9.0 Traffic-Light Decoration Plugin (Atomic mv -f: Zero SIGBUS)
-# Gives SumatraPDF, VLC & Gemini exact 12px (6px radius) macOS traffic lights
+# 1. Single Source of Truth: /etc/refraction/window-buttons.conf + Sync Script
+# ==============================================================================
+echo "==> Installing OS-wide window-buttons.conf & refraction-sync-buttons..."
+if [ -f "$SCRIPT_DIR/window-buttons.conf" ]; then
+  cp -f "$SCRIPT_DIR/window-buttons.conf" /etc/refraction/window-buttons.conf
+elif [ "$MODE_FLAG" = "ota" ] && curl -fsSL \
+  -H "Accept: application/vnd.github.raw+json" \
+  -H "User-Agent: RefractionOTA" \
+  "https://api.github.com/repos/${REPO}/contents/system/window-buttons.conf" \
+  -o /etc/refraction/window-buttons.conf.tmp 2>/dev/null; then
+  mv -f /etc/refraction/window-buttons.conf.tmp /etc/refraction/window-buttons.conf
+else
+  cat << 'EOF' > /etc/refraction/window-buttons.conf
+BUTTON_DIAMETER=12
+BUTTON_GAP=8
+TITLEBAR_HEIGHT=28
+TITLE_FONT="Inter 8.5"
+MIN_COLOR="#febc2e"
+MIN_HOVER="#ffd966"
+MIN_ACTIVE="#c98a0e"
+MAX_COLOR="#28c840"
+MAX_HOVER="#52e86a"
+MAX_ACTIVE="#19942c"
+CLOSE_COLOR="#ff5f57"
+CLOSE_HOVER="#ff8882"
+CLOSE_ACTIVE="#cc362f"
+EOF
+fi
+chmod 644 /etc/refraction/window-buttons.conf
+
+cat << 'SYNCEOF' > /usr/local/bin/refraction-sync-buttons
+#!/bin/bash
+set -euo pipefail
+
+# Single generator for GTK3, GTK4, Brave, Edge & Wayfire titlebars/traffic lights.
+# Reads /etc/refraction/window-buttons.conf so all apps share exact size & colors.
+CONF="/etc/refraction/window-buttons.conf"
+BUTTON_DIAMETER=12
+BUTTON_GAP=8
+TITLEBAR_HEIGHT=28
+TITLE_FONT="Inter 8.5"
+MIN_COLOR="#febc2e"; MIN_HOVER="#ffd966"; MIN_ACTIVE="#c98a0e"
+MAX_COLOR="#28c840"; MAX_HOVER="#52e86a"; MAX_ACTIVE="#19942c"
+CLOSE_COLOR="#ff5f57"; CLOSE_HOVER="#ff8882"; CLOSE_ACTIVE="#cc362f"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && source "$CONF"
+
+CURSOR_PX=16
+GTK_INNER=$(( BUTTON_DIAMETER > 4 ? BUTTON_DIAMETER - 2 : 8 ))
+HALF_GAP=$(( BUTTON_GAP / 2 ))
+OVERRIDE_MODE="${1:-}"
+
+write_gtk_dir() {
+  local DIR="$1"
+  local MODE="$2"
+  local GTK_THEME="Adwaita-dark" DARK_FLAG=1
+  local TB_BG="#151b24" TB_INACT="#10151d" TB_FG="#e2e8f0" TB_BORDER="rgba(240, 244, 248, 0.10)"
+  if [ "$MODE" = "light" ]; then
+    GTK_THEME="Adwaita"; DARK_FLAG=0
+    TB_BG="#ebe4da"; TB_INACT="#dfd8ce"; TB_FG="#1e293b"; TB_BORDER="rgba(30, 41, 59, 0.14)"
+  fi
+  mkdir -p "$DIR"
+  cat << INIEOF > "$DIR/settings.ini"
+[Settings]
+gtk-theme-name=${GTK_THEME}
+gtk-icon-theme-name=Papirus-Dark
+gtk-font-name=Inter 10
+gtk-application-prefer-dark-theme=${DARK_FLAG}
+gtk-cursor-theme-name=Bibata-Modern-Classic
+gtk-cursor-theme-size=${CURSOR_PX}
+gtk-decoration-layout=:minimize,maximize,close
+INIEOF
+  cat << CSSEOF > "$DIR/gtk.css"
+headerbar, .titlebar {
+  background-color: ${TB_BG};
+  background-image: none;
+  color: ${TB_FG};
+  border-bottom: 1px solid ${TB_BORDER};
+  box-shadow: none;
+  min-height: ${TITLEBAR_HEIGHT}px;
+  padding: 0 10px;
+  font-family: "Inter", sans-serif;
+  font-weight: 500;
+}
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: ${TB_INACT};
+  color: alpha(${TB_FG}, 0.60);
+}
+headerbar button.titlebutton, .titlebar button.titlebutton,
+headerbar windowcontrols > button, .titlebar windowcontrols > button,
+windowcontrols > button {
+  min-width: ${GTK_INNER}px;
+  min-height: ${GTK_INNER}px;
+  padding: 0;
+  margin: 0 ${HALF_GAP}px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  font-size: 0;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
+headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
+headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
+windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+}
+headerbar button.titlebutton image, .titlebar button.titlebutton image,
+headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
+headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
+windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+}
+headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
+  background-color: ${MIN_COLOR};
+  border-color: rgba(165, 110, 0, 0.36);
+}
+headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
+  background-color: ${MIN_HOVER};
+  border-color: rgba(255, 240, 175, 0.90);
+}
+headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
+  background-color: ${MIN_ACTIVE};
+  border-color: rgba(120, 75, 0, 0.60);
+}
+headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
+  background-color: ${MAX_COLOR};
+  border-color: rgba(14, 120, 28, 0.36);
+}
+headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
+  background-color: ${MAX_HOVER};
+  border-color: rgba(170, 255, 184, 0.90);
+}
+headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
+  background-color: ${MAX_ACTIVE};
+  border-color: rgba(10, 88, 22, 0.60);
+}
+headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
+  background-color: ${CLOSE_COLOR};
+  border-color: rgba(178, 36, 30, 0.36);
+}
+headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
+  background-color: ${CLOSE_HOVER};
+  border-color: rgba(255, 195, 190, 0.90);
+}
+headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
+  background-color: ${CLOSE_ACTIVE};
+  border-color: rgba(120, 20, 16, 0.60);
+}
+headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
+windowcontrols:backdrop > button {
+  background-color: alpha(${TB_FG}, 0.22);
+  border-color: alpha(${TB_FG}, 0.12);
+  color: transparent;
+}
+headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
+  background-color: ${MIN_COLOR};
+}
+headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
+  background-color: ${MAX_COLOR};
+}
+headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
+  background-color: ${CLOSE_COLOR};
+}
+CSSEOF
+}
+
+sync_wayfire_deco() {
+  local WF="$1"
+  local MODE="$2"
+  [ -f "$WF" ] || return 0
+  local WF_ACT="0.082 0.106 0.141 1.0" WF_INACT="0.063 0.082 0.114 1.0"
+  if [ "$MODE" = "light" ]; then
+    WF_ACT="0.922 0.894 0.855 1.0"; WF_INACT="0.875 0.847 0.808 1.0"
+  fi
+  local TMP
+  TMP=$(mktemp "${WF}.XXXXXX")
+  awk -v wfa="$WF_ACT" -v wfi="$WF_INACT" -v th="$TITLEBAR_HEIGHT" -v tf="$TITLE_FONT" '
+    /^\[decoration\]/ { skip = 1; next }
+    /^\[/ { skip = 0; print; next }
+    skip { next }
+    { print }
+    END {
+      print ""
+      print "[decoration]"
+      print "active_color = " wfa
+      print "inactive_color = " wfi
+      print "border_size = 1"
+      print "title_height = " th
+      print "font = " tf
+      print "button_order = minimize maximize close"
+      print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id is \"foot\") | (app_id is \"Foot\")"
+    }
+  ' "$WF" > "$TMP"
+  mv -f "$TMP" "$WF"
+}
+
+sync_one_home() {
+  local H="$1"
+  local MODE="$OVERRIDE_MODE"
+  if [ -z "$MODE" ]; then
+    MODE="dark"
+    if [ -f "$H/.config/refraction/theme.json" ] && command -v jq >/dev/null 2>&1; then
+      MODE=$(jq -r '.mode // "dark"' "$H/.config/refraction/theme.json" 2>/dev/null || echo "dark")
+    fi
+  fi
+  write_gtk_dir "$H/.config/gtk-3.0" "$MODE"
+  write_gtk_dir "$H/.config/gtk-4.0" "$MODE"
+  sync_wayfire_deco "$H/.config/wayfire.ini" "$MODE"
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+  write_gtk_dir "/etc/gtk-3.0" "dark"
+  write_gtk_dir "/etc/gtk-4.0" "dark"
+  sync_one_home "/etc/skel"
+  while IFS=: read -r uname _ uid _ _ uhome _; do
+    [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+    sync_one_home "$uhome"
+    chown -R "$uname:$uname" "$uhome/.config/gtk-3.0" "$uhome/.config/gtk-4.0" 2>/dev/null || true
+    [ -f "$uhome/.config/wayfire.ini" ] && chown "$uname:$uname" "$uhome/.config/wayfire.ini" 2>/dev/null || true
+  done < /etc/passwd
+else
+  sync_one_home "$HOME"
+  MODE="$OVERRIDE_MODE"
+  if [ -z "$MODE" ] && [ -f "$HOME/.config/refraction/theme.json" ] && command -v jq >/dev/null 2>&1; then
+    MODE=$(jq -r '.mode // "dark"' "$HOME/.config/refraction/theme.json" 2>/dev/null || echo "dark")
+  fi
+  SCHEME="prefer-dark"
+  [ "${MODE:-dark}" = "light" ] && SCHEME="prefer-light"
+  gsettings set org.gnome.desktop.interface color-scheme "$SCHEME" 2>/dev/null || true
+  gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_PX" 2>/dev/null || true
+  gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
+fi
+SYNCEOF
+chmod 755 /usr/local/bin/refraction-sync-buttons
+
+# ==============================================================================
+# 2. Config-Driven Wayfire 0.9.0 Traffic-Light Decor Plugin (Atomic mv -f)
 # ==============================================================================
 if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-gnu/wayfire ]; then
-  echo "==> Atomically activating patched Wayfire 12px macOS traffic-light decoration plugin..."
+  echo "==> Atomically activating config-driven Wayfire traffic-light plugin..."
   dpkg-divert --package refraction-shell --add --rename \
     --divert /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.orig \
     /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so 2>/dev/null || true
@@ -125,7 +375,7 @@ if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-g
 fi
 
 # ==============================================================================
-# Native Liquid Glass Wi-Fi & Bluetooth + BlueZ Battery1 & Auto-Connect Config
+# 3. Native Liquid Glass Wi-Fi & Bluetooth + BlueZ Battery1 & Auto-Connect
 # ==============================================================================
 echo "==> Enabling BlueZ Battery1 reporting, auto-connect & native Liquid Glass Wi-Fi/BT..."
 mkdir -p /etc/bluetooth
@@ -175,9 +425,9 @@ EOF
 fi
 
 # ==============================================================================
-# Exact macOS HIG 12px (6px radius) Traffic Lights + 28px Titlebar Ratio Everywhere
+# 4. Cursor Lock, Theme Reloader, Browser Wrappers & Motion Curves
 # ==============================================================================
-echo "==> Locking ${CURSOR_PX}px cursor, uniform 12px (6px radius) macOS traffic lights & 28px bar ratio..."
+echo "==> Locking ${CURSOR_PX}px cursor, theme switcher & browser wrappers..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
 sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
@@ -205,7 +455,7 @@ if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
   glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
 fi
 
-# Live theme switcher synced to exact macOS 12px (6px radius) CSS & float RGBA Wayfire colors
+# Clean theme reloader (delegates all GTK/Wayfire button CSS to refraction-sync-buttons)
 cat << 'THEMEEOF' > /usr/local/bin/refraction-apply-theme
 #!/bin/bash
 set -euo pipefail
@@ -218,142 +468,7 @@ if [ -f "$WP" ]; then
   pkill -x swaybg 2>/dev/null || true
   nohup swaybg -i "$WP" -m fill >/dev/null 2>&1 &
 fi
-if [ "$MODE" = "light" ]; then
-  GTK_THEME="Adwaita"; DARK_FLAG=0; SCHEME="prefer-light"
-  TB_BG="#ebe4da"; TB_INACT="#dfd8ce"; TB_FG="#1e293b"; TB_BORDER="rgba(30, 41, 59, 0.14)"
-  WF_ACT="0.922 0.894 0.855 1.0"; WF_INACT="0.875 0.847 0.808 1.0"
-else
-  GTK_THEME="Adwaita-dark"; DARK_FLAG=1; SCHEME="prefer-dark"
-  TB_BG="#151b24"; TB_INACT="#10151d"; TB_FG="#e2e8f0"; TB_BORDER="rgba(240, 244, 248, 0.10)"
-  WF_ACT="0.082 0.106 0.141 1.0"; WF_INACT="0.063 0.082 0.114 1.0"
-fi
-for gtkver in gtk-3.0 gtk-4.0; do
-  mkdir -p "$HOME/.config/$gtkver"
-  cat << INIEOF > "$HOME/.config/$gtkver/settings.ini"
-[Settings]
-gtk-theme-name=${GTK_THEME}
-gtk-icon-theme-name=Papirus-Dark
-gtk-font-name=Inter 10
-gtk-application-prefer-dark-theme=${DARK_FLAG}
-gtk-cursor-theme-name=Bibata-Modern-Classic
-gtk-cursor-theme-size=16
-gtk-decoration-layout=:minimize,maximize,close
-INIEOF
-  cat << CSSEOF > "$HOME/.config/$gtkver/gtk.css"
-headerbar, .titlebar {
-  background-color: ${TB_BG};
-  background-image: none;
-  color: ${TB_FG};
-  border-bottom: 1px solid ${TB_BORDER};
-  box-shadow: none;
-  min-height: 28px;
-  padding: 0 10px;
-  font-family: "Inter", sans-serif;
-  font-weight: 500;
-}
-headerbar:backdrop, .titlebar:backdrop {
-  background-color: ${TB_INACT};
-  color: alpha(${TB_FG}, 0.60);
-}
-headerbar button.titlebutton, .titlebar button.titlebutton,
-headerbar windowcontrols > button, .titlebar windowcontrols > button,
-windowcontrols > button {
-  min-width: 10px;
-  min-height: 10px;
-  padding: 0;
-  margin: 0 4px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.22);
-  box-shadow: none;
-  outline: none;
-  background-image: none;
-  color: transparent;
-  font-size: 0;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-  transition: background-color 110ms ease, border-color 110ms ease;
-}
-headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
-headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
-headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
-windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
-  box-shadow: none;
-  outline: none;
-  background-image: none;
-  color: transparent;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-}
-headerbar button.titlebutton image, .titlebar button.titlebutton image,
-headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
-headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
-windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
-  opacity: 0;
-  min-width: 0;
-  min-height: 0;
-  color: transparent;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-}
-headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-  background-color: #febc2e;
-  border-color: rgba(165, 110, 0, 0.36);
-}
-headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-  background-color: #ffd966;
-  border-color: rgba(255, 240, 175, 0.90);
-}
-headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-  background-color: #c98a0e;
-  border-color: rgba(120, 75, 0, 0.60);
-}
-headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-  background-color: #28c840;
-  border-color: rgba(14, 120, 28, 0.36);
-}
-headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-  background-color: #52e86a;
-  border-color: rgba(170, 255, 184, 0.90);
-}
-headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-  background-color: #19942c;
-  border-color: rgba(10, 88, 22, 0.60);
-}
-headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-  background-color: #ff5f57;
-  border-color: rgba(178, 36, 30, 0.36);
-}
-headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-  background-color: #ff8882;
-  border-color: rgba(255, 195, 190, 0.90);
-}
-headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-  background-color: #cc362f;
-  border-color: rgba(120, 20, 16, 0.60);
-}
-headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
-windowcontrols:backdrop > button {
-  background-color: alpha(${TB_FG}, 0.22);
-  border-color: alpha(${TB_FG}, 0.12);
-  color: transparent;
-}
-headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-  background-color: #febc2e;
-}
-headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-  background-color: #28c840;
-}
-headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-  background-color: #ff5f57;
-}
-CSSEOF
-done
-if [ -f "$HOME/.config/wayfire.ini" ]; then
-  sed -i "s|^active_color = .*|active_color = ${WF_ACT}|; s|^inactive_color = .*|inactive_color = ${WF_INACT}|" "$HOME/.config/wayfire.ini"
-fi
-gsettings set org.gnome.desktop.interface color-scheme "$SCHEME" 2>/dev/null || true
-gsettings set org.gnome.desktop.interface cursor-size 16 2>/dev/null || true
-gsettings set org.gnome.desktop.wm.preferences button-layout ":minimize,maximize,close" 2>/dev/null || true
+/usr/local/bin/refraction-sync-buttons "$MODE"
 /usr/local/bin/refraction-start-nightlight >/dev/null 2>&1 &
 /usr/bin/refraction-ctl reload-theme 2>/dev/null || true
 THEMEEOF
@@ -372,7 +487,6 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
   fi
 fi
 
-# Patch Brave, Edge & PDF wrappers (16px cursor, Nice +5 / ionice isolation & WaylandWindowDecorations)
 patch_browser_wrapper() {
   local F="$1"
   local IS_BROWSER="${2:-1}"
@@ -410,7 +524,6 @@ patch_browser_wrapper /usr/local/bin/refraction-brave 1
 patch_browser_wrapper /usr/local/bin/refraction-edge 1
 patch_browser_wrapper /usr/local/bin/refraction-pdf 0
 
-# Rewrite refraction-gemini onto XWayland so Wayfire draws a solid 28px bar with 12px traffic lights
 cat << 'GEMEOF' > /usr/local/bin/refraction-gemini
 #!/bin/bash
 export XCURSOR_THEME=Bibata-Modern-Classic # refraction-cursor-lock
@@ -443,129 +556,6 @@ exit $RC
 GEMEOF
 sed -i "s/__CURSOR_PX__/${CURSOR_PX}/g" /usr/local/bin/refraction-gemini
 chmod 755 /usr/local/bin/refraction-gemini
-
-write_macos_gtk_css() {
-  local H="$1"
-  local MODE="dark"
-  if [ -f "$H/.config/refraction/theme.json" ] && command -v jq >/dev/null 2>&1; then
-    MODE=$(jq -r '.mode // "dark"' "$H/.config/refraction/theme.json" 2>/dev/null || echo "dark")
-  fi
-  local TB_BG="#151b24" TB_INACT="#10151d" TB_FG="#e2e8f0" TB_BORDER="rgba(240, 244, 248, 0.10)"
-  if [ "$MODE" = "light" ]; then
-    TB_BG="#ebe4da"; TB_INACT="#dfd8ce"; TB_FG="#1e293b"; TB_BORDER="rgba(30, 41, 59, 0.14)"
-  fi
-  for gtkver in gtk-3.0 gtk-4.0; do
-    mkdir -p "$H/.config/$gtkver"
-    cat << CSSEOF > "$H/.config/$gtkver/gtk.css"
-headerbar, .titlebar {
-  background-color: ${TB_BG};
-  background-image: none;
-  color: ${TB_FG};
-  border-bottom: 1px solid ${TB_BORDER};
-  box-shadow: none;
-  min-height: 28px;
-  padding: 0 10px;
-  font-family: "Inter", sans-serif;
-  font-weight: 500;
-}
-headerbar:backdrop, .titlebar:backdrop {
-  background-color: ${TB_INACT};
-  color: alpha(${TB_FG}, 0.60);
-}
-headerbar button.titlebutton, .titlebar button.titlebutton,
-headerbar windowcontrols > button, .titlebar windowcontrols > button,
-windowcontrols > button {
-  min-width: 10px;
-  min-height: 10px;
-  padding: 0;
-  margin: 0 4px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.22);
-  box-shadow: none;
-  outline: none;
-  background-image: none;
-  color: transparent;
-  font-size: 0;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-  transition: background-color 110ms ease, border-color 110ms ease;
-}
-headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
-headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
-headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
-windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
-  box-shadow: none;
-  outline: none;
-  background-image: none;
-  color: transparent;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-}
-headerbar button.titlebutton image, .titlebar button.titlebutton image,
-headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
-headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
-windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
-  opacity: 0;
-  min-width: 0;
-  min-height: 0;
-  color: transparent;
-  -gtk-icon-source: none;
-  -gtk-icon-shadow: none;
-}
-headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-  background-color: #febc2e;
-  border-color: rgba(165, 110, 0, 0.36);
-}
-headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-  background-color: #ffd966;
-  border-color: rgba(255, 240, 175, 0.90);
-}
-headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-  background-color: #c98a0e;
-  border-color: rgba(120, 75, 0, 0.60);
-}
-headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-  background-color: #28c840;
-  border-color: rgba(14, 120, 28, 0.36);
-}
-headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-  background-color: #52e86a;
-  border-color: rgba(170, 255, 184, 0.90);
-}
-headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-  background-color: #19942c;
-  border-color: rgba(10, 88, 22, 0.60);
-}
-headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-  background-color: #ff5f57;
-  border-color: rgba(178, 36, 30, 0.36);
-}
-headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-  background-color: #ff8882;
-  border-color: rgba(255, 195, 190, 0.90);
-}
-headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-  background-color: #cc362f;
-  border-color: rgba(120, 20, 16, 0.60);
-}
-headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
-windowcontrols:backdrop > button {
-  background-color: alpha(${TB_FG}, 0.22);
-  border-color: alpha(${TB_FG}, 0.12);
-  color: transparent;
-}
-headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-  background-color: #febc2e;
-}
-headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-  background-color: #28c840;
-}
-headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-  background-color: #ff5f57;
-}
-CSSEOF
-  done
-}
 
 sync_browser_and_pdf_chrome() {
   local H="$1"
@@ -611,20 +601,7 @@ sync_home_cursor_and_motion() {
   local H="$1"
   [ -d "$H" ] || return 0
   [ -f "$H/.bash_profile" ] && sed -i "s/export XCURSOR_SIZE=[0-9]\+/export XCURSOR_SIZE=${CURSOR_PX}/g" "$H/.bash_profile"
-  for gtkver in gtk-3.0 gtk-4.0; do
-    [ -f "$H/.config/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "$H/.config/$gtkver/settings.ini"
-  done
-  write_macos_gtk_css "$H"
   sync_browser_and_pdf_chrome "$H"
-
-  local MODE="dark"
-  if [ -f "$H/.config/refraction/theme.json" ] && command -v jq >/dev/null 2>&1; then
-    MODE=$(jq -r '.mode // "dark"' "$H/.config/refraction/theme.json" 2>/dev/null || echo "dark")
-  fi
-  local WF_ACT="0.082 0.106 0.141 1.0" WF_INACT="0.063 0.082 0.114 1.0"
-  if [ "$MODE" = "light" ]; then
-    WF_ACT="0.922 0.894 0.855 1.0"; WF_INACT="0.875 0.847 0.808 1.0"
-  fi
 
   mkdir -p "$H/.icons/default"
   printf '[Icon Theme]\nInherits=Bibata-Modern-Classic\n' > "$H/.icons/default/index.theme"
@@ -632,7 +609,7 @@ sync_home_cursor_and_motion() {
   if [ -f "$H/.config/wayfire.ini" ]; then
     local WF_TMP
     WF_TMP=$(mktemp "$H/.config/wayfire.ini.XXXXXX")
-    awk -v cpx="${CURSOR_PX}" -v wfa="${WF_ACT}" -v wfi="${WF_INACT}" '
+    awk -v cpx="${CURSOR_PX}" '
       function flush_missing(s) {
         if (s == "[input]") {
           if (!seen_cursor_size) print "cursor_size = " cpx
@@ -653,20 +630,12 @@ sync_home_cursor_and_motion() {
           if (!seen_sw_init) print "initial_animation = 130ms sigmoid"
         }
       }
-      /^\[decoration\]/ {
-        flush_missing(sec)
-        sec = "[decoration]"
-        skip_deco = 1
-        next
-      }
       /^\[/ {
-        if (!skip_deco) flush_missing(sec)
-        skip_deco = 0
+        flush_missing(sec)
         sec = $0
         print
         next
       }
-      skip_deco { next }
       sec == "[input]" && /^cursor_size[[:space:]]*=/ { print "cursor_size = " cpx; seen_cursor_size=1; next }
       sec == "[blur]" && /^kawase_degrade[[:space:]]*=/ { print "kawase_degrade = 4"; seen_kdegrade=1; next }
       sec == "[blur]" && /^kawase_iterations[[:space:]]*=/ { print "kawase_iterations = 1"; seen_kiter=1; next }
@@ -682,18 +651,7 @@ sync_home_cursor_and_motion() {
       sec == "[command]" && /^binding_taskview[[:space:]]*=/ { print "binding_taskview = <super> KEY_TAB | swipe up 3"; next }
       sec == "[command]" && /^binding_showdesk[[:space:]]*=/ { print "binding_showdesk = <super> KEY_D | swipe down 3"; next }
       { print }
-      END {
-        if (!skip_deco) flush_missing(sec)
-        print ""
-        print "[decoration]"
-        print "active_color = " wfa
-        print "inactive_color = " wfi
-        print "border_size = 1"
-        print "title_height = 28"
-        print "font = Inter 8.5"
-        print "button_order = minimize maximize close"
-        print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id is \"foot\") | (app_id is \"Foot\")"
-      }
+      END { flush_missing(sec) }
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
     mv -f "$WF_TMP" "$H/.config/wayfire.ini"
   fi
@@ -702,21 +660,12 @@ sync_home_cursor_and_motion() {
 
 sync_home_cursor_and_motion "/etc/skel"
 
-# Also sync /etc/gtk-3.0 and /etc/gtk-4.0 so 01-core-os.sh's old symbol CSS never leaks back
-for gtkver in gtk-3.0 gtk-4.0; do
-  mkdir -p "/etc/$gtkver"
-  [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
-  cp -f "/etc/skel/.config/$gtkver/gtk.css" "/etc/$gtkver/gtk.css"
-done
-
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
     sync_home_cursor_and_motion "$uhome"
     chown "$uname:$uname" "$uhome/.Xresources" "$uhome/.bash_profile" "$uhome/.config/wayfire.ini" 2>/dev/null || true
-    chown -R "$uname:$uname" \
-      "$uhome/.config/gtk-3.0" "$uhome/.config/gtk-4.0" "$uhome/.icons" \
-      "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.icons" "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
     [ -d "$uhome/.config/BraveSoftware" ] && chown -R "$uname:$uname" "$uhome/.config/BraveSoftware" 2>/dev/null || true
     [ -d "$uhome/.config/microsoft-edge" ] && chown -R "$uname:$uname" "$uhome/.config/microsoft-edge" 2>/dev/null || true
     [ -d "$uhome/.config/SumatraPDF" ] && chown -R "$uname:$uname" "$uhome/.config/SumatraPDF" 2>/dev/null || true
@@ -741,6 +690,9 @@ if [ "$MODE_FLAG" = "ota" ]; then
     fi
   done < /etc/passwd
 fi
+
+# Push /etc/refraction/window-buttons.conf across /etc, /etc/skel & all users in one pass
+/usr/local/bin/refraction-sync-buttons
 
 bash "$SCRIPT_DIR/02-hardware-adapt.sh"
 bash "$SCRIPT_DIR/03-boot-policy.sh"
