@@ -15,7 +15,6 @@ Window {
 
     property bool flyoutOpen: false
     property bool controlOpen: false
-
     signal toggleAudioFlyout()
     signal toggleControlCenter()
 
@@ -25,11 +24,12 @@ Window {
 
     readonly property bool hasActiveWin: Wayfire.activeWindow && Wayfire.activeWindow.id !== undefined && Wayfire.activeWindow.id >= 0
     readonly property bool wantShow: (!debouncedBlocked) || manualForceShow || islandHover.hovered || flyoutOpen || controlOpen || peeking
+
     readonly property color warnAmber: "#f5b838"
     readonly property color warnRed: "#f25252"
     readonly property color batColor: (!Telemetry.batteryCharging && Telemetry.batteryPercent <= 10)
-                                      ? warnRed
-                                      : ((!Telemetry.batteryCharging && Telemetry.batteryPercent <= 20) ? warnAmber : Theme.fg)
+        ? warnRed
+        : ((!Telemetry.batteryCharging && Telemetry.batteryPercent <= 20) ? warnAmber : Theme.fg)
 
     function resolveActiveIcon() {
         if (!hasActiveWin) return ""
@@ -174,7 +174,7 @@ Window {
                 anchors.centerIn: parent
                 spacing: 3
 
-                // Active App Icon + Clean Close Dot (No Yellow/Green circles, no symbols)
+                // Active App Icon + Uniform 12px (6px radius) macOS Close Dot
                 Row {
                     visible: win.hasActiveWin
                     height: 22
@@ -192,12 +192,12 @@ Window {
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 10; height: 10; radius: 5
-                        color: btnCloseMa.pressed ? "#d63d36" : (btnCloseMa.containsMouse ? "#ff817a" : "#ff5f57")
+                        width: 12; height: 12; radius: 6
+                        color: btnCloseMa.pressed ? "#cc362f" : (btnCloseMa.containsMouse ? "#ff8882" : "#ff5f57")
                         border.width: 1
-                        border.color: btnCloseMa.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.45) : Qt.rgba(0, 0, 0, 0.22)
-                        scale: btnCloseMa.pressed ? 0.84 : (btnCloseMa.containsMouse ? 1.18 : 1.0)
-                        Behavior on color { ColorAnimation { duration: 100 } }
+                        border.color: btnCloseMa.containsMouse ? Qt.rgba(1.0, 0.76, 0.75, 0.90) : Qt.rgba(0.70, 0.14, 0.12, 0.36)
+                        scale: btnCloseMa.pressed ? 0.88 : (btnCloseMa.containsMouse ? 1.10 : 1.0)
+                        Behavior on color { ColorAnimation { duration: 110 } }
                         Behavior on scale { SpringAnimation { spring: 6.4; damping: 0.46; epsilon: 0.002 } }
                         MouseArea {
                             id: btnCloseMa
@@ -223,8 +223,8 @@ Window {
                     width: mediaRow.implicitWidth + 14
                     radius: 11
                     color: mediaMa.containsMouse
-                           ? Theme.cardHover
-                           : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent")
+                        ? Theme.cardHover
+                        : (Telemetry.mediaPlaying ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent")
                     Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
@@ -246,6 +246,7 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
+
                     MouseArea {
                         id: mediaMa
                         anchors.fill: parent
@@ -264,16 +265,17 @@ Window {
                     width: 26
                     radius: 11
                     color: Telemetry.caffeine
-                           ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
-                           : (cafMa.containsMouse ? Theme.cardBg : "transparent")
+                        ? Qt.rgba(0.96, 0.72, 0.22, cafMa.containsMouse ? 0.28 : 0.18)
+                        : (cafMa.containsMouse ? Theme.cardBg : "transparent")
                     Behavior on color { ColorAnimation { duration: 130 } }
 
                     Image {
                         anchors.centerIn: parent
                         width: 13; height: 13
                         sourceSize: Qt.size(26, 26)
-                        source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.fg)
+                        source: "image://icon/coffee/" + Theme.hex(Telemetry.caffeine ? win.warnAmber : Theme.sub)
                     }
+
                     MouseArea {
                         id: cafMa
                         anchors.fill: parent
@@ -310,6 +312,7 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
+
                     MouseArea {
                         id: wifiMa
                         anchors.fill: parent
@@ -324,8 +327,8 @@ Window {
                     width: volRow.implicitWidth + 14
                     radius: 11
                     color: win.flyoutOpen
-                           ? Theme.cardHover
-                           : (volMa.containsMouse ? Theme.cardBg : "transparent")
+                        ? Theme.cardHover
+                        : (volMa.containsMouse ? Theme.cardBg : "transparent")
                     Behavior on color { ColorAnimation { duration: 130 } }
 
                     Row {
@@ -347,6 +350,7 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
+
                     MouseArea {
                         id: volMa
                         anchors.fill: parent
@@ -380,7 +384,7 @@ Window {
                             width: 14; height: 14
                             sourceSize: Qt.size(28, 28)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/" + (Telemetry.batteryCharging ? "battery-charging" : "battery") + "/" + Theme.hex(win.batColor)
+                            source: "image://icon/" + (Telemetry.batteryCharging ? "battery-charging" : "battery") + "/" + Theme.hex(Telemetry.batteryCharging ? Theme.accent : win.batColor)
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
@@ -391,6 +395,7 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
+
                     MouseArea {
                         id: batMa
                         anchors.fill: parent
@@ -423,7 +428,7 @@ Window {
                             width: 12; height: 12
                             sourceSize: Qt.size(24, 24)
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.fg)
+                            source: "image://icon/sliders/" + Theme.hex(win.controlOpen ? Theme.accent : Theme.sub)
                         }
                         Rectangle {
                             visible: Notifs.count > 0 && !Control.dnd
@@ -432,6 +437,7 @@ Window {
                             color: Theme.accent
                         }
                     }
+
                     MouseArea {
                         id: clkMa
                         anchors.fill: parent
