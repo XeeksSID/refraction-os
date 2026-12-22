@@ -3,7 +3,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS 3.0.3 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# Refraction OS 3.0.4 Master Orchestrator (Single Source of Truth: ISO + OTA)
 # ==============================================================================
 export OS_VER="3.0.4"
 export SHELL_DEB_VER="3.0.4"
@@ -12,13 +12,13 @@ export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 MODE_FLAG="iso"
 UNLOCK_BOOT="false"
-
 for arg in "$@"; do
   case "$arg" in
-    --mode=ota) MODE_FLAG="ota" ;;
-    --mode=iso) MODE_FLAG="iso" ;;
+    --mode=ota)    MODE_FLAG="ota" ;;
+    --mode=iso)    MODE_FLAG="iso" ;;
     --unlock-boot) UNLOCK_BOOT="true" ;;
   esac
 done
@@ -34,6 +34,7 @@ if [ -z "$USER_HOME" ] && [ -n "$USER_NAME" ]; then
 fi
 export USER_NAME USER_HOME
 
+# Keep BOOT_LOCKED=true on OTA so GRUB/Plymouth/initramfs stay untouched
 mkdir -p /etc/refraction /var/backups/refraction /usr/local/sbin
 MACHINE_CONF="/etc/refraction/machine.conf"
 if [ ! -f "$MACHINE_CONF" ] && [ "$MODE_FLAG" = "ota" ]; then
@@ -90,6 +91,19 @@ if [ "$MODE_FLAG" = "ota" ]; then
 fi
 
 bash "$SCRIPT_DIR/01-core-os.sh"
+
+# ==============================================================================
+# Patched Wayfire 0.9.0 Traffic-Light Decoration Plugin (Conflict-Free via dpkg-divert)
+# Gives SumatraPDF, VLC & Gemini always-colored 14px zero-symbol traffic lights
+# ==============================================================================
+if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-gnu/wayfire ]; then
+  echo "==> Activating patched Wayfire traffic-light decoration plugin..."
+  dpkg-divert --package refraction-shell --add --rename \
+    --divert /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.orig \
+    /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so 2>/dev/null || true
+  cp -f /usr/share/refraction/libdecoration.so /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so
+  chmod 644 /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so
+fi
 
 # ==============================================================================
 # Native Liquid Glass Wi-Fi & Bluetooth + BlueZ Battery1 & Auto-Connect Config
@@ -208,110 +222,110 @@ gtk-decoration-layout=:minimize,maximize,close
 INIEOF
   cat << CSSEOF > "$HOME/.config/$gtkver/gtk.css"
 headerbar, .titlebar {
-    background-color: ${TB_BG};
-    background-image: none;
-    color: ${TB_FG};
-    border-bottom: 1px solid ${TB_BORDER};
-    box-shadow: none;
-    min-height: 32px;
-    padding: 0 10px;
-    font-family: "Inter", sans-serif;
-    font-weight: 500;
+  background-color: ${TB_BG};
+  background-image: none;
+  color: ${TB_FG};
+  border-bottom: 1px solid ${TB_BORDER};
+  box-shadow: none;
+  min-height: 32px;
+  padding: 0 10px;
+  font-family: "Inter", sans-serif;
+  font-weight: 500;
 }
 headerbar:backdrop, .titlebar:backdrop {
-    background-color: ${TB_INACT};
-    color: alpha(${TB_FG}, 0.60);
+  background-color: ${TB_INACT};
+  color: alpha(${TB_FG}, 0.60);
 }
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-    min-width: 14px;
-    min-height: 14px;
-    padding: 0;
-    margin: 0 4px;
-    border-radius: 999px;
-    border: 1px solid rgba(0, 0, 0, 0.22);
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    font-size: 0;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
-    transition: background-color 110ms ease, border-color 110ms ease;
+  min-width: 14px;
+  min-height: 14px;
+  padding: 0;
+  margin: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  font-size: 0;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
 headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
 headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
 windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton image, .titlebar button.titlebutton image,
 headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
 headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
 windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
-    opacity: 0;
-    min-width: 0;
-    min-height: 0;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-    background-color: #febc2e;
-    border-color: rgba(165, 110, 0, 0.36);
+  background-color: #febc2e;
+  border-color: rgba(165, 110, 0, 0.36);
 }
 headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-    background-color: #ffd966;
-    border-color: rgba(255, 240, 175, 0.90);
+  background-color: #ffd966;
+  border-color: rgba(255, 240, 175, 0.90);
 }
 headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-    background-color: #c98a0e;
-    border-color: rgba(120, 75, 0, 0.60);
+  background-color: #c98a0e;
+  border-color: rgba(120, 75, 0, 0.60);
 }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-    background-color: #28c840;
-    border-color: rgba(14, 120, 28, 0.36);
+  background-color: #28c840;
+  border-color: rgba(14, 120, 28, 0.36);
 }
 headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-    background-color: #52e86a;
-    border-color: rgba(170, 255, 184, 0.90);
+  background-color: #52e86a;
+  border-color: rgba(170, 255, 184, 0.90);
 }
 headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-    background-color: #19942c;
-    border-color: rgba(10, 88, 22, 0.60);
+  background-color: #19942c;
+  border-color: rgba(10, 88, 22, 0.60);
 }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-    background-color: #ff5f57;
-    border-color: rgba(178, 36, 30, 0.36);
+  background-color: #ff5f57;
+  border-color: rgba(178, 36, 30, 0.36);
 }
 headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-    background-color: #ff8882;
-    border-color: rgba(255, 195, 190, 0.90);
+  background-color: #ff8882;
+  border-color: rgba(255, 195, 190, 0.90);
 }
 headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-    background-color: #cc362f;
-    border-color: rgba(120, 20, 16, 0.60);
+  background-color: #cc362f;
+  border-color: rgba(120, 20, 16, 0.60);
 }
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
 windowcontrols:backdrop > button {
-    background-color: alpha(${TB_FG}, 0.22);
-    border-color: alpha(${TB_FG}, 0.12);
-    color: transparent;
+  background-color: alpha(${TB_FG}, 0.22);
+  border-color: alpha(${TB_FG}, 0.12);
+  color: transparent;
 }
 headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-    background-color: #febc2e;
+  background-color: #febc2e;
 }
 headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-    background-color: #28c840;
+  background-color: #28c840;
 }
 headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-    background-color: #ff5f57;
+  background-color: #ff5f57;
 }
 CSSEOF
 done
@@ -332,13 +346,14 @@ if [ -f /usr/local/bin/refraction-session-start ]; then
     -e "s|^export XCURSOR_SIZE=.*|export XCURSOR_SIZE=${CURSOR_PX}|" \
     /usr/local/bin/refraction-session-start
   if ! grep -q 'gsettings set org.gnome.desktop.interface cursor-size' /usr/local/bin/refraction-session-start; then
-    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true; gsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true" \
+    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic' 2>/dev/null || true\ngsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true" \
       /usr/local/bin/refraction-session-start
   else
     sed -i "s/cursor-size [0-9]\+/cursor-size ${CURSOR_PX}/g" /usr/local/bin/refraction-session-start
   fi
 fi
 
+# Patch Brave, Edge & PDF wrappers (16px cursor, Nice +5 / ionice isolation & WaylandWindowDecorations)
 patch_browser_wrapper() {
   local F="$1"
   local IS_BROWSER="${2:-1}"
@@ -362,7 +377,7 @@ patch_browser_wrapper() {
       print "[ -f \"$HOME/.Xresources\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"$HOME/.Xresources\" >/dev/null 2>&1 || true # refraction-cursor-lock"
     }
     {
-      if (isb == "1" && $0 ~ /--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/ && $0 !~ /WaylandWindowDecorations/ && FILENAME !~ /refraction-edge/) {
+      if (isb == "1" && $0 ~ /--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/ && $0 !~ /WaylandWindowDecorations/) {
         sub(/--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/, "--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization,WaylandWindowDecorations")
       }
       print
@@ -376,36 +391,38 @@ patch_browser_wrapper /usr/local/bin/refraction-brave 1
 patch_browser_wrapper /usr/local/bin/refraction-edge 1
 patch_browser_wrapper /usr/local/bin/refraction-pdf 0
 
-cat << EOF > /usr/local/bin/refraction-gemini
+# Rewrite refraction-gemini onto XWayland so Wayfire draws a solid slim bar with patched traffic lights
+cat << 'GEMEOF' > /usr/local/bin/refraction-gemini
 #!/bin/bash
 export XCURSOR_THEME=Bibata-Modern-Classic # refraction-cursor-lock
-export XCURSOR_SIZE=${CURSOR_PX} # refraction-cursor-lock
-renice -n 5 \$\$ >/dev/null 2>&1 || true # refraction-prio-lock
-ionice -c 2 -n 6 -p \$\$ >/dev/null 2>&1 || true # refraction-prio-lock
-if [ -z "\${DISPLAY:-}" ]; then
-  XDISP=\$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
-  export DISPLAY="\${XDISP:-:0}"
+export XCURSOR_SIZE=__CURSOR_PX__ # refraction-cursor-lock
+renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock
+ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
 fi
-[ -f "\$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "\$HOME/.Xresources" >/dev/null 2>&1 || true
-CACHE_DIR="/dev/shm/refraction-cache-\$USER/gemini"
-mkdir -p "\$HOME/.local/share/refraction-gemini" "\$CACHE_DIR"
-chmod 700 "/dev/shm/refraction-cache-\$USER" 2>/dev/null || true
+[ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true # refraction-cursor-lock
+CACHE_DIR="/dev/shm/refraction-cache-$USER/gemini"
+mkdir -p "$HOME/.local/share/refraction-gemini" "$CACHE_DIR"
+chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
 GEMINI_CACHE=83886080
 [ -f /etc/refraction/mem-profile.env ] && source /etc/refraction/mem-profile.env
-/usr/bin/brave-browser \\
-  --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \\
-  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \\
-  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \\
-  --disk-cache-dir="\$CACHE_DIR" --disk-cache-size="\${GEMINI_CACHE}" \\
-  --user-data-dir="\$HOME/.local/share/refraction-gemini" \\
-  --app=https://gemini.google.com --class=refraction-gemini "\$@"
-RC=\$?
+/usr/bin/brave-browser \
+  --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \
+  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
+  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
+  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="${GEMINI_CACHE}" \
+  --user-data-dir="$HOME/.local/share/refraction-gemini" \
+  --app=https://gemini.google.com --class=refraction-gemini "$@"
+RC=$?
 sleep 1
-if ! pgrep -u "\$USER" -f "refraction-gemini" >/dev/null 2>&1; then
-  rm -rf "\$CACHE_DIR" 2>/dev/null || true
+if ! pgrep -u "$USER" -f "refraction-gemini" >/dev/null 2>&1; then
+  rm -rf "$CACHE_DIR" 2>/dev/null || true
 fi
-exit \$RC
-EOF
+exit $RC
+GEMEOF
+sed -i "s/__CURSOR_PX__/${CURSOR_PX}/g" /usr/local/bin/refraction-gemini
 chmod 755 /usr/local/bin/refraction-gemini
 
 for gtkver in gtk-3.0 gtk-4.0; do
@@ -426,110 +443,110 @@ write_macos_gtk_css() {
     mkdir -p "$H/.config/$gtkver"
     cat << CSSEOF > "$H/.config/$gtkver/gtk.css"
 headerbar, .titlebar {
-    background-color: ${TB_BG};
-    background-image: none;
-    color: ${TB_FG};
-    border-bottom: 1px solid ${TB_BORDER};
-    box-shadow: none;
-    min-height: 32px;
-    padding: 0 10px;
-    font-family: "Inter", sans-serif;
-    font-weight: 500;
+  background-color: ${TB_BG};
+  background-image: none;
+  color: ${TB_FG};
+  border-bottom: 1px solid ${TB_BORDER};
+  box-shadow: none;
+  min-height: 32px;
+  padding: 0 10px;
+  font-family: "Inter", sans-serif;
+  font-weight: 500;
 }
 headerbar:backdrop, .titlebar:backdrop {
-    background-color: ${TB_INACT};
-    color: alpha(${TB_FG}, 0.60);
+  background-color: ${TB_INACT};
+  color: alpha(${TB_FG}, 0.60);
 }
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-    min-width: 14px;
-    min-height: 14px;
-    padding: 0;
-    margin: 0 4px;
-    border-radius: 999px;
-    border: 1px solid rgba(0, 0, 0, 0.22);
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    font-size: 0;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
-    transition: background-color 110ms ease, border-color 110ms ease;
+  min-width: 14px;
+  min-height: 14px;
+  padding: 0;
+  margin: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  font-size: 0;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
 headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
 headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
 windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
-    box-shadow: none;
-    outline: none;
-    background-image: none;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton image, .titlebar button.titlebutton image,
 headerbar button.titlebutton:hover image, .titlebar button.titlebutton:hover image,
 headerbar button.titlebutton:active image, .titlebar button.titlebutton:active image,
 windowcontrols > button > image, windowcontrols > button:hover > image, windowcontrols > button:active > image {
-    opacity: 0;
-    min-width: 0;
-    min-height: 0;
-    color: transparent;
-    -gtk-icon-source: none;
-    -gtk-icon-shadow: none;
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+  color: transparent;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-    background-color: #febc2e;
-    border-color: rgba(165, 110, 0, 0.36);
+  background-color: #febc2e;
+  border-color: rgba(165, 110, 0, 0.36);
 }
 headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-    background-color: #ffd966;
-    border-color: rgba(255, 240, 175, 0.90);
+  background-color: #ffd966;
+  border-color: rgba(255, 240, 175, 0.90);
 }
 headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-    background-color: #c98a0e;
-    border-color: rgba(120, 75, 0, 0.60);
+  background-color: #c98a0e;
+  border-color: rgba(120, 75, 0, 0.60);
 }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-    background-color: #28c840;
-    border-color: rgba(14, 120, 28, 0.36);
+  background-color: #28c840;
+  border-color: rgba(14, 120, 28, 0.36);
 }
 headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-    background-color: #52e86a;
-    border-color: rgba(170, 255, 184, 0.90);
+  background-color: #52e86a;
+  border-color: rgba(170, 255, 184, 0.90);
 }
 headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-    background-color: #19942c;
-    border-color: rgba(10, 88, 22, 0.60);
+  background-color: #19942c;
+  border-color: rgba(10, 88, 22, 0.60);
 }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-    background-color: #ff5f57;
-    border-color: rgba(178, 36, 30, 0.36);
+  background-color: #ff5f57;
+  border-color: rgba(178, 36, 30, 0.36);
 }
 headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-    background-color: #ff8882;
-    border-color: rgba(255, 195, 190, 0.90);
+  background-color: #ff8882;
+  border-color: rgba(255, 195, 190, 0.90);
 }
 headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-    background-color: #cc362f;
-    border-color: rgba(120, 20, 16, 0.60);
+  background-color: #cc362f;
+  border-color: rgba(120, 20, 16, 0.60);
 }
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
 windowcontrols:backdrop > button {
-    background-color: alpha(${TB_FG}, 0.22);
-    border-color: alpha(${TB_FG}, 0.12);
-    color: transparent;
+  background-color: alpha(${TB_FG}, 0.22);
+  border-color: alpha(${TB_FG}, 0.12);
+  color: transparent;
 }
 headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-    background-color: #febc2e;
+  background-color: #febc2e;
 }
 headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-    background-color: #28c840;
+  background-color: #28c840;
 }
 headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-    background-color: #ff5f57;
+  background-color: #ff5f57;
 }
 CSSEOF
   done
@@ -538,7 +555,6 @@ CSSEOF
 sync_browser_and_pdf_chrome() {
   local H="$1"
   command -v jq >/dev/null 2>&1 || return 0
-
   local pref
   for pref in \
     "$H/.config/BraveSoftware/Brave-Browser/Default/Preferences" \
@@ -548,7 +564,7 @@ sync_browser_and_pdf_chrome() {
     [ -f "$pref" ] || continue
     local PTMP
     PTMP=$(mktemp "${pref}.XXXXXX")
-    if jq -c '.browser.custom_chrome_frame = true | .extensions.theme.system_theme = 1' "$pref" > "$PTMP" 2>/dev/null && [ -s "$PTMP" ]; then
+    if jq -c '.browser.custom_chrome_frame = true | .extensions.theme.system_theme = 1' "$pref" > "$PTMP" 2>/dev/null; then
       mv -f "$PTMP" "$pref"
     else
       rm -f "$PTMP"
@@ -562,17 +578,17 @@ sync_browser_and_pdf_chrome() {
   else
     local GTMP
     GTMP=$(mktemp "${GEM_PREF}.XXXXXX")
-    if jq -c '.browser.custom_chrome_frame = false | .extensions.theme.system_theme = 1' "$GEM_PREF" > "$GTMP" 2>/dev/null && [ -s "$GTMP" ]; then
+    if jq -c '.browser.custom_chrome_frame = false | .extensions.theme.system_theme = 1' "$GEM_PREF" > "$GTMP" 2>/dev/null; then
       mv -f "$GTMP" "$GEM_PREF"
     else
       rm -f "$GTMP"
     fi
   fi
 
-  # Reset SumatraPDF if it got stuck in fullscreen WindowState = 3
   local SUM_CFG="$H/.config/SumatraPDF/SumatraPDF-settings.txt"
   if [ -f "$SUM_CFG" ]; then
     sed -i 's/^WindowState[[:space:]]*=[[:space:]]*3/WindowState = 1/' "$SUM_CFG"
+    grep -q '^ShowCaption[[:space:]]*=' "$SUM_CFG" && sed -i 's/^ShowCaption[[:space:]]*=.*/ShowCaption = true/' "$SUM_CFG" || true
   fi
 }
 
@@ -590,7 +606,6 @@ sync_home_cursor_and_motion() {
   if [ -f "$H/.config/refraction/theme.json" ] && command -v jq >/dev/null 2>&1; then
     MODE=$(jq -r '.mode // "dark"' "$H/.config/refraction/theme.json" 2>/dev/null || echo "dark")
   fi
-  # Valid Wayfire float RGBA tuples (100% solid opaque; never #hex which wf-config treats as a comment)
   local WF_ACT="0.082 0.106 0.141 1.0" WF_INACT="0.063 0.082 0.114 1.0"
   if [ "$MODE" = "light" ]; then
     WF_ACT="0.922 0.894 0.855 1.0"; WF_INACT="0.875 0.847 0.808 1.0"
@@ -662,7 +677,7 @@ sync_home_cursor_and_motion() {
         print "title_height = 20"
         print "font = Inter 7.5"
         print "button_order = minimize maximize close"
-        print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id contains \"chromium\") | (app_id contains \"foot\")"
+        print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id is \"foot\") | (app_id is \"Foot\")"
       }
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
     mv -f "$WF_TMP" "$H/.config/wayfire.ini"
@@ -683,6 +698,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
     [ -d "$uhome/.config/BraveSoftware" ] && chown -R "$uname:$uname" "$uhome/.config/BraveSoftware" 2>/dev/null || true
     [ -d "$uhome/.config/microsoft-edge" ] && chown -R "$uname:$uname" "$uhome/.config/microsoft-edge" 2>/dev/null || true
     [ -d "$uhome/.config/SumatraPDF" ] && chown -R "$uname:$uname" "$uhome/.config/SumatraPDF" 2>/dev/null || true
+
     if [ -d "/run/user/$uid" ]; then
       LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
       su - "$uname" -c "
