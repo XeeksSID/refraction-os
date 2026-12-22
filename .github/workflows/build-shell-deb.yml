@@ -20,172 +20,229 @@ jobs:
 
       - name: "Compile C++20 Shell, Connectivity & Patched Wayfire Traffic-Light Decor (.deb)"
         run: |
-          mkdir -p dist
+          mkdir -p dist .ci-tmp
+          trap 'rm -rf .ci-tmp' EXIT
+
+          cat << 'PYEOF' > .ci-tmp/patch_wf_decor.py
+          import pathlib
+          import re
+          import sys
+
+          hdr_p = pathlib.Path("plugins/decor/deco-theme.hpp")
+          btn_hdr_p = pathlib.Path("plugins/decor/deco-button.hpp")
+          cpp_p = pathlib.Path("plugins/decor/deco-theme.cpp")
+
+          hdr = hdr_p.read_text(encoding="utf-8")
+          if btn_hdr_p.exists():
+              hdr += "\n" + btn_hdr_p.read_text(encoding="utf-8")
+          src = cpp_p.read_text(encoding="utf-8")
+
+          m = re.search(
+              r"cairo_surface_t\s*\*\s*(?:wf::decor::)?decoration_theme_t::get_button_surface\s*\(([^)]*)\)\s*(const)?\s*\{",
+              src,
+          )
+          if not m:
+              sys.stderr.write("ERROR: Could not locate decoration_theme_t::get_button_surface in deco-theme.cpp\n")
+              for line in src.splitlines():
+                  if "get_button_surface" in line:
+                      sys.stderr.write("  FOUND: " + line + "\n")
+              sys.exit(1)
+
+          params_raw = m.group(1)
+          params = [p.strip() for p in params_raw.split(",") if p.strip()]
+          btn_var = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", params[0])[-1] if len(params) >= 1 else "button"
+          state_var = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", params[1])[-1] if len(params) >= 2 else "state"
+
+          m_state = re.search(r"struct\s+button_state_t\s*\{([^}]*)\}", hdr)
+          state_body = m_state.group(1) if m_state else hdr
+          has_hover_progress = "hover_progress" in state_body
+          has_hover = (not has_hover_progress) and bool(re.search(r"\bhover\b", state_body))
+          has_state_width = bool(re.search(r"\bwidth\b", state_body))
+
+          if has_state_width:
+              w_expr = f"std::max(1, static_cast<int>(std::round({state_var}.width)))"
+              h_expr = f"std::max(1, static_cast<int>(std::round({state_var}.height)))"
+          elif len(params) >= 2 and ("double" in params[1] or "int" in params[1]):
+              w_expr = f"std::max(1, static_cast<int>(std::round({state_var})))"
+              h_expr = w_expr
+          else:
+              w_expr = "20"
+              h_expr = "20"
+
+          if has_hover_progress and has_state_width:
+              hover_expr = f"std::clamp(static_cast<double>({state_var}.hover_progress), 0.0, 1.0)"
+          elif has_hover and has_state_width:
+              hover_expr = f"std::clamp(static_cast<double>({state_var}.hover), 0.0, 1.0)"
+          else:
+              hover_expr = "0.0"
+
+          sig = src[m.start():m.end() - 1]
+          depth = 0
+          end = -1
+          for i in range(m.end() - 1, len(src)):
+              if src[i] == "{":
+                  depth += 1
+              elif src[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+
+          if end < 0:
+              sys.stderr.write("ERROR: Unbalanced braces in get_button_surface\n")
+              sys.exit(1)
+
+          new_fn = (
+              sig
+              + "{\n"
+              + f"    int w = {w_expr};\n"
+              + f"    int h = {h_expr};\n"
+              + "    cairo_surface_t *button_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);\n"
+              + "    cairo_t *cr = cairo_create(button_surface);\n"
+              + "    cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);\n"
+              + "    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);\n"
+              + "    cairo_paint(cr);\n"
+              + "    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);\n"
+              + "    double cx = w / 2.0;\n"
+              + "    double cy = h / 2.0;\n"
+              + "    double r = std::min(7.0, std::min(w, h) / 2.0 - 0.5);\n"
+              + "    if (r < 4.0) r = 4.0;\n"
+              + f"    double hp = {hover_expr};\n"
+              + "    double cr_r = 0.996, cr_g = 0.737, cr_b = 0.180;\n"
+              + "    double hr_r = 1.000, hr_g = 0.851, hr_b = 0.400;\n"
+              + "    double br_r = 0.647, br_g = 0.431, br_b = 0.000;\n"
+              + f"    if ({btn_var} == BUTTON_TOGGLE_MAXIMIZE)\n"
+              + "    {\n"
+              + "        cr_r = 0.157; cr_g = 0.784; cr_b = 0.251;\n"
+              + "        hr_r = 0.322; hr_g = 0.910; hr_b = 0.416;\n"
+              + "        br_r = 0.055; br_g = 0.471; br_b = 0.110;\n"
+              + "    }\n"
+              + f"    else if ({btn_var} == BUTTON_CLOSE)\n"
+              + "    {\n"
+              + "        cr_r = 1.000; cr_g = 0.373; cr_b = 0.341;\n"
+              + "        hr_r = 1.000; hr_g = 0.533; hr_b = 0.510;\n"
+              + "        br_r = 0.698; br_g = 0.141; br_b = 0.118;\n"
+              + "    }\n"
+              + "    double fr = cr_r + (hr_r - cr_r) * hp;\n"
+              + "    double fg = cr_g + (hr_g - cr_g) * hp;\n"
+              + "    double fb = cr_b + (hr_b - cr_b) * hp;\n"
+              + "    cairo_arc(cr, cx, cy, r - 0.5, 0, 2.0 * 3.14159265358979323846);\n"
+              + "    cairo_set_source_rgba(cr, fr, fg, fb, 1.0);\n"
+              + "    cairo_fill_preserve(cr);\n"
+              + "    cairo_set_line_width(cr, 1.0);\n"
+              + "    cairo_set_source_rgba(cr, br_r, br_g, br_b, 0.36 + 0.30 * hp);\n"
+              + "    cairo_stroke(cr);\n"
+              + "    cairo_destroy(cr);\n"
+              + "    return button_surface;\n"
+              + "}"
+          )
+
+          out = src[:m.start()] + new_fn + src[end:]
+          if "<algorithm>" not in out:
+              out = "#include <algorithm>\n" + out
+          if "<cmath>" not in out:
+              out = "#include <cmath>\n" + out
+          cpp_p.write_text(out, encoding="utf-8")
+          print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (btn={btn_var}, state={state_var}, hover={hover_expr})")
+          PYEOF
+
+          cat << 'SHEOF' > .ci-tmp/build_in_docker.sh
+          #!/bin/bash
+          set -euo pipefail
+          if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+            sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.sources
+          elif [ -f /etc/apt/sources.list ]; then
+            sed -i "s/^# *deb-src /deb-src /" /etc/apt/sources.list
+          fi
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build meson pkg-config dpkg-dev python3 ca-certificates \
+            qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-svg-dev \
+            liblayershellqtinterface-dev libpulse-dev libsystemd-dev
+
+          # 1. Compile C++20 Refraction Shell
+          cmake -S shell -B build-shell -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build-shell --parallel
+
+          STAGE="/tmp/refraction-shell-pkg"
+          rm -rf "$STAGE"
+          DESTDIR="$STAGE" cmake --install build-shell
+
+          # 2. Compile Native Liquid Glass Connectivity Suite
+          if [ -f connectivity/CMakeLists.txt ]; then
+            cmake -S connectivity -B build-connectivity -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr
+            cmake --build build-connectivity --parallel
+            DESTDIR="$STAGE" cmake --install build-connectivity
+          fi
+
+          # 3. Compile Patched Wayfire 0.9.0 libdecoration.so (Always-Colored 14px Traffic Lights)
+          apt-get build-dep -y --no-install-recommends wayfire
+          WF_WORK="/tmp/wf-decor-build"
+          rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
+          (
+            cd "$WF_WORK"
+            apt-get source wayfire
+            WF_SRC=$(find . -maxdepth 1 -type d -name "wayfire-*" | head -n 1)
+            cd "$WF_SRC"
+            python3 /workspace/.ci-tmp/patch_wf_decor.py
+            MESON_ARGS=(--prefix=/usr --buildtype=release)
+            if grep -q "option(.tests" meson_options.txt meson.options 2>/dev/null; then
+              MESON_ARGS+=(-Dtests=disabled)
+            fi
+            meson setup build-wf "${MESON_ARGS[@]}"
+            ninja -C build-wf plugins/decor/libdecoration.so
+            mkdir -p "$STAGE/usr/share/refraction"
+            cp -f build-wf/plugins/decor/libdecoration.so "$STAGE/usr/share/refraction/libdecoration.so"
+          )
+
+          mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
+          cat << EOF > "$STAGE/DEBIAN/control"
+          Package: refraction-shell
+          Version: ${PKG_VERSION}
+          Section: x11
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Refraction OS <refraction@local>
+          Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
+          Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
+           Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell,
+           native Liquid Glass Wi-Fi & Bluetooth flyouts, patched Wayfire traffic-light
+           decoration plugin, zero-fork PipeWire/D-Bus telemetry, and HDD warmer.
+          EOF
+
+          cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-shell.service"
+          [Unit]
+          Description=Refraction OS 3.0 Native C++20 GPU Shell
+          PartOf=graphical-session.target
+
+          [Service]
+          Type=notify
+          Nice=-5
+          Environment=QT_QPA_PLATFORM=wayland
+          Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+          Environment=QSG_RENDER_LOOP=threaded
+          ExecStart=/usr/bin/refraction-shell
+          Restart=on-failure
+          RestartSec=1
+          EOF
+
+          dpkg-deb --build --root-owner-group "$STAGE" "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
+          ls -lh dist/
+          dpkg-deb --contents "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
+          SHEOF
+
+          chmod +x .ci-tmp/build_in_docker.sh
           docker run --rm \
             -e DEBIAN_FRONTEND=noninteractive \
             -e PKG_VERSION="${{ inputs.version }}" \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             debian:trixie \
-            bash -euo pipefail -c '
-              sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.sources 2>/dev/null || true
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential cmake ninja-build meson pkg-config dpkg-dev python3 \
-                qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-svg-dev \
-                liblayershellqtinterface-dev libpulse-dev libsystemd-dev
-
-              # 1. Build Refraction Shell
-              cmake -S shell -B build-shell -G Ninja \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_INSTALL_PREFIX=/usr
-              cmake --build build-shell --parallel
-
-              STAGE="/tmp/refraction-shell-pkg"
-              rm -rf "$STAGE"
-              DESTDIR="$STAGE" cmake --install build-shell
-
-              # 2. Build Connectivity Suite
-              if [ -f connectivity/CMakeLists.txt ]; then
-                cmake -S connectivity -B build-connectivity -G Ninja \
-                  -DCMAKE_BUILD_TYPE=Release \
-                  -DCMAKE_INSTALL_PREFIX=/usr
-                cmake --build build-connectivity --parallel
-                DESTDIR="$STAGE" cmake --install build-connectivity
-              fi
-
-              # 3. Build Patched Wayfire 0.9.0 libdecoration.so (Always-Colored Zero-Symbol Traffic Lights)
-              apt-get build-dep -y --no-install-recommends wayfire
-              WF_WORK="/tmp/wf-decor-build"
-              rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
-              (
-                cd "$WF_WORK"
-                apt-get source wayfire
-                WF_SRC=$(find . -maxdepth 1 -type d -name "wayfire-*" | head -n 1)
-                cd "$WF_SRC"
-                python3 -c "
-import pathlib, re, sys
-p = pathlib.Path(\"plugins/decor/deco-button.cpp\")
-src = p.read_text(encoding=\"utf-8\")
-# Replace button_t::update_texture() with clean always-colored zero-symbol macOS traffic lights
-m = re.search(r\"void\s+button_t::update_texture\s*\([^)]*\)\s*\{\", src)
-if not m:
-    sys.stderr.write(\"ERROR: Could not locate button_t::update_texture in deco-button.cpp\\n\")
-    sys.exit(1)
-start = m.start()
-depth = 0
-end = -1
-for i in range(m.end() - 1, len(src)):
-    if src[i] == \"{\":
-        depth += 1
-    elif src[i] == \"}\":
-        depth -= 1
-        if depth == 0:
-            end = i + 1
-            break
-if end < 0:
-    sys.stderr.write(\"ERROR: Unbalanced braces in update_texture\\n\")
-    sys.exit(1)
-new_fn = \"\"\"void button_t::update_texture()
-{
-    decoration_theme_t::button_state_t state = {
-        .width = width,
-        .height = height,
-        .border = 1.0,
-        .hover_progress = hover.progress(),
-    };
-    auto surface = theme.get_button_surface(type, state);
-    if (surface)
-    {
-        cairo_t *cr = cairo_create(surface);
-        cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
-        cairo_paint(cr);
-        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-
-        double cx = width / 2.0;
-        double cy = height / 2.0;
-        double r = std::min(width, height) / 2.0 - 1.0;
-        if (r < 4.0) r = 4.0;
-        double hp = std::clamp(hover.progress(), 0.0, 1.0);
-
-        double cr_r = 0.996, cr_g = 0.737, cr_b = 0.180;
-        double hr_r = 1.000, hr_g = 0.851, hr_b = 0.400;
-        if (type == BUTTON_TOGGLE_MAXIMIZE)
-        {
-            cr_r = 0.157; cr_g = 0.784; cr_b = 0.251;
-            hr_r = 0.322; hr_g = 0.910; hr_b = 0.416;
-        }
-        else if (type == BUTTON_CLOSE)
-        {
-            cr_r = 1.000; cr_g = 0.373; cr_b = 0.341;
-            hr_r = 1.000; hr_g = 0.533; hr_b = 0.510;
-        }
-
-        double fr = cr_r + (hr_r - cr_r) * hp;
-        double fg = cr_g + (hr_g - cr_g) * hp;
-        double fb = cr_b + (hr_b - cr_b) * hp;
-
-        cairo_arc(cr, cx, cy, r, 0, 2 * M_PI);
-        cairo_set_source_rgba(cr, fr, fg, fb, 1.0);
-        cairo_fill_preserve(cr);
-        cairo_set_line_width(cr, 1.0);
-        cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.22);
-        cairo_stroke(cr);
-        cairo_destroy(cr);
-
-        button_texture.set_surface(surface);
-        cairo_surface_destroy(surface);
-    }
-}\"\"\"
-out = src[:start] + new_fn + src[end:]
-if \"<algorithm>\" not in out:
-    out = \"#include <algorithm>\\n\" + out
-if \"<cmath>\" not in out:
-    out = \"#include <cmath>\\n\" + out
-p.write_text(out, encoding=\"utf-8\")
-print(\"==> Patched plugins/decor/deco-button.cpp cleanly\")
-"
-                meson setup build-wf --prefix=/usr --buildtype=release -Dtests=disabled
-                ninja -C build-wf plugins/decor/libdecoration.so
-                mkdir -p "$STAGE/usr/share/refraction"
-                cp -f build-wf/plugins/decor/libdecoration.so "$STAGE/usr/share/refraction/libdecoration.so"
-              )
-
-              mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
-              printf "%s\n" \
-                "Package: refraction-shell" \
-                "Version: ${PKG_VERSION}" \
-                "Section: x11" \
-                "Priority: optional" \
-                "Architecture: amd64" \
-                "Maintainer: Refraction OS <refraction@local>" \
-                "Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0" \
-                "Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell" \
-                " Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell," \
-                " native Liquid Glass Wi-Fi & Bluetooth flyouts, patched Wayfire traffic-light" \
-                " decoration plugin, zero-fork PipeWire/D-Bus telemetry, and HDD warmer." \
-                > "$STAGE/DEBIAN/control"
-
-              printf "%s\n" \
-                "[Unit]" \
-                "Description=Refraction OS 3.0 Native C++20 GPU Shell" \
-                "PartOf=graphical-session.target" \
-                "" \
-                "[Service]" \
-                "Type=notify" \
-                "Nice=-5" \
-                "Environment=QT_QPA_PLATFORM=wayland" \
-                "Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell" \
-                "Environment=QSG_RENDER_LOOP=threaded" \
-                "ExecStart=/usr/bin/refraction-shell" \
-                "Restart=on-failure" \
-                "RestartSec=1" \
-                > "$STAGE/etc/systemd/user/refraction-shell.service"
-
-              dpkg-deb --build --root-owner-group "$STAGE" "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
-              ls -lh dist/
-              dpkg-deb --contents "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
-            '
+            bash /workspace/.ci-tmp/build_in_docker.sh
 
       - name: Publish .deb to GitHub Releases
         uses: softprops/action-gh-release@v2
