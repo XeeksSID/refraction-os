@@ -1,10 +1,10 @@
 {
-  "version": "3.0.5",
-  "title": "Refraction OS 3.0.5 (Beta) — Uniform macOS 12px (6px Radius) Traffic Lights & 28px Bar Ratio",
+  "version": "3.0.6",
+  "title": "Refraction OS 3.0.6 (Beta) — Single-File OS-Wide Traffic Lights (window-buttons.conf)",
   "requires_reboot": true,
   "changelog": [
-    "Locked traffic-light circles to Apple macOS HIG 6.0px radius (12px outer diameter) across Brave, Edge, GTK3/4 apps, Top Island & Wayfire (SumatraPDF, VLC, Gemini)",
-    "Aligned titlebar height to 28px across GTK headerbars, Wayfire [decoration] & Top Dynamic Island for an exact 12/28 (42.9%) macOS ratio",
-    "Unified 8px edge-to-edge button spacing with zero symbols and zero hover boxes"
+    "Added single source of truth (/etc/refraction/window-buttons.conf) + refraction-sync-buttons generator for all window buttons & titlebars",
+    "Patched Wayfire libdecoration.so to read /etc/refraction/window-buttons.conf live at runtime — tweak size/colors across VLC, SumatraPDF & Gemini without rebuilding .deb",
+    "Removed duplicate hardcoded CSS from ControlBackend & refraction-apply-theme so Dark/Light switches stay 100% uniform across Brave, Edge, Files, Studio, VLC, SumatraPDF & Gemini"
   ]
 }
