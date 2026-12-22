@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 3.0.5)"
+        description: "Debian package version (e.g. 3.0.6)"
         required: true
-        default: "3.0.5"
+        default: "3.0.6"
 
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: "Compile C++20 Shell, Connectivity & Patched Wayfire Traffic-Light Decor (.deb)"
+      - name: "Compile C++20 Shell, Connectivity & Config-Driven Wayfire Decor (.deb)"
         run: |
           mkdir -p dist .ci-tmp
           trap 'rm -rf .ci-tmp' EXIT
@@ -43,9 +43,6 @@ jobs:
           )
           if not m:
               sys.stderr.write("ERROR: Could not locate decoration_theme_t::get_button_surface in deco-theme.cpp\n")
-              for line in src.splitlines():
-                  if "get_button_surface" in line:
-                      sys.stderr.write("  FOUND: " + line + "\n")
               sys.exit(1)
 
           params_raw = m.group(1)
@@ -97,6 +94,45 @@ jobs:
           new_fn = (
               sig
               + "{\n"
+              + "    struct RefBtnCfg {\n"
+              + "        time_t mtime = -1;\n"
+              + "        double diameter = 12.0;\n"
+              + "        double min_c[3] = {0.996, 0.737, 0.180}, min_h[3] = {1.000, 0.851, 0.400};\n"
+              + "        double max_c[3] = {0.157, 0.784, 0.251}, max_h[3] = {0.322, 0.910, 0.416};\n"
+              + "        double cls_c[3] = {1.000, 0.373, 0.341}, cls_h[3] = {1.000, 0.533, 0.510};\n"
+              + "    };\n"
+              + "    static RefBtnCfg cfg;\n"
+              + "    auto parse_hex = [](const std::string &hex, double out[3]) {\n"
+              + "        std::string s = hex;\n"
+              + "        if (!s.empty() && s[0] == '#') s.erase(0, 1);\n"
+              + "        if (s.size() >= 6) {\n"
+              + "            unsigned long v = std::strtoul(s.substr(0, 6).c_str(), nullptr, 16);\n"
+              + "            out[0] = ((v >> 16) & 0xFF) / 255.0;\n"
+              + "            out[1] = ((v >> 8) & 0xFF) / 255.0;\n"
+              + "            out[2] = (v & 0xFF) / 255.0;\n"
+              + "        }\n"
+              + "    };\n"
+              + "    struct stat st{};\n"
+              + "    if (stat(\"/etc/refraction/window-buttons.conf\", &st) == 0 && st.st_mtime != cfg.mtime) {\n"
+              + "        cfg.mtime = st.st_mtime;\n"
+              + "        std::ifstream f(\"/etc/refraction/window-buttons.conf\");\n"
+              + "        std::string line;\n"
+              + "        while (std::getline(f, line)) {\n"
+              + "            auto pos = line.find('=');\n"
+              + "            if (pos == std::string::npos || line[0] == '#') continue;\n"
+              + "            std::string k = line.substr(0, pos);\n"
+              + "            std::string v = line.substr(pos + 1);\n"
+              + "            while (!v.empty() && (v.front() == ' ' || v.front() == '\"' || v.front() == '\\'')) v.erase(0, 1);\n"
+              + "            while (!v.empty() && (v.back() == ' ' || v.back() == '\\r' || v.back() == '\"' || v.back() == '\\'')) v.pop_back();\n"
+              + "            if (k == \"BUTTON_DIAMETER\") cfg.diameter = std::clamp(std::atof(v.c_str()), 8.0, 22.0);\n"
+              + "            else if (k == \"MIN_COLOR\") parse_hex(v, cfg.min_c);\n"
+              + "            else if (k == \"MIN_HOVER\") parse_hex(v, cfg.min_h);\n"
+              + "            else if (k == \"MAX_COLOR\") parse_hex(v, cfg.max_c);\n"
+              + "            else if (k == \"MAX_HOVER\") parse_hex(v, cfg.max_h);\n"
+              + "            else if (k == \"CLOSE_COLOR\") parse_hex(v, cfg.cls_c);\n"
+              + "            else if (k == \"CLOSE_HOVER\") parse_hex(v, cfg.cls_h);\n"
+              + "        }\n"
+              + "    }\n"
               + f"    int w = {w_expr};\n"
               + f"    int h = {h_expr};\n"
               + "    cairo_surface_t *button_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);\n"
@@ -107,33 +143,21 @@ jobs:
               + "    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);\n"
               + "    double cx = w / 2.0;\n"
               + "    double cy = h / 2.0;\n"
-              + "    // Exact macOS HIG circle: 6.0px outer radius (12.0px diameter = 5.5px arc + 0.5px half-stroke)\n"
-              + "    double r = std::min(6.0, std::min(w, h) / 2.0);\n"
+              + "    double r = std::min(cfg.diameter / 2.0, std::min(w, h) / 2.0);\n"
               + "    if (r < 4.0) r = 4.0;\n"
               + f"    double hp = {hover_expr};\n"
-              + "    double cr_r = 0.996, cr_g = 0.737, cr_b = 0.180;\n"
-              + "    double hr_r = 1.000, hr_g = 0.851, hr_b = 0.400;\n"
-              + "    double br_r = 0.647, br_g = 0.431, br_b = 0.000;\n"
-              + f"    if ({btn_var} == {enum_prefix}BUTTON_TOGGLE_MAXIMIZE)\n"
-              + "    {\n"
-              + "        cr_r = 0.157; cr_g = 0.784; cr_b = 0.251;\n"
-              + "        hr_r = 0.322; hr_g = 0.910; hr_b = 0.416;\n"
-              + "        br_r = 0.055; br_g = 0.471; br_b = 0.110;\n"
-              + "    }\n"
-              + f"    else if ({btn_var} == {enum_prefix}BUTTON_CLOSE)\n"
-              + "    {\n"
-              + "        cr_r = 1.000; cr_g = 0.373; cr_b = 0.341;\n"
-              + "        hr_r = 1.000; hr_g = 0.533; hr_b = 0.510;\n"
-              + "        br_r = 0.698; br_g = 0.141; br_b = 0.118;\n"
-              + "    }\n"
-              + "    double fr = cr_r + (hr_r - cr_r) * hp;\n"
-              + "    double fg = cr_g + (hr_g - cr_g) * hp;\n"
-              + "    double fb = cr_b + (hr_b - cr_b) * hp;\n"
+              + "    const double *base = cfg.min_c;\n"
+              + "    const double *hov = cfg.min_h;\n"
+              + f"    if ({btn_var} == {enum_prefix}BUTTON_TOGGLE_MAXIMIZE) {{ base = cfg.max_c; hov = cfg.max_h; }}\n"
+              + f"    else if ({btn_var} == {enum_prefix}BUTTON_CLOSE) {{ base = cfg.cls_c; hov = cfg.cls_h; }}\n"
+              + "    double fr = base[0] + (hov[0] - base[0]) * hp;\n"
+              + "    double fg = base[1] + (hov[1] - base[1]) * hp;\n"
+              + "    double fb = base[2] + (hov[2] - base[2]) * hp;\n"
               + "    cairo_arc(cr, cx, cy, r - 0.5, 0, 2.0 * 3.14159265358979323846);\n"
               + "    cairo_set_source_rgba(cr, fr, fg, fb, 1.0);\n"
               + "    cairo_fill_preserve(cr);\n"
               + "    cairo_set_line_width(cr, 1.0);\n"
-              + "    cairo_set_source_rgba(cr, br_r, br_g, br_b, 0.36 + 0.30 * hp);\n"
+              + "    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.22 + 0.14 * hp);\n"
               + "    cairo_stroke(cr);\n"
               + "    cairo_destroy(cr);\n"
               + "    return button_surface;\n"
@@ -141,12 +165,11 @@ jobs:
           )
 
           out = src[:m.start()] + new_fn + src[end:]
-          if "<algorithm>" not in out:
-              out = "#include <algorithm>\n" + out
-          if "<cmath>" not in out:
-              out = "#include <cmath>\n" + out
+          for inc in ("<algorithm>", "<cmath>", "<cstdlib>", "<fstream>", "<string>", "<sys/stat.h>"):
+              if inc not in out:
+                  out = f"#include {inc}\n" + out
           cpp_p.write_text(out, encoding="utf-8")
-          print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (6.0px radius / 12.0px diameter, btn={btn_var})")
+          print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (live /etc/refraction/window-buttons.conf reader)")
           PYEOF
 
           cat << 'SHEOF' > .ci-tmp/build_in_docker.sh
@@ -182,7 +205,7 @@ jobs:
             DESTDIR="$STAGE" cmake --install build-connectivity
           fi
 
-          # 3. Compile Patched Wayfire 0.9.0 libdecoration.so via Official Debian Build Rules
+          # 3. Compile Config-Driven Wayfire 0.9.0 libdecoration.so via Official Debian Build Rules
           apt-get build-dep -y wayfire
           WF_WORK="/tmp/wf-decor-build"
           rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
@@ -200,7 +223,7 @@ jobs:
             fi
             mkdir -p "$STAGE/usr/share/refraction"
             cp -f "$DECOR_SO" "$STAGE/usr/share/refraction/libdecoration.so"
-            echo "==> Packaged patched Wayfire decor plugin from: $DECOR_SO"
+            echo "==> Packaged config-driven Wayfire decor plugin from: $DECOR_SO"
           )
 
           mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
@@ -214,8 +237,8 @@ jobs:
           Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
           Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
            Single-process, VSync-locked Qt6 Quick + LayerShellQt desktop shell,
-           native Liquid Glass Wi-Fi & Bluetooth flyouts, patched Wayfire traffic-light
-           decoration plugin, zero-fork PipeWire/D-Bus telemetry, and HDD warmer.
+           native Liquid Glass Wi-Fi & Bluetooth flyouts, config-driven Wayfire
+           traffic-light decoration plugin, zero-fork telemetry, and HDD warmer.
           EOF
 
           cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-shell.service"
@@ -253,5 +276,5 @@ jobs:
         with:
           tag_name: "shell-v${{ inputs.version }}-b${{ github.run_number }}"
           name: "Refraction Shell C++ v${{ inputs.version }} (#${{ github.run_number }})"
-          body: "Compiled native C++20 Refraction Shell + Connectivity + Patched Wayfire 12px Traffic-Light Decor for Debian 13 (Trixie) amd64."
+          body: "Compiled native C++20 Refraction Shell + Connectivity + Config-Driven Wayfire Traffic-Light Decor for Debian 13 (Trixie) amd64."
           files: dist/*.deb
