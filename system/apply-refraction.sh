@@ -53,56 +53,75 @@ export CHANNEL BOOT_LOCKED MACHINE_CONF
 
 echo "=== [Refraction OS v${OS_VER}] Unified Apply (mode=${MODE_FLAG}, channel=${CHANNEL}, boot_locked=${BOOT_LOCKED}) ==="
 
+# Crash-safe rollback helper (restores last-good.tar.gz or a specific versioned snapshot path)
 cat << 'EOF' > /usr/local/sbin/refraction-rollback
 #!/bin/bash
 set -euo pipefail
-SNAP="/var/backups/refraction/last-good.tar.gz"
+SNAP="${1:-/var/backups/refraction/last-good.tar.gz}"
 if [ ! -f "$SNAP" ]; then
   echo "No rollback snapshot found at $SNAP"
+  ls -lh /var/backups/refraction/*.tar.gz 2>/dev/null || true
   exit 1
 fi
-echo "==> Restoring last known-good Refraction OS config snapshot..."
+echo "==> Restoring Refraction OS snapshot: $SNAP"
 tar -xzf "$SNAP" -C /
+rm -f /var/backups/refraction/.update-in-progress
 systemctl daemon-reload 2>/dev/null || true
 echo "==> Rollback complete. Reboot to apply restored configs."
 EOF
 chmod 755 /usr/local/sbin/refraction-rollback
 
+IN_PROGRESS="/var/backups/refraction/.update-in-progress"
 if [ "$MODE_FLAG" = "ota" ]; then
-  BACKUP_ITEMS=()
-  for p in \
-    /etc/skel/.config \
-    /etc/systemd/user \
-    /etc/refraction/version \
-    /usr/local/bin \
-    /usr/local/lib/refraction/refraction-studio.py; do
-    [ -e "$p" ] && BACKUP_ITEMS+=("${p#/}")
-  done
-  if [ -n "$USER_HOME" ] && [ -d "$USER_HOME/.config" ]; then
-    for up in wayfire.ini gtk-3.0 gtk-4.0; do
-      [ -e "$USER_HOME/.config/$up" ] && BACKUP_ITEMS+=("${USER_HOME#/}/.config/$up")
+  if [ -f "$IN_PROGRESS" ]; then
+    echo "==> Previous update did not finish; preserving existing last-good.tar.gz backup!"
+  else
+    BACKUP_ITEMS=()
+    for p in \
+      /etc/skel/.config \
+      /etc/gtk-3.0 \
+      /etc/gtk-4.0 \
+      /etc/systemd/user \
+      /etc/refraction/version \
+      /usr/local/bin \
+      /usr/local/lib/refraction/refraction-studio.py \
+      /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so; do
+      [ -e "$p" ] && BACKUP_ITEMS+=("${p#/}")
     done
-    [ -f "$USER_HOME/.bash_profile" ] && BACKUP_ITEMS+=("${USER_HOME#/}/.bash_profile")
+    if [ -n "$USER_HOME" ] && [ -d "$USER_HOME/.config" ]; then
+      for up in wayfire.ini gtk-3.0 gtk-4.0; do
+        [ -e "$USER_HOME/.config/$up" ] && BACKUP_ITEMS+=("${USER_HOME#/}/.config/$up")
+      done
+      [ -f "$USER_HOME/.bash_profile" ] && BACKUP_ITEMS+=("${USER_HOME#/}/.bash_profile")
+    fi
+    if [ "${#BACKUP_ITEMS[@]}" -gt 0 ]; then
+      PREV_VER=$(cat /etc/refraction/version 2>/dev/null | tr -cd '0-9A-Za-z._-' || echo "unknown")
+      STAMP=$(date +%Y%m%d-%H%M%S)
+      SNAP_FILE="/var/backups/refraction/backup-v${PREV_VER}-${STAMP}.tar.gz"
+      tar -czf "$SNAP_FILE" -C / "${BACKUP_ITEMS[@]}" 2>/dev/null || true
+      cp -f "$SNAP_FILE" /var/backups/refraction/last-good.tar.gz
+      # Keep the 5 most recent versioned backups
+      ls -1t /var/backups/refraction/backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+      echo "==> Saved versioned backup: $SNAP_FILE (also linked to last-good.tar.gz)"
+    fi
   fi
-  if [ "${#BACKUP_ITEMS[@]}" -gt 0 ]; then
-    tar -czf /var/backups/refraction/last-good.tar.gz -C / "${BACKUP_ITEMS[@]}" 2>/dev/null || true
-    echo "==> Saved rollback snapshot to /var/backups/refraction/last-good.tar.gz"
-  fi
+  touch "$IN_PROGRESS"
 fi
 
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# Patched Wayfire 0.9.0 Traffic-Light Decoration Plugin (Conflict-Free via dpkg-divert)
+# Patched Wayfire 0.9.0 Traffic-Light Decoration Plugin (Atomic mv -f: Zero SIGBUS)
 # Gives SumatraPDF, VLC & Gemini exact 12px (6px radius) macOS traffic lights
 # ==============================================================================
 if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-gnu/wayfire ]; then
-  echo "==> Activating patched Wayfire 12px macOS traffic-light decoration plugin..."
+  echo "==> Atomically activating patched Wayfire 12px macOS traffic-light decoration plugin..."
   dpkg-divert --package refraction-shell --add --rename \
     --divert /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.orig \
     /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so 2>/dev/null || true
-  cp -f /usr/share/refraction/libdecoration.so /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so
-  chmod 644 /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so
+  cp -f /usr/share/refraction/libdecoration.so /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.refraction-new
+  chmod 644 /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.refraction-new
+  mv -f /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so.refraction-new /usr/lib/x86_64-linux-gnu/wayfire/libdecoration.so
 fi
 
 # ==============================================================================
@@ -425,10 +444,6 @@ GEMEOF
 sed -i "s/__CURSOR_PX__/${CURSOR_PX}/g" /usr/local/bin/refraction-gemini
 chmod 755 /usr/local/bin/refraction-gemini
 
-for gtkver in gtk-3.0 gtk-4.0; do
-  [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
-done
-
 write_macos_gtk_css() {
   local H="$1"
   local MODE="dark"
@@ -687,6 +702,13 @@ sync_home_cursor_and_motion() {
 
 sync_home_cursor_and_motion "/etc/skel"
 
+# Also sync /etc/gtk-3.0 and /etc/gtk-4.0 so 01-core-os.sh's old symbol CSS never leaks back
+for gtkver in gtk-3.0 gtk-4.0; do
+  mkdir -p "/etc/$gtkver"
+  [ -f "/etc/$gtkver/settings.ini" ] && sed -i "s/^gtk-cursor-theme-size=.*/gtk-cursor-theme-size=${CURSOR_PX}/" "/etc/$gtkver/settings.ini"
+  cp -f "/etc/skel/.config/$gtkver/gtk.css" "/etc/$gtkver/gtk.css"
+done
+
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
@@ -724,4 +746,5 @@ bash "$SCRIPT_DIR/02-hardware-adapt.sh"
 bash "$SCRIPT_DIR/03-boot-policy.sh"
 
 echo "${OS_VER}" > /etc/refraction/version
+rm -f "$IN_PROGRESS"
 echo "=== [Refraction OS v${OS_VER}] All 3 layers applied cleanly ==="
