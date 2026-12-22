@@ -8,13 +8,15 @@ lb clean --purge || true
 rm -f config/binary config/bootstrap config/chroot config/common config/source
 mkdir -p dist config/includes.chroot/usr/local/lib/refraction/system
 
-echo "=== Injecting Modular Single Source of Truth (system/*.sh) ==="
+echo "=== Injecting Modular Single Source of Truth (system/*) ==="
 cp system/apply-refraction.sh \
    system/01-core-os.sh \
    system/02-hardware-adapt.sh \
    system/03-boot-policy.sh \
+   system/window-buttons.conf \
    config/includes.chroot/usr/local/lib/refraction/system/
 chmod 755 config/includes.chroot/usr/local/lib/refraction/system/*.sh
+chmod 644 config/includes.chroot/usr/local/lib/refraction/system/window-buttons.conf
 
 echo "=== Configuring Refraction OS v${ISO_VER} (Debian 13 Trixie) ==="
 lb config \
@@ -27,7 +29,7 @@ lb config \
   --iso-application "Refraction OS ${ISO_VER}" \
   --iso-publisher "Refraction OS Project" \
   --iso-volume "REFRACTION_OS_3" \
-  --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata keyboard-layouts=us username=refraction hostname=refraction-os"
+  --bootappend-live "boot=live components quiet splash loglevel=0 locales=en_IN.UTF-8 timezone=Asia/Kolkata keyboard-layouts=us hostname=refraction-os username=refraction"
 
 echo "=== Building ISO ==="
 lb build
