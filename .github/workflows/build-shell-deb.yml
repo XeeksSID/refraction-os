@@ -92,6 +92,8 @@ jobs:
               sys.stderr.write("ERROR: Unbalanced braces in get_button_surface\n")
               sys.exit(1)
 
+          enum_prefix = "button_type_t::" if "enum class button_type_t" in hdr else ""
+
           new_fn = (
               sig
               + "{\n"
@@ -111,13 +113,13 @@ jobs:
               + "    double cr_r = 0.996, cr_g = 0.737, cr_b = 0.180;\n"
               + "    double hr_r = 1.000, hr_g = 0.851, hr_b = 0.400;\n"
               + "    double br_r = 0.647, br_g = 0.431, br_b = 0.000;\n"
-              + f"    if ({btn_var} == BUTTON_TOGGLE_MAXIMIZE)\n"
+              + f"    if ({btn_var} == {enum_prefix}BUTTON_TOGGLE_MAXIMIZE)\n"
               + "    {\n"
               + "        cr_r = 0.157; cr_g = 0.784; cr_b = 0.251;\n"
               + "        hr_r = 0.322; hr_g = 0.910; hr_b = 0.416;\n"
               + "        br_r = 0.055; br_g = 0.471; br_b = 0.110;\n"
               + "    }\n"
-              + f"    else if ({btn_var} == BUTTON_CLOSE)\n"
+              + f"    else if ({btn_var} == {enum_prefix}BUTTON_CLOSE)\n"
               + "    {\n"
               + "        cr_r = 1.000; cr_g = 0.373; cr_b = 0.341;\n"
               + "        hr_r = 1.000; hr_g = 0.533; hr_b = 0.510;\n"
@@ -179,8 +181,8 @@ jobs:
             DESTDIR="$STAGE" cmake --install build-connectivity
           fi
 
-          # 3. Compile Patched Wayfire 0.9.0 libdecoration.so (Always-Colored 14px Traffic Lights)
-          apt-get build-dep -y --no-install-recommends wayfire
+          # 3. Compile Patched Wayfire 0.9.0 libdecoration.so via Official Debian Build Rules
+          apt-get build-dep -y wayfire
           WF_WORK="/tmp/wf-decor-build"
           rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
           (
@@ -189,14 +191,15 @@ jobs:
             WF_SRC=$(find . -maxdepth 1 -type d -name "wayfire-*" | head -n 1)
             cd "$WF_SRC"
             python3 /workspace/.ci-tmp/patch_wf_decor.py
-            MESON_ARGS=(--prefix=/usr --buildtype=release)
-            if grep -q "option(.tests" meson_options.txt meson.options 2>/dev/null; then
-              MESON_ARGS+=(-Dtests=disabled)
+            DEB_BUILD_OPTIONS="nocheck parallel=$(nproc)" debian/rules build-arch
+            DECOR_SO=$(find . -path "*/plugins/decor/libdecoration.so" | head -n 1)
+            if [ -z "$DECOR_SO" ] || [ ! -f "$DECOR_SO" ]; then
+              echo "ERROR: libdecoration.so not found after debian/rules build-arch"
+              exit 1
             fi
-            meson setup build-wf "${MESON_ARGS[@]}"
-            ninja -C build-wf plugins/decor/libdecoration.so
             mkdir -p "$STAGE/usr/share/refraction"
-            cp -f build-wf/plugins/decor/libdecoration.so "$STAGE/usr/share/refraction/libdecoration.so"
+            cp -f "$DECOR_SO" "$STAGE/usr/share/refraction/libdecoration.so"
+            echo "==> Packaged patched Wayfire decor plugin from: $DECOR_SO"
           )
 
           mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
