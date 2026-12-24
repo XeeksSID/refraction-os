@@ -12,7 +12,7 @@ int main(int argc, char* argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("refraction-wm"));
-    app.setApplicationVersion(QStringLiteral("3.0.7"));
+    app.setApplicationVersion(QStringLiteral("3.0.9"));
 
     WmLayer layer;
     WmBackend wm;
