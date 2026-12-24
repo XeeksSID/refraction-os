@@ -208,7 +208,7 @@ jobs:
               S = size * SS
               img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
               d = ImageDraw.Draw(img)
-              # Slender Apple macOS pointer geometry (Choice B: ~0.7px razor hairline + soft shadow)
+              # Slender Apple macOS pointer geometry (Choice B: ~0.75px razor hairline + soft shadow)
               pts = [
                   (0.14 * S, 0.08 * S),
                   (0.14 * S, 0.78 * S),
@@ -218,11 +218,9 @@ jobs:
                   (0.42 * S, 0.56 * S),
                   (0.65 * S, 0.56 * S),
               ]
-              # Razor-thin white hairline (~0.75px at final size, 70% thinner than Bibata)
               w_hair = max(2, int(round(0.75 * SS)))
               d.polygon(pts, fill=(10, 12, 16, 255))
               d.line(pts + [pts[0]], fill=(255, 255, 255, 232), width=w_hair, joint="curve")
-              # Crisp matte-black core inside hairline
               d.polygon(pts, fill=(10, 12, 16, 255))
               out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
               return out, int(round(0.14 * size)), int(round(0.08 * size))
@@ -232,7 +230,6 @@ jobs:
               img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
               d = ImageDraw.Draw(img)
               w_hair = max(2, int(round(0.75 * SS)))
-              # Clean minimalist macOS pointing hand silhouette
               pts = [
                   (0.36 * S, 0.12 * S), (0.45 * S, 0.12 * S), (0.45 * S, 0.42 * S),
                   (0.54 * S, 0.38 * S), (0.62 * S, 0.41 * S), (0.62 * S, 0.46 * S),
@@ -470,7 +467,7 @@ jobs:
 
           dpkg-deb --build --root-owner-group "$STAGE" "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
           ls -lh dist/
-          dpkg-deb --contents "dist/refraction-shell_${PKG_VERSION}_amd64.deb" | head -n 45
+          dpkg-deb --contents "dist/refraction-shell_${PKG_VERSION}_amd64.deb"
           SHEOF
 
           chmod +x .ci-tmp/build_in_docker.sh
