@@ -27,10 +27,7 @@ Window {
     function closeSpotlight() {
         if (!visible) return
         openTimer.stop()
-        if (!shown) {
-            visible = false
-            return
-        }
+        if (!shown) { visible = false; return }
         shown = false
         closeTimer.restart()
     }
@@ -53,26 +50,13 @@ Window {
         }
     }
 
-    Timer {
-        id: openTimer
-        interval: 16
-        onTriggered: win.shown = true
-    }
-
-    Timer {
-        id: closeTimer
-        interval: 150
-        onTriggered: {
-            if (!win.shown) win.visible = false
-        }
-    }
+    Timer { id: openTimer; interval: 16; onTriggered: win.shown = true }
+    Timer { id: closeTimer; interval: 150; onTriggered: { if (!win.shown) win.visible = false } }
 
     Connections {
         target: Launcher
         function onFileIndexChanged() {
-            if (win.visible && queryInput.text.trim().length >= 2) {
-                win.refreshResults()
-            }
+            if (win.visible && queryInput.text.trim().length >= 2) win.refreshResults()
         }
     }
 
@@ -81,27 +65,16 @@ Window {
         focus: true
 
         Keys.onPressed: (event) => {
-            if (event.key === Qt.Key_Escape) {
-                win.closeSpotlight()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                win.runSelected()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Down && win.resultsModel.length > 0) {
-                win.selectedIdx = (win.selectedIdx + 1) % win.resultsModel.length
-                event.accepted = true
-            } else if (event.key === Qt.Key_Up && win.resultsModel.length > 0) {
-                win.selectedIdx = (win.selectedIdx - 1 + win.resultsModel.length) % win.resultsModel.length
-                event.accepted = true
-            }
+            if (event.key === Qt.Key_Escape) { win.closeSpotlight(); event.accepted = true }
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { win.runSelected(); event.accepted = true }
+            else if (event.key === Qt.Key_Down && win.resultsModel.length > 0) { win.selectedIdx = (win.selectedIdx + 1) % win.resultsModel.length; event.accepted = true }
+            else if (event.key === Qt.Key_Up && win.resultsModel.length > 0) { win.selectedIdx = (win.selectedIdx - 1 + win.resultsModel.length) % win.resultsModel.length; event.accepted = true }
         }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: win.closeSpotlight()
-        }
+        MouseArea { anchors.fill: parent; onClicked: win.closeSpotlight() }
 
-        Rectangle {
+        // Apple Continuous-Squircle Spotlight Card + Shared Gliding Selection Pill
+        Item {
             id: card
             width: 560
             height: Math.min(440, col.implicitHeight + 20)
@@ -109,13 +82,10 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.topMargin: 118
-            radius: 16
-            color: Theme.glassBg
-            border.width: 1
-            border.color: Theme.border
             transformOrigin: Item.Top
             opacity: win.shown ? 1.0 : 0.0
             scale: win.shown ? 1.0 : 0.96
+
             transform: Translate {
                 y: win.shown ? 0 : -10
                 Behavior on y {
@@ -126,7 +96,6 @@ Window {
                     }
                 }
             }
-
             Behavior on height {
                 NumberAnimation {
                     duration: 185
@@ -148,6 +117,38 @@ Window {
                 }
             }
 
+            Canvas {
+                id: spotBg
+                anchors.fill: parent
+                layer.enabled: true
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections { target: Theme; function onChanged() { spotBg.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    var x = 0.5, y = 0.5, w = width - 1, h = height - 1
+                    var s = Math.min(16 * 1.48, Math.min(w, h) / 2.0)
+                    var c = s * 0.135
+                    ctx.beginPath()
+                    ctx.moveTo(x + s, y)
+                    ctx.lineTo(x + w - s, y)
+                    ctx.bezierCurveTo(x + w - c, y, x + w, y + c, x + w, y + s)
+                    ctx.lineTo(x + w, y + h - s)
+                    ctx.bezierCurveTo(x + w, y + h - c, x + w - c, y + h, x + w - s, y + h)
+                    ctx.lineTo(x + s, y + h)
+                    ctx.bezierCurveTo(x + c, y + h, x, y + h - c, x, y + h - s)
+                    ctx.lineTo(x, y + s)
+                    ctx.bezierCurveTo(x, y + c, x + c, y, x + s, y)
+                    ctx.closePath()
+                    ctx.fillStyle = Theme.glassBg
+                    ctx.fill()
+                    ctx.lineWidth = 1
+                    ctx.strokeStyle = Theme.border
+                    ctx.stroke()
+                }
+            }
+
             MouseArea { anchors.fill: parent }
 
             ColumnLayout {
@@ -164,58 +165,43 @@ Window {
                     Layout.rightMargin: 6
                     height: 40
                     spacing: 10
-
                     Image {
-                        width: 18; height: 18
-                        sourceSize: Qt.size(36, 36)
+                        width: 18; height: 18; sourceSize: Qt.size(36, 36)
                         source: "image://icon/search/" + Theme.hex(Theme.accent)
                     }
-
                     TextInput {
                         id: queryInput
                         Layout.fillWidth: true
                         color: Theme.fg
                         selectionColor: Theme.accent
                         selectedTextColor: Theme.accentFg
-                        font.family: "Inter"
-                        font.pixelSize: 16
+                        font.family: "Inter"; font.pixelSize: 16
                         verticalAlignment: TextInput.AlignVCenter
                         onTextChanged: win.refreshResults()
-
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
-                            text: "Apps, files, math (18*42), or commands..."
+                            text: "Apps, files, math (18*42), or commands…"
                             color: Theme.sub
-                            font.family: "Inter"
-                            font.pixelSize: 15
+                            font.family: "Inter"; font.pixelSize: 15
                             visible: queryInput.text.length === 0
                         }
                     }
-
                     Text {
                         text: "ESC"
                         color: Theme.sub
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 11
+                        font.family: "JetBrains Mono"; font.pixelSize: 11
                     }
                 }
 
-                Rectangle {
-                    visible: win.resultsModel.length > 0
-                    Layout.fillWidth: true
-                    height: 1
-                    color: Theme.border
-                }
+                Rectangle { visible: win.resultsModel.length > 0; Layout.fillWidth: true; height: 1; color: Theme.border }
 
-                // Shared Gliding Selection Pill Container
                 Item {
                     visible: win.resultsModel.length > 0
                     Layout.fillWidth: true
                     implicitHeight: resultsCol.implicitHeight
 
                     Rectangle {
-                        id: selectionPill
                         visible: win.resultsModel.length > 0 && win.selectedIdx >= 0 && win.selectedIdx < win.resultsModel.length
                         x: 0
                         y: win.selectedIdx * 45
@@ -249,17 +235,15 @@ Window {
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 12
                                     spacing: 10
-
                                     Image {
                                         width: modelData.isSvg ? 18 : 24
                                         height: modelData.isSvg ? 18 : 24
                                         sourceSize: Qt.size(48, 48)
                                         smooth: true
                                         source: modelData.isSvg
-                                                ? ("image://icon/" + modelData.icon + "/" + Theme.hex(modelData.kind === "calc" ? Theme.accent : Theme.fg))
-                                                : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
+                                            ? ("image://icon/" + modelData.icon + "/" + Theme.hex(modelData.kind === "calc" ? Theme.accent : Theme.fg))
+                                            : ("image://appicon/" + Apps.encodeIcon(modelData.icon))
                                     }
-
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 1
@@ -276,17 +260,14 @@ Window {
                                             visible: modelData.subtitle && modelData.subtitle.length > 0
                                             text: modelData.subtitle || ""
                                             color: Theme.sub
-                                            font.family: "Inter"
-                                            font.pixelSize: 11
+                                            font.family: "Inter"; font.pixelSize: 11
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
                                     }
-
                                     Image {
                                         visible: isSel
-                                        width: 14; height: 14
-                                        sourceSize: Qt.size(28, 28)
+                                        width: 14; height: 14; sourceSize: Qt.size(28, 28)
                                         source: "image://icon/chevron-right/" + Theme.hex(Theme.accent)
                                     }
                                 }
@@ -295,10 +276,7 @@ Window {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     onEntered: win.selectedIdx = index
-                                    onClicked: {
-                                        win.closeSpotlight()
-                                        Launcher.executeItem(modelData)
-                                    }
+                                    onClicked: { win.closeSpotlight(); Launcher.executeItem(modelData) }
                                 }
                             }
                         }
