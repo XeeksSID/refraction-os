@@ -3,12 +3,13 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS 3.0.7 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# Refraction OS 3.0.8 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# - Single-file cursor control (/etc/refraction/cursor.conf + refraction-sync-cursor)
+# - Single-file traffic lights (/etc/refraction/window-buttons.conf + refraction-sync-buttons)
+# - Native Wayfire [grid] + [wm-actions] + [move] snapping (refraction-wm retired)
 # ==============================================================================
-export OS_VER="3.0.7"
-export SHELL_DEB_VER="3.0.7"
-export CURSOR_THEME="Refraction-Mac"
-export CURSOR_PX="16"
+export OS_VER="3.0.8"
+export SHELL_DEB_VER="3.0.8"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
@@ -78,6 +79,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
   else
     BACKUP_ITEMS=()
     for p in \
+      /etc/refraction/cursor.conf \
       /etc/refraction/window-buttons.conf \
       /usr/share/refraction/buttons \
       /etc/skel/.config \
@@ -112,7 +114,203 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# 1. Single Source of Truth: /etc/refraction/window-buttons.conf + 16x16 SVG Sync
+# 1. Retire Conflicting v3.0.7 refraction-wm & Broken Generated Cursor Theme
+# ==============================================================================
+echo "==> Retiring v3.0.7 refraction-wm.service & broken Refraction-Mac cursor..."
+if [ -f /etc/systemd/user/refraction-session.target ]; then
+  sed -i 's/\brefraction-wm\.service\b//g; s/  */ /g' /etc/systemd/user/refraction-session.target
+fi
+rm -f /etc/systemd/user/refraction-wm.service
+if [ -d /usr/share/icons/Refraction-Mac ]; then
+  rm -rf /usr/share/icons/Refraction-Mac
+fi
+
+# ==============================================================================
+# 2. Single Source of Truth #1: /etc/refraction/cursor.conf + Sync Script
+# ==============================================================================
+echo "==> Installing OS-wide cursor.conf & refraction-sync-cursor..."
+if [ -f "$SCRIPT_DIR/cursor.conf" ]; then
+  cp -f "$SCRIPT_DIR/cursor.conf" /etc/refraction/cursor.conf
+elif [ "$MODE_FLAG" = "ota" ] && curl -fsSL \
+  -H "Accept: application/vnd.github.raw+json" \
+  -H "User-Agent: RefractionOTA" \
+  "https://api.github.com/repos/${REPO}/contents/system/cursor.conf" \
+  -o /etc/refraction/cursor.conf.tmp 2>/dev/null; then
+  mv -f /etc/refraction/cursor.conf.tmp /etc/refraction/cursor.conf
+elif [ ! -f /etc/refraction/cursor.conf ]; then
+  cat << 'EOF' > /etc/refraction/cursor.conf
+CURSOR_THEME="Bibata-Modern-Classic"
+CURSOR_PX=16
+EOF
+fi
+chmod 644 /etc/refraction/cursor.conf
+
+cat << 'CURSYNCEOF' > /usr/local/bin/refraction-sync-cursor
+#!/bin/bash
+set -euo pipefail
+
+CONF="/etc/refraction/cursor.conf"
+CURSOR_THEME="Bibata-Modern-Classic"
+CURSOR_PX=16
+if [ -f "$CONF" ]; then
+  # shellcheck disable=SC1090
+  source "$CONF"
+fi
+
+# Fall back safely if configured theme folder isn't installed
+if [ ! -d "/usr/share/icons/${CURSOR_THEME}" ]; then
+  if [ -d "/usr/share/icons/Bibata-Modern-Classic" ]; then
+    CURSOR_THEME="Bibata-Modern-Classic"
+  elif [ -d "/usr/share/icons/Adwaita" ]; then
+    CURSOR_THEME="Adwaita"
+  fi
+fi
+
+update_ini_cursor() {
+  local INI="$1"
+  [ -f "$INI" ] || return 0
+  local TMP
+  TMP=$(mktemp "${INI}.XXXXXX")
+  awk -v cth="$CURSOR_THEME" -v cpx="$CURSOR_PX" '
+    /^gtk-cursor-theme-name[[:space:]]*=/ { print "gtk-cursor-theme-name=" cth; s_n=1; next }
+    /^gtk-cursor-theme-size[[:space:]]*=/ { print "gtk-cursor-theme-size=" cpx; s_s=1; next }
+    { print }
+    END {
+      if (!s_n) print "gtk-cursor-theme-name=" cth
+      if (!s_s) print "gtk-cursor-theme-size=" cpx
+    }
+  ' "$INI" > "$TMP"
+  if ! cmp -s "$INI" "$TMP"; then
+    mv -f "$TMP" "$INI"
+  else
+    rm -f "$TMP"
+  fi
+}
+
+update_wf_cursor() {
+  local WF="$1"
+  [ -f "$WF" ] || return 0
+  local TMP
+  TMP=$(mktemp "${WF}.XXXXXX")
+  awk -v cth="$CURSOR_THEME" -v cpx="$CURSOR_PX" '
+    function flush_in(s) {
+      if (s == "[input]") {
+        if (!s_t) print "cursor_theme = " cth
+        if (!s_z) print "cursor_size = " cpx
+      }
+    }
+    /^\[/ { flush_in(sec); sec=$0; if (sec=="[input]") h_in=1; print; next }
+    sec == "[input]" && /^cursor_theme[[:space:]]*=/ { print "cursor_theme = " cth; s_t=1; next }
+    sec == "[input]" && /^cursor_size[[:space:]]*=/ { print "cursor_size = " cpx; s_z=1; next }
+    { print }
+    END {
+      flush_in(sec)
+      if (!h_in) { print ""; print "[input]"; print "cursor_theme = " cth; print "cursor_size = " cpx }
+    }
+  ' "$WF" > "$TMP"
+  if ! cmp -s "$WF" "$TMP"; then
+    mv -f "$TMP" "$WF"
+  else
+    rm -f "$TMP"
+  fi
+}
+
+sync_home_cursor() {
+  local H="$1"
+  [ -d "$H" ] || return 0
+  mkdir -p "$H/.icons/default"
+  printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_THEME" > "$H/.icons/default/index.theme"
+  printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$CURSOR_THEME" "$CURSOR_PX" > "$H/.Xresources"
+  if [ -f "$H/.bash_profile" ]; then
+    sed -i \
+      -e "s|^export XCURSOR_THEME=.*|export XCURSOR_THEME=${CURSOR_THEME}|g" \
+      -e "s|^export XCURSOR_SIZE=.*|export XCURSOR_SIZE=${CURSOR_PX}|g" \
+      "$H/.bash_profile"
+  fi
+  for gv in gtk-3.0 gtk-4.0; do
+    update_ini_cursor "$H/.config/$gv/settings.ini"
+  done
+  update_wf_cursor "$H/.config/wayfire.ini"
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+  # 1. System-wide env, default icon theme, systemd --user & GSettings schema
+  mkdir -p /etc/systemd/user.conf.d /etc/systemd/user/refraction-shell.service.d /usr/share/icons/default
+  if [ -f /etc/environment ]; then
+    sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment
+  fi
+  printf 'XCURSOR_THEME=%s\nXCURSOR_SIZE=%s\n' "$CURSOR_THEME" "$CURSOR_PX" >> /etc/environment
+  printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_THEME" > /usr/share/icons/default/index.theme
+
+  cat << EOF > /etc/systemd/user.conf.d/99-refraction-cursor.conf
+[Manager]
+DefaultEnvironment="XCURSOR_THEME=${CURSOR_THEME}" "XCURSOR_SIZE=${CURSOR_PX}"
+EOF
+
+  cat << EOF > /etc/systemd/user/refraction-shell.service.d/99-refraction-prio.conf
+[Service]
+Nice=-5
+CPUWeight=200
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+KillMode=process
+Environment=XCURSOR_THEME=${CURSOR_THEME}
+Environment=XCURSOR_SIZE=${CURSOR_PX}
+EOF
+
+  if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
+    sed -i \
+      -e "s/^cursor-theme=.*/cursor-theme='${CURSOR_THEME}'/" \
+      -e "s/^cursor-size=.*/cursor-size=${CURSOR_PX}/" \
+      /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
+    glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
+  fi
+
+  for gv in gtk-3.0 gtk-4.0; do
+    update_ini_cursor "/etc/$gv/settings.ini"
+  done
+
+  sync_home_cursor "/etc/skel"
+  while IFS=: read -r uname _ uid _ _ uhome _; do
+    [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+    sync_home_cursor "$uhome"
+    chown "$uname:$uname" "$uhome/.Xresources" 2>/dev/null || true
+    [ -f "$uhome/.bash_profile" ] && chown "$uname:$uname" "$uhome/.bash_profile" 2>/dev/null || true
+    [ -f "$uhome/.config/wayfire.ini" ] && chown "$uname:$uname" "$uhome/.config/wayfire.ini" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.icons" 2>/dev/null || true
+    for gv in gtk-3.0 gtk-4.0; do
+      [ -f "$uhome/.config/$gv/settings.ini" ] && chown "$uname:$uname" "$uhome/.config/$gv/settings.ini" 2>/dev/null || true
+    done
+    if [ -d "/run/user/$uid" ]; then
+      LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
+      su - "$uname" -c "
+        export XDG_RUNTIME_DIR=/run/user/$uid
+        export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+        export DISPLAY='${LIVE_XD}'
+        export XCURSOR_THEME=${CURSOR_THEME}
+        export XCURSOR_SIZE=${CURSOR_PX}
+        gsettings set org.gnome.desktop.interface cursor-theme '${CURSOR_THEME}' 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true
+        dbus-update-activation-environment --systemd XCURSOR_THEME XCURSOR_SIZE 2>/dev/null || true
+        systemctl --user set-environment XCURSOR_THEME=${CURSOR_THEME} XCURSOR_SIZE=${CURSOR_PX} 2>/dev/null || true
+        systemctl --user daemon-reload 2>/dev/null || true
+        systemctl --user try-restart xdg-desktop-portal-gtk.service 2>/dev/null || true
+        [ -n \"\$DISPLAY\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"\$HOME/.Xresources\" >/dev/null 2>&1 || true
+      " >/dev/null 2>&1 || true
+    fi
+  done < /etc/passwd
+else
+  sync_home_cursor "$HOME"
+  gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR_THEME" 2>/dev/null || true
+  gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_PX" 2>/dev/null || true
+  systemctl --user set-environment "XCURSOR_THEME=${CURSOR_THEME}" "XCURSOR_SIZE=${CURSOR_PX}" 2>/dev/null || true
+  [ -n "${DISPLAY:-}" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true
+fi
+CURSYNCEOF
+chmod 755 /usr/local/bin/refraction-sync-cursor
+
+# ==============================================================================
+# 3. Single Source of Truth #2: /etc/refraction/window-buttons.conf + SVG Sync
 # ==============================================================================
 echo "==> Installing OS-wide window-buttons.conf & SVG refraction-sync-buttons..."
 if [ -f "$SCRIPT_DIR/window-buttons.conf" ]; then
@@ -123,7 +321,7 @@ elif [ "$MODE_FLAG" = "ota" ] && curl -fsSL \
   "https://api.github.com/repos/${REPO}/contents/system/window-buttons.conf" \
   -o /etc/refraction/window-buttons.conf.tmp 2>/dev/null; then
   mv -f /etc/refraction/window-buttons.conf.tmp /etc/refraction/window-buttons.conf
-else
+elif [ ! -f /etc/refraction/window-buttons.conf ]; then
   cat << 'EOF' > /etc/refraction/window-buttons.conf
 GTK_BUTTON_DIAMETER=12
 BUTTON_DIAMETER=18
@@ -148,6 +346,7 @@ cat << 'SYNCEOF' > /usr/local/bin/refraction-sync-buttons
 set -euo pipefail
 
 CONF="/etc/refraction/window-buttons.conf"
+CURSOR_CONF="/etc/refraction/cursor.conf"
 BTN_DIR="/usr/share/refraction/buttons"
 GTK_BUTTON_DIAMETER=12
 BUTTON_DIAMETER=18
@@ -157,12 +356,22 @@ TITLE_FONT="Inter 8.5"
 MIN_COLOR="#febc2e"; MIN_HOVER="#ffd966"; MIN_ACTIVE="#c98a0e"
 MAX_COLOR="#28c840"; MAX_HOVER="#52e86a"; MAX_ACTIVE="#19942c"
 CLOSE_COLOR="#ff5f57"; CLOSE_HOVER="#ff8882"; CLOSE_ACTIVE="#cc362f"
-# shellcheck disable=SC1090
-[ -f "$CONF" ] && source "$CONF"
-
-CURSOR_THEME="Refraction-Mac"
-[ -d "/usr/share/icons/Refraction-Mac" ] || CURSOR_THEME="Bibata-Modern-Classic"
+CURSOR_THEME="Bibata-Modern-Classic"
 CURSOR_PX=16
+
+if [ -f "$CONF" ]; then
+  # shellcheck disable=SC1090
+  source "$CONF"
+fi
+if [ -f "$CURSOR_CONF" ]; then
+  # shellcheck disable=SC1090
+  source "$CURSOR_CONF"
+fi
+
+if [ ! -d "/usr/share/icons/${CURSOR_THEME}" ]; then
+  CURSOR_THEME="Bibata-Modern-Classic"
+fi
+
 BOX=$(( GTK_BUTTON_DIAMETER > 16 ? GTK_BUTTON_DIAMETER : 16 ))
 SVG_CX=$(awk -v b="$BOX" 'BEGIN { printf "%.2f", b / 2.0 }')
 SVG_R=$(awk -v d="$GTK_BUTTON_DIAMETER" 'BEGIN { printf "%.2f", (d - 1.0) / 2.0 }')
@@ -345,7 +554,11 @@ sync_wayfire_deco() {
       print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id contains \"chromium\") | (app_id contains \"foot\")"
     }
   ' "$WF" > "$TMP"
-  mv -f "$TMP" "$WF"
+  if ! cmp -s "$WF" "$TMP"; then
+    mv -f "$TMP" "$WF"
+  else
+    rm -f "$TMP"
+  fi
 }
 
 sync_one_home() {
@@ -390,7 +603,7 @@ SYNCEOF
 chmod 755 /usr/local/bin/refraction-sync-buttons
 
 # ==============================================================================
-# 2. Config-Driven Wayfire 0.9.0 Traffic-Light Decor Plugin (Atomic mv -f)
+# 4. Config-Driven Wayfire 0.9.0 Traffic-Light Decor Plugin (Atomic mv -f)
 # ==============================================================================
 if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-gnu/wayfire ]; then
   echo "==> Atomically activating config-driven Wayfire traffic-light plugin..."
@@ -403,16 +616,10 @@ if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-g
 fi
 
 # ==============================================================================
-# 3. Supervise Native refraction-wm.service + Connectivity + BlueZ Battery1
+# 5. BlueZ Battery1, Native Connectivity Wrappers & Dynamic Cursor Reading
 # ==============================================================================
-echo "==> Registering refraction-wm.service, BlueZ Battery1 & Liquid Glass Wi-Fi/BT..."
-if [ -f /etc/systemd/user/refraction-session.target ] && [ -x /usr/bin/refraction-wm ]; then
-  if ! grep -q "refraction-wm.service" /etc/systemd/user/refraction-session.target; then
-    sed -i 's/^Wants=/Wants=refraction-wm.service /' /etc/systemd/user/refraction-session.target
-  fi
-fi
-
-[ -d "/usr/share/icons/Refraction-Mac" ] || CURSOR_THEME="Bibata-Modern-Classic"
+echo "==> Configuring BlueZ Battery1, connectivity & dynamic cursor wrappers..."
+command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
 
 mkdir -p /etc/bluetooth
 cat << 'EOF' > /etc/bluetooth/main.conf
@@ -437,63 +644,29 @@ if [ "$MODE_FLAG" = "ota" ]; then
 fi
 
 if [ -x /usr/bin/refraction-connectivity ]; then
-  cat << EOF > /usr/local/bin/refraction-wifi
+  cat << 'EOF' > /usr/local/bin/refraction-wifi
 #!/bin/bash
+if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
 export QT_QPA_PLATFORM=wayland
 export QT_WAYLAND_SHELL_INTEGRATION=layer-shell
-export XCURSOR_THEME=${CURSOR_THEME}
-export XCURSOR_SIZE=${CURSOR_PX}
+export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
+export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
 /usr/bin/refraction-ctl close-overlays >/dev/null 2>&1 || true
-exec /usr/bin/refraction-connectivity wifi "\$@"
+exec /usr/bin/refraction-connectivity wifi "$@"
 EOF
   chmod 755 /usr/local/bin/refraction-wifi
 
-  cat << EOF > /usr/local/bin/refraction-bluetooth
+  cat << 'EOF' > /usr/local/bin/refraction-bluetooth
 #!/bin/bash
+if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
 export QT_QPA_PLATFORM=wayland
 export QT_WAYLAND_SHELL_INTEGRATION=layer-shell
-export XCURSOR_THEME=${CURSOR_THEME}
-export XCURSOR_SIZE=${CURSOR_PX}
+export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
+export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
 /usr/bin/refraction-ctl close-overlays >/dev/null 2>&1 || true
-exec /usr/bin/refraction-connectivity bluetooth "\$@"
+exec /usr/bin/refraction-connectivity bluetooth "$@"
 EOF
   chmod 755 /usr/local/bin/refraction-bluetooth
-fi
-
-# ==============================================================================
-# 4. Choice B Refraction-Mac Cursor Lock, Wrappers & Win11 Wayfire WM Bindings
-# ==============================================================================
-echo "==> Locking ${CURSOR_THEME} (${CURSOR_PX}px) cursor, browser wrappers & Win11 WM bindings..."
-command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
-
-sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment 2>/dev/null || true
-printf 'XCURSOR_THEME=%s\nXCURSOR_SIZE=%s\n' "${CURSOR_THEME}" "${CURSOR_PX}" >> /etc/environment
-
-mkdir -p /etc/systemd/user.conf.d /etc/systemd/user/refraction-shell.service.d /usr/share/icons/default
-printf '[Icon Theme]\nInherits=%s\n' "${CURSOR_THEME}" > /usr/share/icons/default/index.theme
-
-cat << EOF > /etc/systemd/user.conf.d/99-refraction-cursor.conf
-[Manager]
-DefaultEnvironment="XCURSOR_THEME=${CURSOR_THEME}" "XCURSOR_SIZE=${CURSOR_PX}"
-EOF
-
-cat << EOF > /etc/systemd/user/refraction-shell.service.d/99-refraction-prio.conf
-[Service]
-Nice=-5
-CPUWeight=200
-IOSchedulingClass=best-effort
-IOSchedulingPriority=0
-KillMode=process
-Environment=XCURSOR_THEME=${CURSOR_THEME}
-Environment=XCURSOR_SIZE=${CURSOR_PX}
-EOF
-
-if [ -f /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override ]; then
-  sed -i \
-    -e "s/^cursor-theme=.*/cursor-theme='${CURSOR_THEME}'/" \
-    -e "s/^cursor-size=.*/cursor-size=${CURSOR_PX}/" \
-    /usr/share/glib-2.0/schemas/99-refraction-macos.gschema.override
-  glib-compile-schemas /usr/share/glib-2.0/schemas/ || true
 fi
 
 cat << 'THEMEEOF' > /usr/local/bin/refraction-apply-theme
@@ -514,17 +687,28 @@ fi
 THEMEEOF
 chmod 755 /usr/local/bin/refraction-apply-theme
 
+# Patch refraction-session-start so it always reads /etc/refraction/cursor.conf live
 if [ -f /usr/local/bin/refraction-session-start ]; then
-  sed -i \
-    -e "s|^export XCURSOR_THEME=.*|export XCURSOR_THEME=${CURSOR_THEME}|" \
-    -e "s|^export XCURSOR_SIZE=.*|export XCURSOR_SIZE=${CURSOR_PX}|" \
-    -e "s|cursor-theme '[^']*'|cursor-theme '${CURSOR_THEME}'|g" \
-    -e "s|cursor-size [0-9]\+|cursor-size ${CURSOR_PX}|g" \
-    /usr/local/bin/refraction-session-start
-  if ! grep -q 'gsettings set org.gnome.desktop.interface cursor-size' /usr/local/bin/refraction-session-start; then
-    sed -i "/^export XCURSOR_SIZE=/a gsettings set org.gnome.desktop.interface cursor-theme '${CURSOR_THEME}' 2>/dev/null || true; gsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true" \
-      /usr/local/bin/refraction-session-start
-  fi
+  TMP_SS=$(mktemp /usr/local/bin/refraction-session-start.XXXXXX)
+  awk '
+    /# refraction-cursor-lock/ { next }
+    NR == 1 {
+      print
+      print "if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock"
+      print "export XCURSOR_THEME=\"${CURSOR_THEME:-Bibata-Modern-Classic}\" # refraction-cursor-lock"
+      print "export XCURSOR_SIZE=\"${CURSOR_PX:-16}\" # refraction-cursor-lock"
+      next
+    }
+    {
+      if ($0 ~ /^export XCURSOR_THEME=/) next
+      if ($0 ~ /^export XCURSOR_SIZE=/) next
+      gsub(/cursor-theme '\''[^'\'']*'\''/, "cursor-theme \"$XCURSOR_THEME\"")
+      gsub(/cursor-size [0-9]+/, "cursor-size \"$XCURSOR_SIZE\"")
+      print
+    }
+  ' /usr/local/bin/refraction-session-start > "$TMP_SS"
+  mv -f "$TMP_SS" /usr/local/bin/refraction-session-start
+  chmod 755 /usr/local/bin/refraction-session-start
 fi
 
 patch_browser_wrapper() {
@@ -533,13 +717,14 @@ patch_browser_wrapper() {
   [ -f "$F" ] || return 0
   local TMP
   TMP=$(mktemp "${F}.XXXXXX")
-  awk -v cth="${CURSOR_THEME}" -v cpx="${CURSOR_PX}" -v isb="${IS_BROWSER}" '
+  awk -v isb="${IS_BROWSER}" '
     /# refraction-cursor-lock/ { next }
     /# refraction-prio-lock/ { next }
     NR == 1 {
       print
-      print "export XCURSOR_THEME=" cth " # refraction-cursor-lock"
-      print "export XCURSOR_SIZE=" cpx " # refraction-cursor-lock"
+      print "if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock"
+      print "export XCURSOR_THEME=\"${CURSOR_THEME:-Bibata-Modern-Classic}\" # refraction-cursor-lock"
+      print "export XCURSOR_SIZE=\"${CURSOR_PX:-16}\" # refraction-cursor-lock"
       if (isb == "1") {
         print "renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock"
         print "ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock"
@@ -566,8 +751,9 @@ patch_browser_wrapper /usr/local/bin/refraction-pdf 0
 
 cat << 'GEMEOF' > /usr/local/bin/refraction-gemini
 #!/bin/bash
-export XCURSOR_THEME=_CURSOR_THEME_ # refraction-cursor-lock
-export XCURSOR_SIZE=_CURSOR_PX_ # refraction-cursor-lock
+if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
+export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
+export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
 renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock
 ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock
 if [ -z "${DISPLAY:-}" ]; then
@@ -579,7 +765,7 @@ CACHE_DIR="/dev/shm/refraction-cache-$USER/gemini"
 mkdir -p "$HOME/.local/share/refraction-gemini" "$CACHE_DIR"
 chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
 GEMINI_CACHE=83886080
-[ -f /etc/refraction/mem-profile.env ] && source /etc/refraction/mem-profile.env
+if [ -f /etc/refraction/mem-profile.env ]; then . /etc/refraction/mem-profile.env; fi
 /usr/bin/brave-browser \
   --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \
   --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
@@ -594,7 +780,6 @@ if ! pgrep -u "$USER" -f "refraction-gemini" >/dev/null 2>&1; then
 fi
 exit $RC
 GEMEOF
-sed -i -e "s/_CURSOR_THEME_/${CURSOR_THEME}/g" -e "s/_CURSOR_PX_/${CURSOR_PX}/g" /usr/local/bin/refraction-gemini
 chmod 755 /usr/local/bin/refraction-gemini
 
 sync_browser_and_pdf_chrome() {
@@ -637,133 +822,143 @@ sync_browser_and_pdf_chrome() {
   fi
 }
 
-sync_home_cursor_and_motion() {
+# ==============================================================================
+# 6. Restore Native Wayfire [grid] + [wm-actions] + [move] & Clean [command]
+# ==============================================================================
+sync_home_motion_and_snap() {
   local H="$1"
   [ -d "$H" ] || return 0
-  if [ -f "$H/.bash_profile" ]; then
-    sed -i \
-      -e "s/export XCURSOR_THEME=.*/export XCURSOR_THEME=${CURSOR_THEME}/g" \
-      -e "s/export XCURSOR_SIZE=[0-9]\+/export XCURSOR_SIZE=${CURSOR_PX}/g" \
-      "$H/.bash_profile"
-  fi
   sync_browser_and_pdf_chrome "$H"
-  mkdir -p "$H/.icons/default"
-  printf '[Icon Theme]\nInherits=%s\n' "${CURSOR_THEME}" > "$H/.icons/default/index.theme"
-  printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "${CURSOR_THEME}" "${CURSOR_PX}" > "$H/.Xresources"
 
   if [ -f "$H/.config/wayfire.ini" ]; then
     local WF_TMP
     WF_TMP=$(mktemp "$H/.config/wayfire.ini.XXXXXX")
-    awk -v cth="${CURSOR_THEME}" -v cpx="${CURSOR_PX}" '
+    awk '
       function flush_missing(s) {
-        if (s == "[input]") {
-          if (!seen_cursor_theme) print "cursor_theme = " cth
-          if (!seen_cursor_size) print "cursor_size = " cpx
-        } else if (s == "[blur]") {
-          if (!seen_kdegrade) print "kawase_degrade = 4"
-          if (!seen_kiter) print "kawase_iterations = 1"
-          if (!seen_koff) print "kawase_offset = 1.8"
+        if (s == "[blur]") {
+          if (!s_kd) print "kawase_degrade = 4"
+          if (!s_ki) print "kawase_iterations = 1"
+          if (!s_ko) print "kawase_offset = 1.8"
         } else if (s == "[animate]") {
-          if (!seen_open) print "open_animation = zoom"
-          if (!seen_close) print "close_animation = zoom"
-          if (!seen_min) print "minimize_animation = zoom"
-          if (!seen_anim_dur) print "duration = 220ms sigmoid"
-          if (!seen_startup) print "startup_duration = 220"
+          if (!s_ao) print "open_animation = zoom"
+          if (!s_ac) print "close_animation = zoom"
+          if (!s_am) print "minimize_animation = zoom"
+          if (!s_ad) print "duration = 220ms sigmoid"
+          if (!s_as) print "startup_duration = 220"
         } else if (s == "[grid]") {
-          if (!seen_grid_dur) print "duration = 200ms sigmoid"
-          if (!seen_slot_l) print "slot_l = none"
-          if (!seen_slot_r) print "slot_r = none"
-          if (!seen_slot_c) print "slot_c = none"
-          if (!seen_restore) print "restore = none"
+          if (!s_gl) print "slot_l = <super> KEY_LEFT"
+          if (!s_gr) print "slot_r = <super> KEY_RIGHT"
+          if (!s_gc) print "slot_c = <super> KEY_UP"
+          if (!s_gd) print "restore = <super> KEY_DOWN"
+          if (!s_gtl) print "slot_tl = <super> <shift> KEY_LEFT"
+          if (!s_gtr) print "slot_tr = <super> <shift> KEY_RIGHT"
+          if (!s_gbl) print "slot_bl = <super> <ctrl> KEY_LEFT"
+          if (!s_gbr) print "slot_br = <super> <ctrl> KEY_RIGHT"
+          if (!s_gdur) print "duration = 200ms sigmoid"
+          if (!s_gtyp) print "type = crossfade"
         } else if (s == "[wm-actions]") {
-          if (!seen_tmax) print "toggle_maximize = none"
+          if (!s_tmax) print "toggle_maximize = <alt> KEY_F10"
+          if (!s_min) print "minimize = <super> KEY_H"
+        } else if (s == "[move]") {
+          if (!s_msnap) print "enable_snap = true"
+          if (!s_moff) print "enable_snap_off = true"
+          if (!s_mjoin) print "join_views = false"
         } else if (s == "[switcher]") {
-          if (!seen_sw_dur) print "duration = 150ms sigmoid"
-          if (!seen_sw_init) print "initial_animation = 130ms sigmoid"
-        } else if (s == "[command]") {
-          if (!seen_wm_l) { print "binding_wm_left = <super> KEY_LEFT"; print "command_wm_left = /usr/bin/refraction-wm-ctl left" }
-          if (!seen_wm_r) { print "binding_wm_right = <super> KEY_RIGHT"; print "command_wm_right = /usr/bin/refraction-wm-ctl right" }
-          if (!seen_wm_u) { print "binding_wm_up = <super> KEY_UP"; print "command_wm_up = /usr/bin/refraction-wm-ctl up" }
-          if (!seen_wm_d) { print "binding_wm_down = <super> KEY_DOWN"; print "command_wm_down = /usr/bin/refraction-wm-ctl down" }
-          if (!seen_wm_m) { print "binding_wm_max = <alt> KEY_F10"; print "command_wm_max = /usr/bin/refraction-wm-ctl max" }
-          if (!seen_wm_z) { print "binding_wm_layouts = <super> KEY_Z"; print "command_wm_layouts = /usr/bin/refraction-wm-ctl layouts" }
+          if (!s_swd) print "duration = 150ms sigmoid"
+          if (!s_swi) print "initial_animation = 130ms sigmoid"
         }
       }
-      /^\[/ { flush_missing(sec); sec = $0; print; next }
-      sec == "[input]" && /^cursor_theme[[:space:]]*=/ { print "cursor_theme = " cth; seen_cursor_theme=1; next }
-      sec == "[input]" && /^cursor_size[[:space:]]*=/ { print "cursor_size = " cpx; seen_cursor_size=1; next }
-      sec == "[blur]" && /^kawase_degrade[[:space:]]*=/ { print "kawase_degrade = 4"; seen_kdegrade=1; next }
-      sec == "[blur]" && /^kawase_iterations[[:space:]]*=/ { print "kawase_iterations = 1"; seen_kiter=1; next }
-      sec == "[blur]" && /^kawase_offset[[:space:]]*=/ { print "kawase_offset = 1.8"; seen_koff=1; next }
-      sec == "[animate]" && /^open_animation[[:space:]]*=/ { print "open_animation = zoom"; seen_open=1; next }
-      sec == "[animate]" && /^close_animation[[:space:]]*=/ { print "close_animation = zoom"; seen_close=1; next }
-      sec == "[animate]" && /^minimize_animation[[:space:]]*=/ { print "minimize_animation = zoom"; seen_min=1; next }
-      sec == "[animate]" && /^duration[[:space:]]*=/ { print "duration = 220ms sigmoid"; seen_anim_dur=1; next }
-      sec == "[animate]" && /^startup_duration[[:space:]]*=/ { print "startup_duration = 220"; seen_startup=1; next }
-      sec == "[grid]" && /^duration[[:space:]]*=/ { print "duration = 200ms sigmoid"; seen_grid_dur=1; next }
-      sec == "[grid]" && /^slot_l[[:space:]]*=/ { print "slot_l = none"; seen_slot_l=1; next }
-      sec == "[grid]" && /^slot_r[[:space:]]*=/ { print "slot_r = none"; seen_slot_r=1; next }
-      sec == "[grid]" && /^slot_c[[:space:]]*=/ { print "slot_c = none"; seen_slot_c=1; next }
-      sec == "[grid]" && /^restore[[:space:]]*=/ { print "restore = none"; seen_restore=1; next }
-      sec == "[wm-actions]" && /^toggle_maximize[[:space:]]*=/ { print "toggle_maximize = none"; seen_tmax=1; next }
-      sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 150ms sigmoid"; seen_sw_dur=1; next }
-      sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 130ms sigmoid"; seen_sw_init=1; next }
-      sec == "[command]" && /^binding_taskview[[:space:]]*=/ { print "binding_taskview = <super> KEY_TAB | swipe-up 3"; next }
-      sec == "[command]" && /^binding_showdesk[[:space:]]*=/ { print "binding_showdesk = <super> KEY_D | swipe-down 3"; next }
-      sec == "[command]" && /^binding_wm_left[[:space:]]*=/ { print "binding_wm_left = <super> KEY_LEFT"; seen_wm_l=1; next }
-      sec == "[command]" && /^command_wm_left[[:space:]]*=/ { print "command_wm_left = /usr/bin/refraction-wm-ctl left"; next }
-      sec == "[command]" && /^binding_wm_right[[:space:]]*=/ { print "binding_wm_right = <super> KEY_RIGHT"; seen_wm_r=1; next }
-      sec == "[command]" && /^command_wm_right[[:space:]]*=/ { print "command_wm_right = /usr/bin/refraction-wm-ctl right"; next }
-      sec == "[command]" && /^binding_wm_up[[:space:]]*=/ { print "binding_wm_up = <super> KEY_UP"; seen_wm_u=1; next }
-      sec == "[command]" && /^command_wm_up[[:space:]]*=/ { print "command_wm_up = /usr/bin/refraction-wm-ctl up"; next }
-      sec == "[command]" && /^binding_wm_down[[:space:]]*=/ { print "binding_wm_down = <super> KEY_DOWN"; seen_wm_d=1; next }
-      sec == "[command]" && /^command_wm_down[[:space:]]*=/ { print "command_wm_down = /usr/bin/refraction-wm-ctl down"; next }
-      sec == "[command]" && /^binding_wm_max[[:space:]]*=/ { print "binding_wm_max = <alt> KEY_F10"; seen_wm_m=1; next }
-      sec == "[command]" && /^command_wm_max[[:space:]]*=/ { print "command_wm_max = /usr/bin/refraction-wm-ctl max"; next }
-      sec == "[command]" && /^binding_wm_layouts[[:space:]]*=/ { print "binding_wm_layouts = <super> KEY_Z"; seen_wm_z=1; next }
-      sec == "[command]" && /^command_wm_layouts[[:space:]]*=/ { print "command_wm_layouts = /usr/bin/refraction-wm-ctl layouts"; next }
+      /^\[/ {
+        flush_missing(sec); sec = $0
+        if (sec == "[blur]") h_blur=1
+        if (sec == "[animate]") h_anim=1
+        if (sec == "[grid]") h_grid=1
+        if (sec == "[wm-actions]") h_wm=1
+        if (sec == "[move]") h_move=1
+        if (sec == "[switcher]") h_sw=1
+        print; next
+      }
+      sec == "[core]" && /^plugins[[:space:]]*=/ {
+        line = $0
+        if (line !~ /(^|[[:space:]])grid([[:space:]]|$)/) line = line " grid"
+        if (line !~ /(^|[[:space:]])wm-actions([[:space:]]|$)/) line = line " wm-actions"
+        if (line !~ /(^|[[:space:]])move([[:space:]]|$)/) line = line " move"
+        print line; next
+      }
+      sec == "[blur]" && /^kawase_degrade[[:space:]]*=/ { print "kawase_degrade = 4"; s_kd=1; next }
+      sec == "[blur]" && /^kawase_iterations[[:space:]]*=/ { print "kawase_iterations = 1"; s_ki=1; next }
+      sec == "[blur]" && /^kawase_offset[[:space:]]*=/ { print "kawase_offset = 1.8"; s_ko=1; next }
+      sec == "[animate]" && /^open_animation[[:space:]]*=/ { print "open_animation = zoom"; s_ao=1; next }
+      sec == "[animate]" && /^close_animation[[:space:]]*=/ { print "close_animation = zoom"; s_ac=1; next }
+      sec == "[animate]" && /^minimize_animation[[:space:]]*=/ { print "minimize_animation = zoom"; s_am=1; next }
+      sec == "[animate]" && /^duration[[:space:]]*=/ { print "duration = 220ms sigmoid"; s_ad=1; next }
+      sec == "[animate]" && /^startup_duration[[:space:]]*=/ { print "startup_duration = 220"; s_as=1; next }
+      sec == "[grid]" && /^slot_l[[:space:]]*=/ { print "slot_l = <super> KEY_LEFT"; s_gl=1; next }
+      sec == "[grid]" && /^slot_r[[:space:]]*=/ { print "slot_r = <super> KEY_RIGHT"; s_gr=1; next }
+      sec == "[grid]" && /^slot_c[[:space:]]*=/ { print "slot_c = <super> KEY_UP"; s_gc=1; next }
+      sec == "[grid]" && /^restore[[:space:]]*=/ { print "restore = <super> KEY_DOWN"; s_gd=1; next }
+      sec == "[grid]" && /^slot_tl[[:space:]]*=/ { print "slot_tl = <super> <shift> KEY_LEFT"; s_gtl=1; next }
+      sec == "[grid]" && /^slot_tr[[:space:]]*=/ { print "slot_tr = <super> <shift> KEY_RIGHT"; s_gtr=1; next }
+      sec == "[grid]" && /^slot_bl[[:space:]]*=/ { print "slot_bl = <super> <ctrl> KEY_LEFT"; s_gbl=1; next }
+      sec == "[grid]" && /^slot_br[[:space:]]*=/ { print "slot_br = <super> <ctrl> KEY_RIGHT"; s_gbr=1; next }
+      sec == "[grid]" && /^duration[[:space:]]*=/ { print "duration = 200ms sigmoid"; s_gdur=1; next }
+      sec == "[grid]" && /^type[[:space:]]*=/ { print "type = crossfade"; s_gtyp=1; next }
+      sec == "[wm-actions]" && /^toggle_maximize[[:space:]]*=/ { print "toggle_maximize = <alt> KEY_F10"; s_tmax=1; next }
+      sec == "[wm-actions]" && /^minimize[[:space:]]*=/ { print "minimize = <super> KEY_H"; s_min=1; next }
+      sec == "[move]" && /^enable_snap[[:space:]]*=/ { print "enable_snap = true"; s_msnap=1; next }
+      sec == "[move]" && /^enable_snap_off[[:space:]]*=/ { print "enable_snap_off = true"; s_moff=1; next }
+      sec == "[move]" && /^join_views[[:space:]]*=/ { print "join_views = false"; s_mjoin=1; next }
+      sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 150ms sigmoid"; s_swd=1; next }
+      sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 130ms sigmoid"; s_swi=1; next }
+      sec == "[command]" && /^(binding|command)_wm_[A-Za-z0-9_]+[[:space:]]*=/ { next }
+      sec == "[command]" && /^binding_taskview[[:space:]]*=/ { print "binding_taskview = <super> KEY_TAB"; next }
+      sec == "[command]" && /^binding_showdesk[[:space:]]*=/ { print "binding_showdesk = <super> KEY_D"; next }
       { print }
-      END { flush_missing(sec) }
+      END {
+        flush_missing(sec)
+        if (!h_blur) { print ""; print "[blur]"; flush_missing("[blur]") }
+        if (!h_anim) { print ""; print "[animate]"; flush_missing("[animate]") }
+        if (!h_grid) { print ""; print "[grid]"; flush_missing("[grid]") }
+        if (!h_wm) { print ""; print "[wm-actions]"; flush_missing("[wm-actions]") }
+        if (!h_move) { print ""; print "[move]"; flush_missing("[move]") }
+        if (!h_sw) { print ""; print "[switcher]"; flush_missing("[switcher]") }
+      }
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
-    mv -f "$WF_TMP" "$H/.config/wayfire.ini"
+    if ! cmp -s "$H/.config/wayfire.ini" "$WF_TMP"; then
+      mv -f "$WF_TMP" "$H/.config/wayfire.ini"
+    else
+      rm -f "$WF_TMP"
+    fi
   fi
 }
 
-sync_home_cursor_and_motion "/etc/skel"
+echo "==> Syncing native Wayfire snapping & browser chrome across skel & users..."
+sync_home_motion_and_snap "/etc/skel"
 
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
-    sync_home_cursor_and_motion "$uhome"
-    chown "$uname:$uname" "$uhome/.Xresources" "$uhome/.bash_profile" "$uhome/.config/wayfire.ini" 2>/dev/null || true
-    chown -R "$uname:$uname" "$uhome/.icons" "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
+    sync_home_motion_and_snap "$uhome"
+    [ -f "$uhome/.config/wayfire.ini" ] && chown "$uname:$uname" "$uhome/.config/wayfire.ini" 2>/dev/null || true
+    chown -R "$uname:$uname" "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
     [ -d "$uhome/.config/BraveSoftware" ] && chown -R "$uname:$uname" "$uhome/.config/BraveSoftware" 2>/dev/null || true
     [ -d "$uhome/.config/microsoft-edge" ] && chown -R "$uname:$uname" "$uhome/.config/microsoft-edge" 2>/dev/null || true
     [ -d "$uhome/.config/SumatraPDF" ] && chown -R "$uname:$uname" "$uhome/.config/SumatraPDF" 2>/dev/null || true
     if [ -d "/run/user/$uid" ]; then
-      LIVE_XD=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|' || true)
       su - "$uname" -c "
         export XDG_RUNTIME_DIR=/run/user/$uid
         export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
-        export DISPLAY='${LIVE_XD}'
-        export XCURSOR_THEME=${CURSOR_THEME}
-        export XCURSOR_SIZE=${CURSOR_PX}
-        gsettings set org.gnome.desktop.interface cursor-theme '${CURSOR_THEME}' 2>/dev/null || true
-        gsettings set org.gnome.desktop.interface cursor-size ${CURSOR_PX} 2>/dev/null || true
-        gsettings set org.gnome.desktop.wm.preferences button-layout ':minimize,maximize,close' 2>/dev/null || true
-        dbus-update-activation-environment --systemd XCURSOR_THEME XCURSOR_SIZE 2>/dev/null || true
-        systemctl --user set-environment XCURSOR_THEME=${CURSOR_THEME} XCURSOR_SIZE=${CURSOR_PX} 2>/dev/null || true
+        systemctl --user stop refraction-wm.service 2>/dev/null || true
+        systemctl --user disable refraction-wm.service 2>/dev/null || true
         systemctl --user daemon-reload 2>/dev/null || true
-        systemctl --user try-restart xdg-desktop-portal-gtk.service 2>/dev/null || true
-        systemctl --user restart refraction-wm.service 2>/dev/null || true
-        [ -n \"\$DISPLAY\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"\$HOME/.Xresources\" >/dev/null 2>&1 || true
       " >/dev/null 2>&1 || true
     fi
   done < /etc/passwd
 fi
 
-# Push calibrated 12px SVGs & Wayfire [decoration] across /etc, /etc/skel & all users
+# Apply both single-source-of-truth generators AFTER 01-core-os.sh & Wayfire snap sync
 /usr/local/bin/refraction-sync-buttons
+/usr/local/bin/refraction-sync-cursor
 
 bash "$SCRIPT_DIR/02-hardware-adapt.sh"
 bash "$SCRIPT_DIR/03-boot-policy.sh"
