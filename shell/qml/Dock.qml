@@ -3,12 +3,12 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 780
-    height: 100
-    minimumWidth: 780
-    maximumWidth: 780
-    minimumHeight: 100
-    maximumHeight: 100
+    width: 720
+    height: 84
+    minimumWidth: 720
+    maximumWidth: 720
+    minimumHeight: 84
+    maximumHeight: 84
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
@@ -41,12 +41,12 @@ Window {
 
     function syncInputRegion() {
         if (!win.visible) return
-        const pw = Math.max(336, Math.min(win.width, Math.ceil(pill.width) + 16))
+        const pw = Math.max(260, Math.min(win.width, Math.ceil(pill.width) + 14))
         const px = Math.max(0, Math.round((win.width - pw) / 2))
         if (!wantShow) {
             Layer.setInputRect(win, px, win.height - 4, pw, 4)
         } else {
-            Layer.setInputRect(win, px, win.height - 70, pw, 70)
+            Layer.setInputRect(win, px, win.height - 56, pw, 56)
         }
     }
 
@@ -125,10 +125,10 @@ Window {
             readonly property bool tipActive: !win.peekOpen && win.wantShow && (win.hoverTip.length > 0)
             visible: opacity > 0.01
             z: 5
-            height: 24
-            width: Math.ceil(tipLbl.implicitWidth + 18)
+            height: 22
+            width: Math.ceil(tipLbl.implicitWidth + 16)
             x: Math.max(6, Math.min(win.width - width - 6, win.hoverLocalX - width / 2))
-            y: tipActive ? (pill.y - height - 10) : (pill.y - height - 4)
+            y: tipActive ? (pill.y - height - 9) : (pill.y - height - 3)
             opacity: tipActive ? 1.0 : 0.0
             scale: tipActive ? 1.0 : 0.94
 
@@ -148,7 +148,7 @@ Window {
                     var ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
                     var x = 0.5, y = 0.5, w = width - 1, h = height - 1
-                    var s = Math.min(8 * 1.48, Math.min(w, h) / 2.0)
+                    var s = Math.min(7 * 1.48, Math.min(w, h) / 2.0)
                     var c = s * 0.135
                     ctx.beginPath()
                     ctx.moveTo(x + s, y)
@@ -175,18 +175,18 @@ Window {
                 text: win.hoverTip
                 color: Theme.fg
                 font.family: "Inter"
-                font.pixelSize: 12
+                font.pixelSize: 11
                 font.weight: Font.Medium
             }
         }
 
-        // Concentric 52px Apple Continuous-Squircle Liquid Glass Dock Tray
+        // Compact 40px Apple Continuous-Squircle Liquid Glass Dock Tray
         Item {
             id: pill
-            height: 52
-            width: Math.min(win.width - 16, Math.max(336, Math.ceil(dockRow.implicitWidth + 24)))
+            height: 40
+            width: Math.min(win.width - 16, Math.max(260, Math.ceil(dockRow.implicitWidth + 18)))
             anchors.horizontalCenter: parent.horizontalCenter
-            y: win.wantShow ? (win.height - height - 5) : (win.height + 10)
+            y: win.wantShow ? (win.height - height - 4) : (win.height + 10)
             opacity: win.wantShow ? 1.0 : 0.0
 
             onWidthChanged: { if (win.visible) win.syncInputRegion() }
@@ -238,7 +238,7 @@ Window {
                         g.addColorStop(0.55, Qt.rgba(0.11, 0.13, 0.18, 0.56 + t * 0.30))
                         g.addColorStop(1.0, Qt.rgba(0.08, 0.10, 0.14, 0.64 + t * 0.28))
                     }
-                    sq(0.5, 0.5, width - 1, height - 1, 15)
+                    sq(0.5, 0.5, width - 1, height - 1, 12)
                     ctx.fillStyle = g
                     ctx.fill()
                     ctx.lineWidth = 1
@@ -250,7 +250,7 @@ Window {
                     sg.addColorStop(0.30, Qt.rgba(1.0, 1.0, 1.0, 0.0))
                     sg.addColorStop(0.85, Qt.rgba(1.0, 1.0, 1.0, 0.0))
                     sg.addColorStop(1.0, isL ? Qt.rgba(1.0, 1.0, 1.0, 0.20) : Qt.rgba(1.0, 1.0, 1.0, 0.08))
-                    sq(1.5, 1.5, width - 3, height - 3, 14)
+                    sq(1.5, 1.5, width - 3, height - 3, 11)
                     ctx.fillStyle = sg
                     ctx.fill()
                 }
@@ -276,28 +276,28 @@ Window {
                             required property var modelData
                             required property int index
                             readonly property bool showSep: !modelData.pinned && index > 0 && Apps.dockItems[index - 1].pinned
-                            readonly property real iconCenterX: x + (showSep ? 11 : 0) + 21
+                            readonly property real iconCenterX: x + (showSep ? 9 : 0) + 17
                             readonly property real ptrDist: rowHover.hovered ? Math.abs(rowHover.point.position.x - iconCenterX) : 999
-                            readonly property real wave: ptrDist < 82 ? (0.5 * (1.0 + Math.cos(Math.PI * ptrDist / 82.0))) : 0.0
+                            readonly property real wave: ptrDist < 66 ? (0.5 * (1.0 + Math.cos(Math.PI * ptrDist / 66.0))) : 0.0
 
-                            width: 42 + (showSep ? 11 : 0)
-                            height: 52
+                            width: 34 + (showSep ? 9 : 0)
+                            height: 40
                             z: iconSlot.isHovered ? 3 : (wave > 0.1 ? 2 : 1)
 
                             Rectangle {
                                 visible: slotWrap.showSep
-                                x: 5
+                                x: 4
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 1
-                                height: 28
+                                height: 22
                                 color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.24)
                             }
 
                             Item {
                                 id: iconSlot
-                                x: slotWrap.showSep ? 11 : 0
-                                width: 42
-                                height: 52
+                                x: slotWrap.showSep ? 9 : 0
+                                width: 34
+                                height: 40
 
                                 readonly property bool isHovered: slotMa.containsMouse
                                 readonly property bool isPressed: slotMa.pressed
@@ -305,27 +305,27 @@ Window {
 
                                 SequentialAnimation {
                                     id: launchBounce
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -12; duration: 155; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 150; easing.type: Easing.InQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -5; duration: 105; easing.type: Easing.OutQuad }
-                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 105; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -9; duration: 145; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 140; easing.type: Easing.InQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: -4; duration: 95; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: iconSlot; property: "bounceY"; to: 0; duration: 95; easing.type: Easing.InQuad }
                                 }
 
                                 Image {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.verticalCenter: parent.verticalCenter
-                                    anchors.verticalCenterOffset: -2
-                                    width: 34
-                                    height: 34
-                                    sourceSize: Qt.size(68, 68)
+                                    anchors.verticalCenterOffset: -1
+                                    width: 26
+                                    height: 26
+                                    sourceSize: Qt.size(52, 52)
                                     smooth: true
                                     mipmap: true
                                     opacity: modelData.minimized ? 0.65 : 1.0
                                     source: "image://appicon/" + Apps.encodeIcon(modelData.icon)
-                                    scale: iconSlot.isPressed ? 0.86 : (1.0 + 0.26 * slotWrap.wave)
+                                    scale: iconSlot.isPressed ? 0.86 : (1.0 + 0.24 * slotWrap.wave)
                                     transform: [
                                         Translate {
-                                            y: iconSlot.isPressed ? 2 : (-6.0 * slotWrap.wave)
+                                            y: iconSlot.isPressed ? 2 : (-4.5 * slotWrap.wave)
                                             Behavior on y { SpringAnimation { spring: 6.4; damping: 0.48; epsilon: 0.05 } }
                                         },
                                         Translate { y: iconSlot.bounceY }
@@ -336,7 +336,7 @@ Window {
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 4
+                                    anchors.bottomMargin: 2
                                     width: 4
                                     height: 4
                                     radius: 2
@@ -402,22 +402,22 @@ Window {
 
                     Item {
                         id: deskSliver
-                        width: 12
-                        height: 52
+                        width: 10
+                        height: 40
 
                         Rectangle {
                             x: 2
                             anchors.verticalCenter: parent.verticalCenter
                             width: 1
-                            height: 28
+                            height: 22
                             color: Theme.isLight ? Qt.rgba(0.0, 0.0, 0.0, 0.16) : Qt.rgba(1.0, 1.0, 1.0, 0.24)
                         }
 
                         Rectangle {
-                            x: 7
+                            x: 6
                             anchors.verticalCenter: parent.verticalCenter
                             width: 2
-                            height: 18
+                            height: 14
                             radius: 1
                             color: (win.hoverDesktopSliver || win.desktopLocked)
                                 ? Theme.accent
