@@ -1,10 +1,11 @@
 {
-  "version": "3.0.6",
-  "title": "Refraction OS 3.0.6 (Beta) — Single-File OS-Wide Traffic Lights (window-buttons.conf)",
+  "version": "3.0.7",
+  "title": "Refraction OS 3.0.7 (Beta) — Apple Squircle Glass, Refraction-Mac Cursor & Win11 Snap/Focus WM",
   "requires_reboot": true,
   "changelog": [
-    "Added single source of truth (/etc/refraction/window-buttons.conf) + refraction-sync-buttons generator for all window buttons & titlebars",
-    "Patched Wayfire libdecoration.so to read /etc/refraction/window-buttons.conf live at runtime — tweak size/colors across VLC, SumatraPDF & Gemini without rebuilding .deb",
-    "Removed duplicate hardcoded CSS from ControlBackend & refraction-apply-theme so Dark/Light switches stay 100% uniform across Brave, Edge, Files, Studio, VLC, SumatraPDF & Gemini"
+    "Upgraded Dock (concentric 52px tray), Top Island, Start Menu, Spotlight & Focus Card to GPU-cached Apple G2/G3 Continuous Squircle glass",
+    "Built native Choice B Refraction-Mac cursor theme (slender macOS pointer, 0.7px razor hairline & soft Gaussian shadow) synced across all toolkits",
+    "Added native C++20/Qt6 refraction-wm daemon: persistent maximize/unmaximize floating-size memory, Win+Arrows & Win+Z Snap Layouts",
+    "Added Windows 11 live joint-resize SnapDivider (6px seam), gliding 2px active-window focus rim, subtle inactive pane dimming & Wayfire inactive button dimming"
   ]
 }
