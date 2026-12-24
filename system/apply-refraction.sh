@@ -78,6 +78,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
     BACKUP_ITEMS=()
     for p in \
       /etc/refraction/window-buttons.conf \
+      /usr/share/refraction/buttons \
       /etc/skel/.config \
       /etc/gtk-3.0 \
       /etc/gtk-4.0 \
@@ -110,9 +111,9 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# 1. Single Source of Truth: /etc/refraction/window-buttons.conf + Sync Script
+# 1. Single Source of Truth: /etc/refraction/window-buttons.conf + SVG Sync
 # ==============================================================================
-echo "==> Installing OS-wide window-buttons.conf & refraction-sync-buttons..."
+echo "==> Installing OS-wide window-buttons.conf & SVG refraction-sync-buttons..."
 if [ -f "$SCRIPT_DIR/window-buttons.conf" ]; then
   cp -f "$SCRIPT_DIR/window-buttons.conf" /etc/refraction/window-buttons.conf
 elif [ "$MODE_FLAG" = "ota" ] && curl -fsSL \
@@ -123,7 +124,8 @@ elif [ "$MODE_FLAG" = "ota" ] && curl -fsSL \
   mv -f /etc/refraction/window-buttons.conf.tmp /etc/refraction/window-buttons.conf
 else
   cat << 'EOF' > /etc/refraction/window-buttons.conf
-BUTTON_DIAMETER=12
+GTK_BUTTON_DIAMETER=12
+BUTTON_DIAMETER=18
 BUTTON_GAP=8
 TITLEBAR_HEIGHT=28
 TITLE_FONT="Inter 8.5"
@@ -145,9 +147,12 @@ cat << 'SYNCEOF' > /usr/local/bin/refraction-sync-buttons
 set -euo pipefail
 
 # Single generator for GTK3, GTK4, Brave, Edge & Wayfire titlebars/traffic lights.
-# Reads /etc/refraction/window-buttons.conf so all apps share exact size & colors.
+# Bakes exact GTK_BUTTON_DIAMETER circles inside 16x16 SVGs (defeats Chromium's
+# background-size: contain stretch) while Wayfire reads BUTTON_DIAMETER live.
 CONF="/etc/refraction/window-buttons.conf"
-BUTTON_DIAMETER=12
+BTN_DIR="/usr/share/refraction/buttons"
+GTK_BUTTON_DIAMETER=12
+BUTTON_DIAMETER=18
 BUTTON_GAP=8
 TITLEBAR_HEIGHT=28
 TITLE_FONT="Inter 8.5"
@@ -158,17 +163,43 @@ CLOSE_COLOR="#ff5f57"; CLOSE_HOVER="#ff8882"; CLOSE_ACTIVE="#cc362f"
 [ -f "$CONF" ] && source "$CONF"
 
 CURSOR_PX=16
-GTK_INNER=$(( BUTTON_DIAMETER > 4 ? BUTTON_DIAMETER - 2 : 8 ))
-HALF_GAP=$(( BUTTON_GAP / 2 ))
+BOX=$(( GTK_BUTTON_DIAMETER > 16 ? GTK_BUTTON_DIAMETER : 16 ))
+SVG_CX=$(awk -v b="$BOX" 'BEGIN { printf "%.2f", b / 2.0 }')
+SVG_R=$(awk -v d="$GTK_BUTTON_DIAMETER" 'BEGIN { printf "%.2f", (d - 1.0) / 2.0 }')
+MARGIN_X=$(( (BUTTON_GAP - (BOX - GTK_BUTTON_DIAMETER)) / 2 ))
+[ "$MARGIN_X" -lt 0 ] && MARGIN_X=0
 OVERRIDE_MODE="${1:-}"
+
+make_svg() {
+  local FILE="$1" FILL="$2" FOP="$3" STROKE="$4" SOP="$5"
+  cat << SVGEOF > "$FILE"
+<svg xmlns="http://www.w3.org/2000/svg" width="${BOX}" height="${BOX}" viewBox="0 0 ${BOX} ${BOX}"><circle cx="${SVG_CX}" cy="${SVG_CX}" r="${SVG_R}" fill="${FILL}" fill-opacity="${FOP}" stroke="${STROKE}" stroke-opacity="${SOP}" stroke-width="1"/></svg>
+SVGEOF
+  chmod 644 "$FILE"
+}
+
+generate_svgs() {
+  mkdir -p "$BTN_DIR"
+  make_svg "$BTN_DIR/min.svg"            "$MIN_COLOR"   "1"    "#000000" "0.22"
+  make_svg "$BTN_DIR/min-hover.svg"      "$MIN_HOVER"   "1"    "#000000" "0.34"
+  make_svg "$BTN_DIR/min-active.svg"     "$MIN_ACTIVE"  "1"    "#000000" "0.45"
+  make_svg "$BTN_DIR/max.svg"            "$MAX_COLOR"   "1"    "#000000" "0.22"
+  make_svg "$BTN_DIR/max-hover.svg"      "$MAX_HOVER"   "1"    "#000000" "0.34"
+  make_svg "$BTN_DIR/max-active.svg"     "$MAX_ACTIVE"  "1"    "#000000" "0.45"
+  make_svg "$BTN_DIR/close.svg"          "$CLOSE_COLOR" "1"    "#000000" "0.22"
+  make_svg "$BTN_DIR/close-hover.svg"    "$CLOSE_HOVER" "1"    "#000000" "0.34"
+  make_svg "$BTN_DIR/close-active.svg"   "$CLOSE_ACTIVE" "1"   "#000000" "0.45"
+  make_svg "$BTN_DIR/backdrop-dark.svg"  "#e2e8f0"      "0.22" "#e2e8f0" "0.12"
+  make_svg "$BTN_DIR/backdrop-light.svg" "#1e293b"      "0.22" "#1e293b" "0.12"
+}
 
 write_gtk_dir() {
   local DIR="$1"
   local MODE="$2"
-  local GTK_THEME="Adwaita-dark" DARK_FLAG=1
+  local GTK_THEME="Adwaita-dark" DARK_FLAG=1 BD_SVG="backdrop-dark.svg"
   local TB_BG="#151b24" TB_INACT="#10151d" TB_FG="#e2e8f0" TB_BORDER="rgba(240, 244, 248, 0.10)"
   if [ "$MODE" = "light" ]; then
-    GTK_THEME="Adwaita"; DARK_FLAG=0
+    GTK_THEME="Adwaita"; DARK_FLAG=0; BD_SVG="backdrop-light.svg"
     TB_BG="#ebe4da"; TB_INACT="#dfd8ce"; TB_FG="#1e293b"; TB_BORDER="rgba(30, 41, 59, 0.14)"
   fi
   mkdir -p "$DIR"
@@ -201,28 +232,34 @@ headerbar:backdrop, .titlebar:backdrop {
 headerbar button.titlebutton, .titlebar button.titlebutton,
 headerbar windowcontrols > button, .titlebar windowcontrols > button,
 windowcontrols > button {
-  min-width: ${GTK_INNER}px;
-  min-height: ${GTK_INNER}px;
+  min-width: ${BOX}px;
+  min-height: ${BOX}px;
   padding: 0;
-  margin: 0 ${HALF_GAP}px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.22);
+  margin: 0 ${MARGIN_X}px;
+  border: none;
+  border-radius: 0;
   box-shadow: none;
   outline: none;
-  background-image: none;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
   color: transparent;
   font-size: 0;
   -gtk-icon-source: none;
   -gtk-icon-shadow: none;
-  transition: background-color 110ms ease, border-color 110ms ease;
 }
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover,
 headerbar button.titlebutton:active, .titlebar button.titlebutton:active,
 headerbar button.titlebutton:backdrop, .titlebar button.titlebutton:backdrop,
 windowcontrols > button:hover, windowcontrols > button:active, windowcontrols > button:backdrop {
+  border: none;
   box-shadow: none;
   outline: none;
-  background-image: none;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
   color: transparent;
   -gtk-icon-source: none;
   -gtk-icon-shadow: none;
@@ -239,55 +276,44 @@ windowcontrols > button > image, windowcontrols > button:hover > image, windowco
   -gtk-icon-shadow: none;
 }
 headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize, windowcontrols > button.minimize {
-  background-color: ${MIN_COLOR};
-  border-color: rgba(165, 110, 0, 0.36);
+  background-image: url("file://${BTN_DIR}/min.svg");
 }
 headerbar button.titlebutton.minimize:hover, .titlebar button.titlebutton.minimize:hover, windowcontrols > button.minimize:hover {
-  background-color: ${MIN_HOVER};
-  border-color: rgba(255, 240, 175, 0.90);
+  background-image: url("file://${BTN_DIR}/min-hover.svg");
 }
 headerbar button.titlebutton.minimize:active, .titlebar button.titlebutton.minimize:active, windowcontrols > button.minimize:active {
-  background-color: ${MIN_ACTIVE};
-  border-color: rgba(120, 75, 0, 0.60);
+  background-image: url("file://${BTN_DIR}/min-active.svg");
 }
 headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize, windowcontrols > button.maximize {
-  background-color: ${MAX_COLOR};
-  border-color: rgba(14, 120, 28, 0.36);
+  background-image: url("file://${BTN_DIR}/max.svg");
 }
 headerbar button.titlebutton.maximize:hover, .titlebar button.titlebutton.maximize:hover, windowcontrols > button.maximize:hover {
-  background-color: ${MAX_HOVER};
-  border-color: rgba(170, 255, 184, 0.90);
+  background-image: url("file://${BTN_DIR}/max-hover.svg");
 }
 headerbar button.titlebutton.maximize:active, .titlebar button.titlebutton.maximize:active, windowcontrols > button.maximize:active {
-  background-color: ${MAX_ACTIVE};
-  border-color: rgba(10, 88, 22, 0.60);
+  background-image: url("file://${BTN_DIR}/max-active.svg");
 }
 headerbar button.titlebutton.close, .titlebar button.titlebutton.close, windowcontrols > button.close {
-  background-color: ${CLOSE_COLOR};
-  border-color: rgba(178, 36, 30, 0.36);
+  background-image: url("file://${BTN_DIR}/close.svg");
 }
 headerbar button.titlebutton.close:hover, .titlebar button.titlebutton.close:hover, windowcontrols > button.close:hover {
-  background-color: ${CLOSE_HOVER};
-  border-color: rgba(255, 195, 190, 0.90);
+  background-image: url("file://${BTN_DIR}/close-hover.svg");
 }
 headerbar button.titlebutton.close:active, .titlebar button.titlebutton.close:active, windowcontrols > button.close:active {
-  background-color: ${CLOSE_ACTIVE};
-  border-color: rgba(120, 20, 16, 0.60);
+  background-image: url("file://${BTN_DIR}/close-active.svg");
 }
 headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton,
 windowcontrols:backdrop > button {
-  background-color: alpha(${TB_FG}, 0.22);
-  border-color: alpha(${TB_FG}, 0.12);
-  color: transparent;
+  background-image: url("file://${BTN_DIR}/${BD_SVG}");
 }
 headerbar:backdrop button.titlebutton.minimize:hover, .titlebar:backdrop button.titlebutton.minimize:hover, windowcontrols:backdrop > button.minimize:hover {
-  background-color: ${MIN_COLOR};
+  background-image: url("file://${BTN_DIR}/min.svg");
 }
 headerbar:backdrop button.titlebutton.maximize:hover, .titlebar:backdrop button.titlebutton.maximize:hover, windowcontrols:backdrop > button.maximize:hover {
-  background-color: ${MAX_COLOR};
+  background-image: url("file://${BTN_DIR}/max.svg");
 }
 headerbar:backdrop button.titlebutton.close:hover, .titlebar:backdrop button.titlebutton.close:hover, windowcontrols:backdrop > button.close:hover {
-  background-color: ${CLOSE_COLOR};
+  background-image: url("file://${BTN_DIR}/close.svg");
 }
 CSSEOF
 }
@@ -337,6 +363,7 @@ sync_one_home() {
 }
 
 if [ "$(id -u)" -eq 0 ]; then
+  generate_svgs
   write_gtk_dir "/etc/gtk-3.0" "dark"
   write_gtk_dir "/etc/gtk-4.0" "dark"
   sync_one_home "/etc/skel"
@@ -691,7 +718,7 @@ if [ "$MODE_FLAG" = "ota" ]; then
   done < /etc/passwd
 fi
 
-# Push /etc/refraction/window-buttons.conf across /etc, /etc/skel & all users in one pass
+# Push /etc/refraction/window-buttons.conf + 16x16 vector SVGs across /etc, /etc/skel & all users
 /usr/local/bin/refraction-sync-buttons
 
 bash "$SCRIPT_DIR/02-hardware-adapt.sh"
