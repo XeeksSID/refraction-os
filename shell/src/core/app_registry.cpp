@@ -14,14 +14,13 @@ AppRegistry::AppRegistry(WayfireIpcClient* wayfire, QObject* parent)
     const QString pdfBin = QFileInfo::exists(QStringLiteral("/usr/local/bin/refraction-pdf"))
         ? QStringLiteral("/usr/local/bin/refraction-pdf")
         : (QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf"))
-            ? QStringLiteral("/usr/bin/sumatrapdf")
-            : QStringLiteral("evince"));
+               ? QStringLiteral("/usr/bin/sumatrapdf")
+               : QStringLiteral("evince"));
 
     pinned_ = {
         {"start", "Start", "/usr/local/bin/refraction-launcher", {}, ico + "/start.svg", true},
         {"brave", "Brave", "/usr/local/bin/refraction-brave", {}, ico + "/brave.png", false},
         {"edge", "Microsoft Edge", "/usr/local/bin/refraction-edge", {}, ico + "/edge.png", false},
-        {"gemini", "Gemini", "/usr/local/bin/refraction-gemini", {}, ico + "/gemini.svg", false},
         {"pdf", "PDF Reader", pdfBin, {}, ico + "/pdf.svg", false},
         {"vlc", "VLC Media Player", "vlc", {}, ico + "/video.svg", false},
         {"thunar", "Files", "/usr/local/bin/refraction-files", {}, ico + "/files.svg", false},
@@ -38,7 +37,6 @@ AppRegistry::AppRegistry(WayfireIpcClient* wayfire, QObject* parent)
     };
 
     indexDesktopFiles();
-
     if (wayfire_) {
         connect(wayfire_, &WayfireIpcClient::viewsChanged, this, &AppRegistry::rebuildDockItems);
     }
@@ -89,7 +87,6 @@ void AppRegistry::indexDesktopFiles() {
         for (const QString& fn : files) {
             QFile f(dir.absoluteFilePath(fn));
             if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-
             QTextStream in(&f);
             bool inEntry = false;
             QString name, icon, execRaw, wmClass;
@@ -139,9 +136,6 @@ void AppRegistry::indexDesktopFiles() {
 QString AppRegistry::matchPinnedKey(const QString& appId, const QString& title) const {
     const QString a = appId.toLower();
     const QString t = title.toLower();
-
-    // Strict Gemini match so normal Brave tabs containing "gemini" never hijack the Gemini icon
-    if (a.contains(QStringLiteral("refraction-gemini")) || a == QStringLiteral("gemini")) return QStringLiteral("gemini");
     if (a.contains(QStringLiteral("brave"))) return QStringLiteral("brave");
     if (a.contains(QStringLiteral("edge")) || a.contains(QStringLiteral("msedge"))) return QStringLiteral("edge");
     if (a.contains(QStringLiteral("sumatrapdf")) || a.contains(QStringLiteral("evince")) ||
@@ -178,7 +172,6 @@ QString AppRegistry::resolveIconRef(const QString& explicitIcon, const QString& 
 
 void AppRegistry::rebuildDockItems() {
     const QVariantList views = wayfire_ ? wayfire_->views() : QVariantList{};
-
     QHash<QString, QVariantList> pinnedViews;
     QHash<QString, QVariantList> dynGroups;
     QStringList dynOrder;
@@ -206,7 +199,6 @@ void AppRegistry::rebuildDockItems() {
         bool isActive = false;
         bool allMin = isOpen;
         QString tip = p.name;
-
         for (const QVariant& vv : vs) {
             const auto vm = vv.toMap();
             const bool min = vm.value(QStringLiteral("minimized")).toBool();
@@ -242,7 +234,6 @@ void AppRegistry::rebuildDockItems() {
         const QVariantList vs = dynGroups.value(ukey);
         const DesktopMeta meta = desktopMeta_.value(ukey);
         const QVariantMap firstV = vs.first().toMap();
-
         QString appName = !meta.name.isEmpty()
             ? meta.name
             : firstV.value(QStringLiteral("title")).toString().left(24);
@@ -280,9 +271,7 @@ void AppRegistry::rebuildDockItems() {
         result.push_back(m);
     }
 
-    // Prevent QML Repeater churn & Dock wave resets when nothing changed
     if (result == dockItems_) return;
-
     dockItems_ = std::move(result);
     emit dockItemsChanged();
 }
@@ -299,14 +288,12 @@ void AppRegistry::launchNewWindow(const QString& key) {
     const QVariantMap item = findDockItem(key);
     const QString prog = item.value(QStringLiteral("program")).toString();
     if (prog.isEmpty()) return;
-    const QStringList args = item.value(QStringLiteral("args")).toStringList();
-    QProcess::startDetached(prog, args);
+    QProcess::startDetached(prog, item.value(QStringLiteral("args")).toStringList());
 }
 
 void AppRegistry::activateItem(const QString& key) {
     const QVariantMap item = findDockItem(key);
     if (item.isEmpty()) return;
-
     if (item.value(QStringLiteral("isStart")).toBool()) {
         launchNewWindow(key);
         return;
@@ -369,7 +356,6 @@ void AppRegistry::toggleMinimizeItem(const QString& key) {
     const QVariantMap item = findDockItem(key);
     const QVariantList views = item.value(QStringLiteral("views")).toList();
     if (views.isEmpty()) return;
-
     const bool allMin = item.value(QStringLiteral("minimized")).toBool();
     for (const QVariant& vv : views) {
         const int vid = vv.toMap().value(QStringLiteral("id"), -1).toInt();
