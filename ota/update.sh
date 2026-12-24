@@ -5,7 +5,7 @@ REPO="XeeksSID/refraction-os"
 WORK_DIR=$(mktemp -d /tmp/refraction-unified-XXXXXX)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-for f in apply-refraction.sh 01-core-os.sh 02-hardware-adapt.sh 03-boot-policy.sh window-buttons.conf; do
+for f in apply-refraction.sh 01-core-os.sh 02-hardware-adapt.sh 03-boot-policy.sh window-buttons.conf cursor.conf; do
   curl -fsSL \
     -H "Accept: application/vnd.github.raw+json" \
     -H "User-Agent: RefractionOTA" \
