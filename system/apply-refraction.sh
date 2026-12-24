@@ -3,13 +3,14 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 # ==============================================================================
-# Refraction OS 3.0.8 Master Orchestrator (Single Source of Truth: ISO + OTA)
-# - Single-file cursor control (/etc/refraction/cursor.conf + refraction-sync-cursor)
-# - Single-file traffic lights (/etc/refraction/window-buttons.conf + refraction-sync-buttons)
-# - Native Wayfire [grid] + [wm-actions] + [move] snapping (refraction-wm retired)
+# Refraction OS 3.0.9 Master Orchestrator (Single Source of Truth: ISO + OTA)
+# - Compact 40px Apple squircle Dock, Gemini app removed
+# - SumatraPDF pre-launch fullscreen guard (/usr/local/bin/refraction-pdf)
+# - Native Wayfire [grid]/[wm-actions]/[move] + Win+Z / Snap Assist / Divider WM
+# - Single-file cursor.conf + window-buttons.conf applied after 01-core-os.sh
 # ==============================================================================
-export OS_VER="3.0.8"
-export SHELL_DEB_VER="3.0.8"
+export OS_VER="3.0.9"
+export SHELL_DEB_VER="3.0.9"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
@@ -114,13 +115,16 @@ fi
 bash "$SCRIPT_DIR/01-core-os.sh"
 
 # ==============================================================================
-# 1. Retire Conflicting v3.0.7 refraction-wm & Broken Generated Cursor Theme
+# 1. Remove Standalone Gemini Web App Completely
 # ==============================================================================
-echo "==> Retiring v3.0.7 refraction-wm.service & broken Refraction-Mac cursor..."
-if [ -f /etc/systemd/user/refraction-session.target ]; then
-  sed -i 's/\brefraction-wm\.service\b//g; s/  */ /g' /etc/systemd/user/refraction-session.target
-fi
-rm -f /etc/systemd/user/refraction-wm.service
+echo "==> Removing standalone Gemini app..."
+pkill -f "refraction-gemini" 2>/dev/null || true
+rm -f /usr/local/bin/refraction-gemini \
+      /usr/share/refraction/icons/gemini.svg \
+      /usr/local/share/applications/refraction-gemini.desktop \
+      /usr/share/applications/refraction-gemini.desktop \
+      /etc/skel/.local/share/applications/refraction-gemini.desktop
+rm -rf /etc/skel/.local/share/refraction-gemini /dev/shm/refraction-cache-*/gemini 2>/dev/null || true
 if [ -d /usr/share/icons/Refraction-Mac ]; then
   rm -rf /usr/share/icons/Refraction-Mac
 fi
@@ -157,7 +161,6 @@ if [ -f "$CONF" ]; then
   source "$CONF"
 fi
 
-# Fall back safely if configured theme folder isn't installed
 if [ ! -d "/usr/share/icons/${CURSOR_THEME}" ]; then
   if [ -d "/usr/share/icons/Bibata-Modern-Classic" ]; then
     CURSOR_THEME="Bibata-Modern-Classic"
@@ -180,11 +183,7 @@ update_ini_cursor() {
       if (!s_s) print "gtk-cursor-theme-size=" cpx
     }
   ' "$INI" > "$TMP"
-  if ! cmp -s "$INI" "$TMP"; then
-    mv -f "$TMP" "$INI"
-  else
-    rm -f "$TMP"
-  fi
+  if ! cmp -s "$INI" "$TMP"; then mv -f "$TMP" "$INI"; else rm -f "$TMP"; fi
 }
 
 update_wf_cursor() {
@@ -208,11 +207,7 @@ update_wf_cursor() {
       if (!h_in) { print ""; print "[input]"; print "cursor_theme = " cth; print "cursor_size = " cpx }
     }
   ' "$WF" > "$TMP"
-  if ! cmp -s "$WF" "$TMP"; then
-    mv -f "$TMP" "$WF"
-  else
-    rm -f "$TMP"
-  fi
+  if ! cmp -s "$WF" "$TMP"; then mv -f "$TMP" "$WF"; else rm -f "$TMP"; fi
 }
 
 sync_home_cursor() {
@@ -234,8 +229,10 @@ sync_home_cursor() {
 }
 
 if [ "$(id -u)" -eq 0 ]; then
-  # 1. System-wide env, default icon theme, systemd --user & GSettings schema
-  mkdir -p /etc/systemd/user.conf.d /etc/systemd/user/refraction-shell.service.d /usr/share/icons/default
+  mkdir -p /etc/systemd/user.conf.d \
+           /etc/systemd/user/refraction-shell.service.d \
+           /etc/systemd/user/refraction-wm.service.d \
+           /usr/share/icons/default
   if [ -f /etc/environment ]; then
     sed -i '/^XCURSOR_THEME=/d; /^XCURSOR_SIZE=/d' /etc/environment
   fi
@@ -254,6 +251,12 @@ CPUWeight=200
 IOSchedulingClass=best-effort
 IOSchedulingPriority=0
 KillMode=process
+Environment=XCURSOR_THEME=${CURSOR_THEME}
+Environment=XCURSOR_SIZE=${CURSOR_PX}
+EOF
+
+  cat << EOF > /etc/systemd/user/refraction-wm.service.d/99-refraction-cursor.conf
+[Service]
 Environment=XCURSOR_THEME=${CURSOR_THEME}
 Environment=XCURSOR_SIZE=${CURSOR_PX}
 EOF
@@ -359,18 +362,9 @@ CLOSE_COLOR="#ff5f57"; CLOSE_HOVER="#ff8882"; CLOSE_ACTIVE="#cc362f"
 CURSOR_THEME="Bibata-Modern-Classic"
 CURSOR_PX=16
 
-if [ -f "$CONF" ]; then
-  # shellcheck disable=SC1090
-  source "$CONF"
-fi
-if [ -f "$CURSOR_CONF" ]; then
-  # shellcheck disable=SC1090
-  source "$CURSOR_CONF"
-fi
-
-if [ ! -d "/usr/share/icons/${CURSOR_THEME}" ]; then
-  CURSOR_THEME="Bibata-Modern-Classic"
-fi
+if [ -f "$CONF" ]; then . "$CONF"; fi
+if [ -f "$CURSOR_CONF" ]; then . "$CURSOR_CONF"; fi
+[ -d "/usr/share/icons/${CURSOR_THEME}" ] || CURSOR_THEME="Bibata-Modern-Classic"
 
 BOX=$(( GTK_BUTTON_DIAMETER > 16 ? GTK_BUTTON_DIAMETER : 16 ))
 SVG_CX=$(awk -v b="$BOX" 'BEGIN { printf "%.2f", b / 2.0 }')
@@ -554,11 +548,7 @@ sync_wayfire_deco() {
       print "ignore_views = (app_id contains \"edge\") | (app_id contains \"Edge\") | (app_id contains \"msedge\") | (app_id contains \"brave\") | (app_id contains \"Brave\") | (app_id contains \"chromium\") | (app_id contains \"foot\")"
     }
   ' "$WF" > "$TMP"
-  if ! cmp -s "$WF" "$TMP"; then
-    mv -f "$TMP" "$WF"
-  else
-    rm -f "$TMP"
-  fi
+  if ! cmp -s "$WF" "$TMP"; then mv -f "$TMP" "$WF"; else rm -f "$TMP"; fi
 }
 
 sync_one_home() {
@@ -616,7 +606,75 @@ if [ -f /usr/share/refraction/libdecoration.so ] && [ -d /usr/lib/x86_64-linux-g
 fi
 
 # ==============================================================================
-# 5. BlueZ Battery1, Native Connectivity Wrappers & Dynamic Cursor Reading
+# 5. Supervise Native refraction-wm.service + SumatraPDF Fullscreen Guard
+# ==============================================================================
+echo "==> Registering refraction-wm.service & SumatraPDF fullscreen guard..."
+if [ -f /etc/systemd/user/refraction-session.target ] && [ -x /usr/bin/refraction-wm ]; then
+  if ! grep -q "refraction-wm.service" /etc/systemd/user/refraction-session.target; then
+    sed -i 's/^Wants=/Wants=refraction-wm.service /' /etc/systemd/user/refraction-session.target
+  fi
+fi
+
+SUMATRA_BIN=$(command -v sumatrapdf || true)
+if [ -n "$SUMATRA_BIN" ] && [ -x "$SUMATRA_BIN" ]; then
+  cat << EOF > /usr/local/bin/refraction-pdf
+#!/bin/bash
+if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
+export XCURSOR_THEME="\${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
+export XCURSOR_SIZE="\${CURSOR_PX:-16}" # refraction-cursor-lock
+
+if [ -z "\${DISPLAY:-}" ]; then
+  XDISP=\$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="\${XDISP:-:0}"
+fi
+[ -f "\$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "\$HOME/.Xresources" >/dev/null 2>&1 || true # refraction-cursor-lock
+
+# Pre-launch guard: strip SumatraPDF fullscreen/presentation states globally & inside FileStates
+SUM_DIR="\$HOME/.config/SumatraPDF"
+SUM_CFG="\$SUM_DIR/SumatraPDF-settings.txt"
+mkdir -p "\$SUM_DIR"
+if [ ! -f "\$SUM_CFG" ]; then
+  printf 'WindowState = 1\nShowCaption = true\nUseTabs = false\n' > "\$SUM_CFG"
+else
+  TMP_SUM=\$(mktemp "\${SUM_CFG}.XXXXXX")
+  awk '
+    /^[[:space:]]*WindowState[[:space:]]*=/ {
+      match(\$0, /^[[:space:]]*/)
+      indent = substr(\$0, RSTART, RLENGTH)
+      val = \$0
+      sub(/^[[:space:]]*WindowState[[:space:]]*=[[:space:]]*/, "", val)
+      sub(/[[:space:]\r]*$/, "", val)
+      if (val == "3" || val == "4") val = "1"
+      if (indent == "") seen_ws = 1
+      print indent "WindowState = " val
+      next
+    }
+    /^ShowCaption[[:space:]]*=/ { seen_sc = 1; print "ShowCaption = true"; next }
+    /^UseTabs[[:space:]]*=/ { seen_ut = 1; print "UseTabs = false"; next }
+    { print }
+    END {
+      if (!seen_ws) print "WindowState = 1"
+      if (!seen_sc) print "ShowCaption = true"
+      if (!seen_ut) print "UseTabs = false"
+    }
+  ' "\$SUM_CFG" > "\$TMP_SUM" && mv -f "\$TMP_SUM" "\$SUM_CFG"
+fi
+
+CLEAN_ARGS=()
+for arg in "\$@"; do
+  case "\$arg" in
+    -fullscreen|--fullscreen|-presentation|--presentation) continue ;;
+    *) CLEAN_ARGS+=("\$arg") ;;
+  esac
+done
+
+exec "$SUMATRA_BIN" "\${CLEAN_ARGS[@]}"
+EOF
+  chmod 755 /usr/local/bin/refraction-pdf
+fi
+
+# ==============================================================================
+# 6. BlueZ Battery1, Dynamic-Cursor Wrappers & Theme Reloader
 # ==============================================================================
 echo "==> Configuring BlueZ Battery1, connectivity & dynamic cursor wrappers..."
 command -v xrdb >/dev/null 2>&1 || apt-get install -y --no-install-recommends x11-xserver-utils 2>/dev/null || true
@@ -687,7 +745,6 @@ fi
 THEMEEOF
 chmod 755 /usr/local/bin/refraction-apply-theme
 
-# Patch refraction-session-start so it always reads /etc/refraction/cursor.conf live
 if [ -f /usr/local/bin/refraction-session-start ]; then
   TMP_SS=$(mktemp /usr/local/bin/refraction-session-start.XXXXXX)
   awk '
@@ -713,11 +770,10 @@ fi
 
 patch_browser_wrapper() {
   local F="$1"
-  local IS_BROWSER="${2:-1}"
   [ -f "$F" ] || return 0
   local TMP
   TMP=$(mktemp "${F}.XXXXXX")
-  awk -v isb="${IS_BROWSER}" '
+  awk '
     /# refraction-cursor-lock/ { next }
     /# refraction-prio-lock/ { next }
     NR == 1 {
@@ -725,17 +781,15 @@ patch_browser_wrapper() {
       print "if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock"
       print "export XCURSOR_THEME=\"${CURSOR_THEME:-Bibata-Modern-Classic}\" # refraction-cursor-lock"
       print "export XCURSOR_SIZE=\"${CURSOR_PX:-16}\" # refraction-cursor-lock"
-      if (isb == "1") {
-        print "renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock"
-        print "ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock"
-      }
+      print "renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock"
+      print "ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock"
       next
     }
-    /microsoft-edge-stable|sumatrapdf/ {
+    /microsoft-edge-stable/ {
       print "[ -f \"$HOME/.Xresources\" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge \"$HOME/.Xresources\" >/dev/null 2>&1 || true # refraction-cursor-lock"
     }
     {
-      if (isb == "1" && $0 ~ /--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/ && $0 !~ /WaylandWindowDecorations/) {
+      if ($0 ~ /--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/ && $0 !~ /WaylandWindowDecorations/) {
         sub(/--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/, "--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization,WaylandWindowDecorations")
       }
       print
@@ -745,42 +799,8 @@ patch_browser_wrapper() {
   chmod 755 "$F"
 }
 
-patch_browser_wrapper /usr/local/bin/refraction-brave 1
-patch_browser_wrapper /usr/local/bin/refraction-edge 1
-patch_browser_wrapper /usr/local/bin/refraction-pdf 0
-
-cat << 'GEMEOF' > /usr/local/bin/refraction-gemini
-#!/bin/bash
-if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
-export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
-export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
-renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock
-ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock
-if [ -z "${DISPLAY:-}" ]; then
-  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
-  export DISPLAY="${XDISP:-:0}"
-fi
-[ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true # refraction-cursor-lock
-CACHE_DIR="/dev/shm/refraction-cache-$USER/gemini"
-mkdir -p "$HOME/.local/share/refraction-gemini" "$CACHE_DIR"
-chmod 700 "/dev/shm/refraction-cache-$USER" 2>/dev/null || true
-GEMINI_CACHE=83886080
-if [ -f /etc/refraction/mem-profile.env ]; then . /etc/refraction/mem-profile.env; fi
-/usr/bin/brave-browser \
-  --ozone-platform=x11 --password-store=basic --ignore-gpu-blocklist \
-  --enable-gpu-rasterization --enable-oop-rasterization --enable-smooth-scrolling \
-  --enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization \
-  --disk-cache-dir="$CACHE_DIR" --disk-cache-size="${GEMINI_CACHE}" \
-  --user-data-dir="$HOME/.local/share/refraction-gemini" \
-  --app=https://gemini.google.com --class=refraction-gemini "$@"
-RC=$?
-sleep 1
-if ! pgrep -u "$USER" -f "refraction-gemini" >/dev/null 2>&1; then
-  rm -rf "$CACHE_DIR" 2>/dev/null || true
-fi
-exit $RC
-GEMEOF
-chmod 755 /usr/local/bin/refraction-gemini
+patch_browser_wrapper /usr/local/bin/refraction-brave
+patch_browser_wrapper /usr/local/bin/refraction-edge
 
 sync_browser_and_pdf_chrome() {
   local H="$1"
@@ -801,29 +821,36 @@ sync_browser_and_pdf_chrome() {
     fi
   done
 
-  local GEM_PREF="$H/.local/share/refraction-gemini/Default/Preferences"
-  mkdir -p "$(dirname "$GEM_PREF")"
-  if [ ! -f "$GEM_PREF" ]; then
-    printf '{"browser":{"custom_chrome_frame":false},"extensions":{"theme":{"system_theme":1}}}\n' > "$GEM_PREF"
-  else
-    local GTMP
-    GTMP=$(mktemp "${GEM_PREF}.XXXXXX")
-    if jq -c '.browser.custom_chrome_frame = false | .extensions.theme.system_theme = 1' "$GEM_PREF" > "$GTMP" 2>/dev/null; then
-      mv -f "$GTMP" "$GEM_PREF"
-    else
-      rm -f "$GTMP"
-    fi
-  fi
-
   local SUM_CFG="$H/.config/SumatraPDF/SumatraPDF-settings.txt"
   if [ -f "$SUM_CFG" ]; then
-    sed -i 's/^WindowState[[:space:]]*=[[:space:]]*3/WindowState = 1/' "$SUM_CFG"
-    grep -q '^ShowCaption[[:space:]]*=' "$SUM_CFG" && sed -i 's/^ShowCaption[[:space:]]*=.*/ShowCaption = true/' "$SUM_CFG" || true
+    local TMP_SUM
+    TMP_SUM=$(mktemp "${SUM_CFG}.XXXXXX")
+    awk '
+      /^[[:space:]]*WindowState[[:space:]]*=/ {
+        match($0, /^[[:space:]]*/)
+        indent = substr($0, RSTART, RLENGTH)
+        val = $0
+        sub(/^[[:space:]]*WindowState[[:space:]]*=[[:space:]]*/, "", val)
+        sub(/[[:space:]\r]*$/, "", val)
+        if (val == "3" || val == "4") val = "1"
+        if (indent == "") seen_ws = 1
+        print indent "WindowState = " val
+        next
+      }
+      /^ShowCaption[[:space:]]*=/ { seen_sc = 1; print "ShowCaption = true"; next }
+      /^UseTabs[[:space:]]*=/ { seen_ut = 1; print "UseTabs = false"; next }
+      { print }
+      END {
+        if (!seen_ws) print "WindowState = 1"
+        if (!seen_sc) print "ShowCaption = true"
+        if (!seen_ut) print "UseTabs = false"
+      }
+    ' "$SUM_CFG" > "$TMP_SUM" && mv -f "$TMP_SUM" "$SUM_CFG"
   fi
 }
 
 # ==============================================================================
-# 6. Restore Native Wayfire [grid] + [wm-actions] + [move] & Clean [command]
+# 7. Keep Native Wayfire [grid]/[wm-actions]/[move] + Wire Win+Z Snap Layouts
 # ==============================================================================
 sync_home_motion_and_snap() {
   local H="$1"
@@ -866,6 +893,9 @@ sync_home_motion_and_snap() {
         } else if (s == "[switcher]") {
           if (!s_swd) print "duration = 150ms sigmoid"
           if (!s_swi) print "initial_animation = 130ms sigmoid"
+        } else if (s == "[command]") {
+          if (!s_wmb) print "binding_wm_layouts = <super> KEY_Z"
+          if (!s_wmc) print "command_wm_layouts = /usr/bin/refraction-wm-ctl layouts"
         }
       }
       /^\[/ {
@@ -876,6 +906,7 @@ sync_home_motion_and_snap() {
         if (sec == "[wm-actions]") h_wm=1
         if (sec == "[move]") h_move=1
         if (sec == "[switcher]") h_sw=1
+        if (sec == "[command]") h_cmd=1
         print; next
       }
       sec == "[core]" && /^plugins[[:space:]]*=/ {
@@ -910,7 +941,9 @@ sync_home_motion_and_snap() {
       sec == "[move]" && /^join_views[[:space:]]*=/ { print "join_views = false"; s_mjoin=1; next }
       sec == "[switcher]" && /^duration[[:space:]]*=/ { print "duration = 150ms sigmoid"; s_swd=1; next }
       sec == "[switcher]" && /^initial_animation[[:space:]]*=/ { print "initial_animation = 130ms sigmoid"; s_swi=1; next }
-      sec == "[command]" && /^(binding|command)_wm_[A-Za-z0-9_]+[[:space:]]*=/ { next }
+      sec == "[command]" && /^(binding|command)_wm_(left|right|up|down|max)[[:space:]]*=/ { next }
+      sec == "[command]" && /^binding_wm_layouts[[:space:]]*=/ { print "binding_wm_layouts = <super> KEY_Z"; s_wmb=1; next }
+      sec == "[command]" && /^command_wm_layouts[[:space:]]*=/ { print "command_wm_layouts = /usr/bin/refraction-wm-ctl layouts"; s_wmc=1; next }
       sec == "[command]" && /^binding_taskview[[:space:]]*=/ { print "binding_taskview = <super> KEY_TAB"; next }
       sec == "[command]" && /^binding_showdesk[[:space:]]*=/ { print "binding_showdesk = <super> KEY_D"; next }
       { print }
@@ -922,41 +955,30 @@ sync_home_motion_and_snap() {
         if (!h_wm) { print ""; print "[wm-actions]"; flush_missing("[wm-actions]") }
         if (!h_move) { print ""; print "[move]"; flush_missing("[move]") }
         if (!h_sw) { print ""; print "[switcher]"; flush_missing("[switcher]") }
+        if (!h_cmd) { print ""; print "[command]"; flush_missing("[command]") }
       }
     ' "$H/.config/wayfire.ini" > "$WF_TMP"
-    if ! cmp -s "$H/.config/wayfire.ini" "$WF_TMP"; then
-      mv -f "$WF_TMP" "$H/.config/wayfire.ini"
-    else
-      rm -f "$WF_TMP"
-    fi
+    if ! cmp -s "$H/.config/wayfire.ini" "$WF_TMP"; then mv -f "$WF_TMP" "$H/.config/wayfire.ini"; else rm -f "$WF_TMP"; fi
   fi
 }
 
-echo "==> Syncing native Wayfire snapping & browser chrome across skel & users..."
+echo "==> Syncing native Wayfire snapping, browser chrome & removing Gemini data..."
 sync_home_motion_and_snap "/etc/skel"
 
 if [ "$MODE_FLAG" = "ota" ]; then
   while IFS=: read -r uname _ uid _ _ uhome _; do
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 65000 ] && [ -d "$uhome" ] || continue
+    rm -f "$uhome/.local/share/applications/refraction-gemini.desktop" 2>/dev/null || true
+    rm -rf "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
     sync_home_motion_and_snap "$uhome"
     [ -f "$uhome/.config/wayfire.ini" ] && chown "$uname:$uname" "$uhome/.config/wayfire.ini" 2>/dev/null || true
-    chown -R "$uname:$uname" "$uhome/.local/share/refraction-gemini" 2>/dev/null || true
     [ -d "$uhome/.config/BraveSoftware" ] && chown -R "$uname:$uname" "$uhome/.config/BraveSoftware" 2>/dev/null || true
     [ -d "$uhome/.config/microsoft-edge" ] && chown -R "$uname:$uname" "$uhome/.config/microsoft-edge" 2>/dev/null || true
     [ -d "$uhome/.config/SumatraPDF" ] && chown -R "$uname:$uname" "$uhome/.config/SumatraPDF" 2>/dev/null || true
-    if [ -d "/run/user/$uid" ]; then
-      su - "$uname" -c "
-        export XDG_RUNTIME_DIR=/run/user/$uid
-        export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
-        systemctl --user stop refraction-wm.service 2>/dev/null || true
-        systemctl --user disable refraction-wm.service 2>/dev/null || true
-        systemctl --user daemon-reload 2>/dev/null || true
-      " >/dev/null 2>&1 || true
-    fi
   done < /etc/passwd
 fi
 
-# Apply both single-source-of-truth generators AFTER 01-core-os.sh & Wayfire snap sync
+# Run single-source-of-truth generators LAST so cursor.conf & window-buttons.conf win over 01-core-os.sh
 /usr/local/bin/refraction-sync-buttons
 /usr/local/bin/refraction-sync-cursor
 
