@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 3.0.8)"
+        description: "Debian package version (e.g. 3.0.9)"
         required: true
-        default: "3.0.8"
+        default: "3.0.9"
 
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: "Compile C++20 Shell, Connectivity & Config-Driven Wayfire Decor (.deb)"
+      - name: "Compile C++20 Shell, Connectivity, WM & Config-Driven Wayfire Decor (.deb)"
         run: |
           mkdir -p dist .ci-tmp
           trap 'rm -rf .ci-tmp' EXIT
@@ -195,7 +195,7 @@ jobs:
           STAGE="/tmp/refraction-shell-pkg"
           rm -rf "$STAGE"
 
-          # 1. Compile C++20 Refraction Shell (with Apple Squircle QML surfaces)
+          # 1. Compile C++20 Refraction Shell
           cmake -S shell -B build-shell -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr
@@ -211,7 +211,16 @@ jobs:
             DESTDIR="$STAGE" cmake --install build-connectivity
           fi
 
-          # 3. Compile Config-Driven Wayfire 0.9.0 libdecoration.so (with inactive button dimming)
+          # 3. Compile Native Snap Layouts / Snap Assist / Joint Divider Daemon (wm/)
+          if [ -f wm/CMakeLists.txt ]; then
+            cmake -S wm -B build-wm -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr
+            cmake --build build-wm --parallel
+            DESTDIR="$STAGE" cmake --install build-wm
+          fi
+
+          # 4. Compile Config-Driven Wayfire 0.9.0 libdecoration.so
           apt-get build-dep -y wayfire
           WF_WORK="/tmp/wf-decor-build"
           rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
@@ -240,11 +249,11 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Refraction OS <refraction@local>
-          Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
+          Depends: libqt6core6t64, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
           Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
-           Single-process Qt6 Quick + LayerShellQt desktop shell with Apple continuous
-           squircle glass, native Liquid Glass connectivity suite, config-driven Wayfire
-           traffic-light decor, zero-fork telemetry, and HDD warmer.
+           Single-process Qt6 Quick + LayerShellQt desktop shell (compact 40px squircle dock),
+           native Liquid Glass connectivity suite, native-first Snap Layouts/Assist/Divider WM
+           companion, and config-driven Wayfire traffic-light decor.
           EOF
 
           cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-shell.service"
@@ -259,6 +268,21 @@ jobs:
           Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
           Environment=QSG_RENDER_LOOP=threaded
           ExecStart=/usr/bin/refraction-shell
+          Restart=on-failure
+          RestartSec=1
+          EOF
+
+          cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-wm.service"
+          [Unit]
+          Description=Refraction OS 3.0 Snap Layouts, Snap Assist & Joint Divider
+          PartOf=refraction-session.target
+          After=refraction-shell.service
+
+          [Service]
+          Nice=-3
+          Environment=QT_QPA_PLATFORM=wayland
+          Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+          ExecStart=/usr/bin/refraction-wm
           Restart=on-failure
           RestartSec=1
           EOF
@@ -282,5 +306,5 @@ jobs:
         with:
           tag_name: "shell-v${{ inputs.version }}-b${{ github.run_number }}"
           name: "Refraction Shell C++ v${{ inputs.version }} (#${{ github.run_number }})"
-          body: "Compiled native C++20 Refraction Shell (Apple squircle glass) + Connectivity + Config-Driven Wayfire Decor for Debian 13 (Trixie) amd64."
+          body: "Compiled native C++20 Refraction Shell (compact 40px squircle dock, Gemini removed) + Connectivity + Native-First Snap WM Companion + Config-Driven Wayfire Decor for Debian 13 (Trixie) amd64."
           files: dist/*.deb
