@@ -34,7 +34,6 @@ Window {
     function resolveActiveIcon() {
         if (!hasActiveWin) return ""
         const appId = (Wayfire.activeWindow.appId || "").toLowerCase()
-        if (appId.indexOf("gemini") >= 0) return "/usr/share/refraction/icons/gemini.svg"
         if (appId.indexOf("brave") >= 0) return "/usr/share/refraction/icons/brave.png"
         if (appId.indexOf("edge") >= 0 || appId.indexOf("msedge") >= 0) return "/usr/share/refraction/icons/edge.png"
         if (appId.indexOf("sumatrapdf") >= 0 || appId.indexOf("evince") >= 0) return "/usr/share/refraction/icons/pdf.svg"
