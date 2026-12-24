@@ -21,7 +21,6 @@
 
 namespace {
 
-// Pure C++20 recursive-descent math parser for Spotlight (zero eval, sub-ms)
 class MathParser {
 public:
     explicit MathParser(const std::string& input) : s_(input), pos_(0) {}
@@ -205,14 +204,14 @@ void LauncherBackend::loadDesktopApps() {
     apps_.clear();
     const QString ico = QStringLiteral("/usr/share/refraction/icons");
     const bool hasSumatra = QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf"));
+    const QString pdfBin = QFileInfo::exists(QStringLiteral("/usr/local/bin/refraction-pdf"))
+        ? QStringLiteral("/usr/local/bin/refraction-pdf")
+        : (hasSumatra ? QStringLiteral("/usr/bin/sumatrapdf") : QStringLiteral("evince"));
 
-    // 1. Curated featured study & system suite (always shown in Start Menu grid)
     apps_ = {
         {"brave", "Brave", ico + "/brave.png", false, "/usr/local/bin/refraction-brave", {}, "brave", "browser web internet", true},
         {"edge", "Microsoft Edge", ico + "/edge.png", false, "/usr/local/bin/refraction-edge", {}, "edge", "browser rewards web", true},
-        {"gemini", "Gemini", ico + "/gemini.svg", false, "/usr/local/bin/refraction-gemini", {}, "gemini", "ai chat study assistant", true},
-        {"pdf", hasSumatra ? "SumatraPDF" : "PDF Reader", ico + "/pdf.svg", false,
-         hasSumatra ? "/usr/bin/sumatrapdf" : "evince", {}, "pdf", "pdf ebook notes ncert", true},
+        {"pdf", hasSumatra ? "SumatraPDF" : "PDF Reader", ico + "/pdf.svg", false, pdfBin, {}, "pdf", "pdf ebook notes ncert", true},
         {"vlc", "VLC Player", ico + "/video.svg", false, "vlc", {}, "vlc", "video lecture media player", true},
         {"files", "Files", ico + "/files.svg", false, "/usr/local/bin/refraction-files", {}, "thunar", "explorer folder thunar", true},
         {"studio", "Refraction Studio", ico + "/studio.svg", false, "/usr/local/bin/refraction-studio", {}, "refraction-studio", "theme wallpaper personalize settings", true},
@@ -232,7 +231,8 @@ void LauncherBackend::loadDesktopApps() {
         "foot-server", "footclient", "brave-browser", "microsoft-edge", "evince", "org.gnome.evince",
         "sumatrapdf", "vlc", "thunar", "thunar-bulk-rename", "thunar-settings", "thunar-volman-settings",
         "uxterm", "xterm", "nm-connection-editor", "blueman-adapters", "blueman-manager",
-        "refraction-studio", "refraction-update", "refraction-wifi", "refraction-bluetooth"
+        "refraction-studio", "refraction-update", "refraction-wifi", "refraction-bluetooth",
+        "refraction-gemini"
     };
 
     const QStringList dirs = {
@@ -387,16 +387,11 @@ QVariantList LauncherBackend::searchStartApps(const QString& query) {
     if (q.isEmpty()) {
         for (const auto& a : apps_) {
             if (!a.featured) continue;
-            QVariantMap m;
-            m["kind"] = "app";
-            m["title"] = a.name;
-            m["subtitle"] = "";
-            m["icon"] = a.icon;
-            m["isSvg"] = a.isSvg;
-            m["program"] = a.program;
-            m["args"] = a.args;
-            m["focusKey"] = a.focusKey;
-            out.push_back(m);
+            out.push_back(QVariantMap{
+                {"kind", "app"}, {"title", a.name}, {"subtitle", ""},
+                {"icon", a.icon}, {"isSvg", a.isSvg},
+                {"program", a.program}, {"args", a.args}, {"focusKey", a.focusKey}
+            });
         }
         return out;
     }
@@ -430,7 +425,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
     QVariantList out;
 
     if (raw.isEmpty()) {
-        // Show top 6 quick-launch study apps when Spotlight opens empty
         int count = 0;
         for (const auto& a : apps_) {
             if (!a.featured) continue;
@@ -444,7 +438,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
         return out;
     }
 
-    // 1. Live Math Calculator
     QString calcAns;
     if (evaluateMath(raw, calcAns)) {
         out.push_back(QVariantMap{
@@ -457,7 +450,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
         });
     }
 
-    // 2. Quick System Commands
     struct SysCmd { const char* match; const char* title; const char* sub; const char* icon; const char* action; };
     static const SysCmd kSysCmds[] = {
         {"lock", "Lock Screen", "System command", "lock", "lock"},
@@ -483,7 +475,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
         }
     }
 
-    // 3. Matching Apps (max 5)
     const QVariantList matchedApps = searchStartApps(raw);
     for (int i = 0; i < matchedApps.size() && i < 5; ++i) {
         QVariantMap m = matchedApps[i].toMap();
@@ -491,7 +482,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
         out.push_back(m);
     }
 
-    // 4. Lazy RAM-indexed local files in ~/Data, ~/Documents, ~/Downloads, ~/Desktop (max 4)
     if (q.size() >= 2) {
         ensureFileIndexAsync();
         int fileCount = 0;
@@ -510,7 +500,6 @@ QVariantList LauncherBackend::searchSpotlight(const QString& query) {
         }
     }
 
-    // 5. Web Search Fallback in Brave
     if (out.size() < 8) {
         out.push_back(QVariantMap{
             {"kind", "web"},
@@ -536,8 +525,7 @@ bool LauncherBackend::tryFocusExisting(const QString& focusKey) const {
         const QString t = v.value(QStringLiteral("title")).toString().toLower();
         bool match = false;
 
-        if (fk == "gemini") match = a.contains("refraction-gemini") || a == "gemini";
-        else if (fk == "brave") match = a.contains("brave") && !a.contains("gemini");
+        if (fk == "brave") match = a.contains("brave");
         else if (fk == "edge") match = a.contains("edge") || a.contains("msedge");
         else if (fk == "pdf") match = a.contains("sumatrapdf") || a.contains("evince") || t.contains("sumatrapdf");
         else match = a.contains(fk) || t.contains(fk);
