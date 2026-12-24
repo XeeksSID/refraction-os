@@ -7,7 +7,6 @@ Window {
     id: focusWin
     readonly property int cardWidth: 276
     readonly property int targetHeight: Math.max(116, Math.min(360, Math.ceil(cardCol.implicitHeight + 28)))
-
     width: cardWidth
     minimumWidth: cardWidth
     maximumWidth: cardWidth
@@ -33,14 +32,10 @@ Window {
         }
     }
 
-    Rectangle {
+    Item {
         id: card
         width: focusWin.cardWidth
         height: focusWin.height
-        radius: 15
-        color: Theme.glassBg
-        border.width: 1
-        border.color: Theme.border
 
         Behavior on height {
             NumberAnimation {
@@ -50,19 +45,45 @@ Window {
             }
         }
 
-        Rectangle {
+        Canvas {
+            id: focusBg
             anchors.fill: parent
-            anchors.margins: 1
-            radius: 14
-            gradient: Gradient {
-                GradientStop {
-                    position: 0.0
-                    color: Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.34) : Qt.rgba(1.0, 1.0, 1.0, 0.11)
+            layer.enabled: true
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            Connections { target: Theme; function onChanged() { focusBg.requestPaint() } }
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (width < 4 || height < 4) return
+                function sq(x, y, w, h, r) {
+                    var s = Math.min(r * 1.48, Math.min(w, h) / 2.0)
+                    var c = s * 0.135
+                    ctx.beginPath()
+                    ctx.moveTo(x + s, y)
+                    ctx.lineTo(x + w - s, y)
+                    ctx.bezierCurveTo(x + w - c, y, x + w, y + c, x + w, y + s)
+                    ctx.lineTo(x + w, y + h - s)
+                    ctx.bezierCurveTo(x + w, y + h - c, x + w - c, y + h, x + w - s, y + h)
+                    ctx.lineTo(x + s, y + h)
+                    ctx.bezierCurveTo(x + c, y + h, x, y + h - c, x, y + h - s)
+                    ctx.lineTo(x, y + s)
+                    ctx.bezierCurveTo(x, y + c, x + c, y, x + s, y)
+                    ctx.closePath()
                 }
-                GradientStop {
-                    position: 0.32
-                    color: Qt.rgba(1.0, 1.0, 1.0, 0.0)
-                }
+                sq(0.5, 0.5, width - 1, height - 1, 15)
+                ctx.fillStyle = Theme.glassBg
+                ctx.fill()
+                ctx.lineWidth = 1
+                ctx.strokeStyle = Theme.border
+                ctx.stroke()
+
+                var sg = ctx.createLinearGradient(0, 1, 0, height - 1)
+                sg.addColorStop(0.0, Theme.isLight ? Qt.rgba(1.0, 1.0, 1.0, 0.34) : Qt.rgba(1.0, 1.0, 1.0, 0.11))
+                sg.addColorStop(0.32, Qt.rgba(1.0, 1.0, 1.0, 0.0))
+                sq(1.5, 1.5, width - 3, height - 3, 14)
+                ctx.fillStyle = sg
+                ctx.fill()
             }
         }
 
@@ -78,37 +99,26 @@ Window {
 
             RowLayout {
                 Layout.fillWidth: true
-
                 Text {
                     text: "Focus"
                     color: Theme.fg
-                    font.family: "Inter"
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
+                    font.family: "Inter"; font.pixelSize: 14; font.weight: Font.DemiBold
                     Layout.fillWidth: true
                 }
-
                 Rectangle {
-                    width: 22; height: 22
-                    radius: 7
+                    width: 22; height: 22; radius: 7
                     opacity: (cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.0
                     scale: addBtnMa.pressed ? 0.90 : ((cardHover.hovered || focusWin.addingTask) ? 1.0 : 0.88)
                     color: addBtnMa.containsMouse ? Theme.cardHover : Theme.cardBg
-
                     Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                     Behavior on scale { SpringAnimation { spring: 5.8; damping: 0.48; epsilon: 0.002 } }
-
                     Image {
                         anchors.centerIn: parent
-                        width: 12; height: 12
-                        sourceSize: Qt.size(24, 24)
+                        width: 12; height: 12; sourceSize: Qt.size(24, 24)
                         source: "image://icon/plus/" + Theme.hex(Theme.fg)
                     }
-
                     MouseArea {
-                        id: addBtnMa
-                        anchors.fill: parent
-                        hoverEnabled: true
+                        id: addBtnMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: {
                             focusWin.editingIndex = -1
                             focusWin.addingTask = !focusWin.addingTask
@@ -121,10 +131,8 @@ Window {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-
                 Repeater {
                     model: Focus.tasks
-
                     RowLayout {
                         id: taskRow
                         required property var modelData
@@ -133,45 +141,33 @@ Window {
                         spacing: 8
 
                         Rectangle {
-                            width: 16; height: 16
-                            radius: 8
+                            width: 16; height: 16; radius: 8
                             Layout.alignment: Qt.AlignVCenter
                             color: modelData.done ? Theme.accent : "transparent"
                             border.width: 2
                             border.color: modelData.done ? Theme.accent : Theme.sub
                             scale: chkMa.pressed ? 0.84 : 1.0
-
                             Behavior on color { ColorAnimation { duration: 150 } }
                             Behavior on border.color { ColorAnimation { duration: 150 } }
                             Behavior on scale { SpringAnimation { spring: 6.2; damping: 0.44; epsilon: 0.002 } }
-
                             Image {
                                 visible: modelData.done
                                 anchors.centerIn: parent
-                                width: 10; height: 10
-                                sourceSize: Qt.size(20, 20)
+                                width: 10; height: 10; sourceSize: Qt.size(20, 20)
                                 source: "image://icon/check/" + Theme.hex(Theme.accentFg)
                             }
-
-                            MouseArea {
-                                id: chkMa
-                                anchors.fill: parent
-                                onClicked: Focus.toggleTask(taskRow.index)
-                            }
+                            MouseArea { id: chkMa; anchors.fill: parent; onClicked: Focus.toggleTask(taskRow.index) }
                         }
 
                         Text {
                             visible: focusWin.editingIndex !== taskRow.index
                             text: modelData.text
                             color: modelData.done ? Theme.sub : Theme.fg
-                            font.family: "Inter"
-                            font.pixelSize: 13
+                            font.family: "Inter"; font.pixelSize: 13
                             font.strikeout: modelData.done
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
-
                             Behavior on color { ColorAnimation { duration: 160 } }
-
                             MouseArea {
                                 anchors.fill: parent
                                 onClicked: Focus.toggleTask(taskRow.index)
@@ -189,43 +185,23 @@ Window {
                             id: editField
                             visible: focusWin.editingIndex === taskRow.index
                             Layout.fillWidth: true
-                            color: Theme.fg
-                            font.family: "Inter"
-                            font.pixelSize: 13
-                            background: Rectangle {
-                                radius: 7
-                                color: Theme.inputBg
-                                border.width: 1
-                                border.color: Theme.accent
-                            }
-                            onAccepted: {
-                                Focus.editTask(taskRow.index, text)
-                                focusWin.editingIndex = -1
-                            }
+                            color: Theme.fg; font.family: "Inter"; font.pixelSize: 13
+                            background: Rectangle { radius: 7; color: Theme.inputBg; border.width: 1; border.color: Theme.accent }
+                            onAccepted: { Focus.editTask(taskRow.index, text); focusWin.editingIndex = -1 }
                             Keys.onEscapePressed: focusWin.editingIndex = -1
                         }
 
                         Rectangle {
-                            width: 18; height: 18
-                            radius: 6
+                            width: 18; height: 18; radius: 6
                             opacity: cardHover.hovered ? 0.88 : 0.0
                             color: delMa.containsMouse ? Qt.rgba(0.86, 0.22, 0.22, 0.28) : "transparent"
-
                             Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
                             Image {
                                 anchors.centerIn: parent
-                                width: 10; height: 10
-                                sourceSize: Qt.size(20, 20)
+                                width: 10; height: 10; sourceSize: Qt.size(20, 20)
                                 source: "image://icon/close/" + (delMa.containsMouse ? "f87171" : Theme.hex(Theme.sub))
                             }
-
-                            MouseArea {
-                                id: delMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: Focus.removeTask(taskRow.index)
-                            }
+                            MouseArea { id: delMa; anchors.fill: parent; hoverEnabled: true; onClicked: Focus.removeTask(taskRow.index) }
                         }
                     }
                 }
@@ -235,26 +211,12 @@ Window {
                 id: newField
                 visible: focusWin.addingTask
                 Layout.fillWidth: true
-                placeholderText: "Add chapter or task... (Enter)"
+                placeholderText: "Add chapter or task… (Enter)"
                 placeholderTextColor: Theme.sub
-                color: Theme.fg
-                font.family: "Inter"
-                font.pixelSize: 13
-                background: Rectangle {
-                    radius: 8
-                    color: Theme.inputBg
-                    border.width: 1
-                    border.color: Theme.accent
-                }
-                onAccepted: {
-                    Focus.addTask(text)
-                    text = ""
-                    focusWin.addingTask = false
-                }
-                Keys.onEscapePressed: {
-                    text = ""
-                    focusWin.addingTask = false
-                }
+                color: Theme.fg; font.family: "Inter"; font.pixelSize: 13
+                background: Rectangle { radius: 8; color: Theme.inputBg; border.width: 1; border.color: Theme.accent }
+                onAccepted: { Focus.addTask(text); text = ""; focusWin.addingTask = false }
+                Keys.onEscapePressed: { text = ""; focusWin.addingTask = false }
             }
         }
     }
