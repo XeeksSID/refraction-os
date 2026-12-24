@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 3.0.7)"
+        description: "Debian package version (e.g. 3.0.8)"
         required: true
-        default: "3.0.7"
+        default: "3.0.8"
 
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: "Compile C++20 Shell, Connectivity, WM, Wayfire Decor & Refraction-Mac Cursor (.deb)"
+      - name: "Compile C++20 Shell, Connectivity & Config-Driven Wayfire Decor (.deb)"
         run: |
           mkdir -p dist .ci-tmp
           trap 'rm -rf .ci-tmp' EXIT
@@ -178,179 +178,6 @@ jobs:
           print(f"==> Patched plugins/decor/deco-theme.cpp cleanly (active={active_expr})")
           PYEOF
 
-          cat << 'CURPY' > .ci-tmp/build_refraction_mac_cursors.py
-          import os
-          import pathlib
-          import subprocess
-          import sys
-          import tempfile
-          from PIL import Image, ImageDraw, ImageFilter
-
-          OUT_ROOT = pathlib.Path(sys.argv[1])
-          CUR_DIR = OUT_ROOT / "cursors"
-          CUR_DIR.mkdir(parents=True, exist_ok=True)
-
-          SIZES = [16, 20, 24, 32]
-          SS = 4
-
-          def add_mac_shadow(fg_img, size):
-              alpha = fg_img.split()[3]
-              shadow = Image.new("RGBA", fg_img.size, (0, 0, 0, 0))
-              shadow.paste((0, 0, 0, 118), (0, 0), alpha)
-              dx = max(1, int(round(size * SS * 0.03)))
-              dy = max(1, int(round(size * SS * 0.06)))
-              shifted = Image.new("RGBA", fg_img.size, (0, 0, 0, 0))
-              shifted.paste(shadow, (dx, dy))
-              blurred = shifted.filter(ImageFilter.GaussianBlur(radius=max(1.2, size * SS * 0.055)))
-              return Image.alpha_composite(blurred, fg_img)
-
-          def render_arrow(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              # Slender Apple macOS pointer geometry (Choice B: ~0.75px razor hairline + soft shadow)
-              pts = [
-                  (0.14 * S, 0.08 * S),
-                  (0.14 * S, 0.78 * S),
-                  (0.32 * S, 0.61 * S),
-                  (0.45 * S, 0.87 * S),
-                  (0.55 * S, 0.82 * S),
-                  (0.42 * S, 0.56 * S),
-                  (0.65 * S, 0.56 * S),
-              ]
-              w_hair = max(2, int(round(0.75 * SS)))
-              d.polygon(pts, fill=(10, 12, 16, 255))
-              d.line(pts + [pts[0]], fill=(255, 255, 255, 232), width=w_hair, joint="curve")
-              d.polygon(pts, fill=(10, 12, 16, 255))
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, int(round(0.14 * size)), int(round(0.08 * size))
-
-          def render_pointer(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              w_hair = max(2, int(round(0.75 * SS)))
-              pts = [
-                  (0.36 * S, 0.12 * S), (0.45 * S, 0.12 * S), (0.45 * S, 0.42 * S),
-                  (0.54 * S, 0.38 * S), (0.62 * S, 0.41 * S), (0.62 * S, 0.46 * S),
-                  (0.70 * S, 0.43 * S), (0.76 * S, 0.48 * S), (0.76 * S, 0.68 * S),
-                  (0.66 * S, 0.86 * S), (0.36 * S, 0.86 * S), (0.22 * S, 0.66 * S),
-                  (0.18 * S, 0.54 * S), (0.26 * S, 0.49 * S), (0.36 * S, 0.57 * S),
-              ]
-              d.line(pts + [pts[0]], fill=(255, 255, 255, 235), width=w_hair, joint="curve")
-              d.polygon(pts, fill=(14, 16, 20, 255))
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, int(round(0.40 * size)), int(round(0.14 * size))
-
-          def render_ibeam(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              cx = 0.5 * S
-              y0, y1 = 0.16 * S, 0.84 * S
-              cap = 0.16 * S
-              lw_w = max(4, int(round(2.4 * SS)))
-              lw_b = max(2, int(round(1.1 * SS)))
-              for col, lw in (((255, 255, 255, 225), lw_w), ((12, 14, 18, 255), lw_b)):
-                  d.line([(cx, y0), (cx, y1)], fill=col, width=lw)
-                  d.line([(cx - cap, y0), (cx + cap, y0)], fill=col, width=lw)
-                  d.line([(cx - cap, y1), (cx + cap, y1)], fill=col, width=lw)
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, size // 2, size // 2
-
-          def render_double_arrow(size, angle=0):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              cy = 0.50 * S
-              pts = [
-                  (0.10 * S, cy),
-                  (0.32 * S, 0.30 * S), (0.32 * S, 0.42 * S),
-                  (0.68 * S, 0.42 * S), (0.68 * S, 0.30 * S),
-                  (0.90 * S, cy),
-                  (0.68 * S, 0.70 * S), (0.68 * S, 0.58 * S),
-                  (0.32 * S, 0.58 * S), (0.32 * S, 0.70 * S),
-              ]
-              w_hair = max(2, int(round(0.8 * SS)))
-              d.line(pts + [pts[0]], fill=(255, 255, 255, 232), width=w_hair, joint="curve")
-              d.polygon(pts, fill=(10, 12, 16, 255))
-              if angle:
-                  img = img.rotate(angle, resample=Image.Resampling.BICUBIC)
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, size // 2, size // 2
-
-          def render_move(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              for ang in (0, 90):
-                  a = render_double_arrow(size, ang)[0]
-                  img = Image.alpha_composite(img, a.resize((S, S), Image.Resampling.LANCZOS))
-              return img.resize((size, size), Image.Resampling.LANCZOS), size // 2, size // 2
-
-          def render_crosshair(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              c = 0.5 * S
-              for col, lw in (((255, 255, 255, 225), max(4, int(2.2 * SS))), ((12, 14, 18, 255), max(2, int(1.0 * SS)))):
-                  d.line([(0.16 * S, c), (0.84 * S, c)], fill=col, width=lw)
-                  d.line([(c, 0.16 * S), (c, 0.84 * S)], fill=col, width=lw)
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, size // 2, size // 2
-
-          def render_not_allowed(size):
-              S = size * SS
-              img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-              d = ImageDraw.Draw(img)
-              box = [0.20 * S, 0.20 * S, 0.80 * S, 0.80 * S]
-              d.ellipse(box, outline=(255, 255, 255, 235), width=max(4, int(2.4 * SS)))
-              d.ellipse(box, outline=(220, 48, 48, 255), width=max(2, int(1.3 * SS)))
-              d.line([(0.30 * S, 0.30 * S), (0.70 * S, 0.70 * S)], fill=(220, 48, 48, 255), width=max(2, int(1.3 * SS)))
-              out = add_mac_shadow(img, size).resize((size, size), Image.Resampling.LANCZOS)
-              return out, size // 2, size // 2
-
-          ROLES = {
-              "left_ptr": (render_arrow, ["default", "arrow", "top_left_arrow"]),
-              "pointer": (render_pointer, ["hand", "hand1", "hand2", "pointing_hand", "grab"]),
-              "xterm": (render_ibeam, ["text", "ibeam"]),
-              "ew-resize": (lambda s: render_double_arrow(s, 0), ["sb_h_double_arrow", "col-resize", "h_double_arrow", "size_hor", "left_side", "right_side"]),
-              "ns-resize": (lambda s: render_double_arrow(s, 90), ["sb_v_double_arrow", "row-resize", "v_double_arrow", "size_ver", "top_side", "bottom_side"]),
-              "nwse-resize": (lambda s: render_double_arrow(s, -45), ["bd_double_arrow", "top_left_corner", "bottom_right_corner", "size_fdiag"]),
-              "nesw-resize": (lambda s: render_double_arrow(s, 45), ["fd_double_arrow", "top_right_corner", "bottom_left_corner", "size_bdiag"]),
-              "move": (render_move, ["fleur", "all-scroll", "grabbing", "closedhand"]),
-              "crosshair": (render_crosshair, ["cross", "tcross"]),
-              "not-allowed": (render_not_allowed, ["crossed_circle", "forbidden", "no-drop"]),
-              "watch": (render_arrow, ["wait", "progress", "left_ptr_watch"]),
-          }
-
-          with tempfile.TemporaryDirectory() as td:
-              td_p = pathlib.Path(td)
-              for name, (fn, aliases) in ROLES.items():
-                  cfg_lines = []
-                  for sz in SIZES:
-                      im, hx, hy = fn(sz)
-                      png_p = td_p / f"{name}_{sz}.png"
-                      im.save(png_p)
-                      cfg_lines.append(f"{sz} {hx} {hy} {png_p}")
-                  cfg_p = td_p / f"{name}.cfg"
-                  cfg_p.write_text("\n".join(cfg_lines) + "\n", encoding="utf-8")
-                  subprocess.run(["xcursorgen", str(cfg_p), str(CUR_DIR / name)], check=True)
-                  for al in aliases:
-                      dst = CUR_DIR / al
-                      if dst.exists() or dst.is_symlink():
-                          dst.unlink()
-                      os.symlink(name, dst)
-
-          (OUT_ROOT / "index.theme").write_text(
-              "[Icon Theme]\n"
-              "Name=Refraction-Mac\n"
-              "Comment=Slender Apple macOS cursor with razor hairline and soft drop shadow\n"
-              "Inherits=Bibata-Modern-Classic\n",
-              encoding="utf-8",
-          )
-          print(f"==> Generated Refraction-Mac XCursor theme ({len(ROLES)} roles x {SIZES}px)")
-          CURPY
-
           cat << 'SHEOF' > .ci-tmp/build_in_docker.sh
           #!/bin/bash
           set -euo pipefail
@@ -361,14 +188,14 @@ jobs:
           fi
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build meson pkg-config dpkg-dev python3 python3-pil x11-apps ca-certificates \
+            build-essential cmake ninja-build meson pkg-config dpkg-dev python3 ca-certificates \
             qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-svg-dev \
             liblayershellqtinterface-dev libpulse-dev libsystemd-dev
 
           STAGE="/tmp/refraction-shell-pkg"
           rm -rf "$STAGE"
 
-          # 1. Compile C++20 Refraction Shell
+          # 1. Compile C++20 Refraction Shell (with Apple Squircle QML surfaces)
           cmake -S shell -B build-shell -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr
@@ -384,19 +211,7 @@ jobs:
             DESTDIR="$STAGE" cmake --install build-connectivity
           fi
 
-          # 3. Compile Native Windows 11 Window Manager & SnapDivider (wm/)
-          if [ -f wm/CMakeLists.txt ]; then
-            cmake -S wm -B build-wm -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX=/usr
-            cmake --build build-wm --parallel
-            DESTDIR="$STAGE" cmake --install build-wm
-          fi
-
-          # 4. Generate Choice B Refraction-Mac Shadow Cursor Theme
-          python3 /workspace/.ci-tmp/build_refraction_mac_cursors.py "$STAGE/usr/share/icons/Refraction-Mac"
-
-          # 5. Compile Config-Driven Wayfire 0.9.0 libdecoration.so via Official Debian Rules
+          # 3. Compile Config-Driven Wayfire 0.9.0 libdecoration.so (with inactive button dimming)
           apt-get build-dep -y wayfire
           WF_WORK="/tmp/wf-decor-build"
           rm -rf "$WF_WORK" && mkdir -p "$WF_WORK"
@@ -427,9 +242,9 @@ jobs:
           Maintainer: Refraction OS <refraction@local>
           Depends: libqt6core6t64, libqt6gui6, libqt6qml6, libqt6quick6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
           Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
-           Single-process Qt6 Quick + LayerShellQt desktop shell, native Liquid Glass
-           connectivity suite, Windows 11 SnapDivider & floating-memory WM daemon,
-           config-driven Wayfire traffic-light decor, and Refraction-Mac cursor theme.
+           Single-process Qt6 Quick + LayerShellQt desktop shell with Apple continuous
+           squircle glass, native Liquid Glass connectivity suite, config-driven Wayfire
+           traffic-light decor, zero-fork telemetry, and HDD warmer.
           EOF
 
           cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-shell.service"
@@ -444,23 +259,6 @@ jobs:
           Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
           Environment=QSG_RENDER_LOOP=threaded
           ExecStart=/usr/bin/refraction-shell
-          Restart=on-failure
-          RestartSec=1
-          EOF
-
-          cat << 'EOF' > "$STAGE/etc/systemd/user/refraction-wm.service"
-          [Unit]
-          Description=Refraction OS 3.0 Native Window Snap & Focus Manager
-          PartOf=refraction-session.target
-          After=refraction-shell.service
-
-          [Service]
-          Nice=-3
-          Environment=QT_QPA_PLATFORM=wayland
-          Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
-          Environment=XCURSOR_THEME=Refraction-Mac
-          Environment=XCURSOR_SIZE=16
-          ExecStart=/usr/bin/refraction-wm
           Restart=on-failure
           RestartSec=1
           EOF
@@ -484,5 +282,5 @@ jobs:
         with:
           tag_name: "shell-v${{ inputs.version }}-b${{ github.run_number }}"
           name: "Refraction Shell C++ v${{ inputs.version }} (#${{ github.run_number }})"
-          body: "Compiled native C++20 Refraction Shell + Connectivity + WM SnapDivider + Config-Driven Wayfire Decor + Refraction-Mac Cursor for Debian 13 (Trixie) amd64."
+          body: "Compiled native C++20 Refraction Shell (Apple squircle glass) + Connectivity + Config-Driven Wayfire Decor for Debian 13 (Trixie) amd64."
           files: dist/*.deb
