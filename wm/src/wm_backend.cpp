@@ -17,7 +17,7 @@
 
 namespace {
 constexpr int kOuterGap = 3;
-constexpr int kSnapSeam = 6; // Crisp 6px breathing gap between snapped windows
+constexpr int kSnapSeam = 6;
 constexpr int kHalfSeam = kSnapSeam / 2;
 constexpr int kMinPaneW = 340;
 } // namespace
@@ -48,30 +48,60 @@ void WmLayer::configureFullscreen(QQuickWindow* win, const QString& layer,
     } else {
         lw->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
     }
-
     if (!scope.isEmpty()) lw->setScope(scope);
+}
+
+void WmLayer::configureStrip(QQuickWindow* win, int marginLeft, int marginTop,
+                             int width, int height, const QString& scope) {
+    if (!win) return;
+    auto* lw = LayerShellQt::Window::get(win);
+    if (!lw) return;
+
+    lw->setLayer(LayerShellQt::Window::LayerTop);
+    LayerShellQt::Window::Anchors anchors;
+    anchors |= LayerShellQt::Window::AnchorTop;
+    anchors |= LayerShellQt::Window::AnchorLeft;
+    lw->setAnchors(anchors);
+    lw->setExclusiveZone(-1);
+    lw->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+    if (!scope.isEmpty()) lw->setScope(scope);
+
+    const int w = std::max(8, width);
+    const int h = std::max(40, height);
+    win->setMinimumWidth(w);
+    win->setMaximumWidth(w);
+    win->setMinimumHeight(h);
+    win->setMaximumHeight(h);
+    win->resize(w, h);
+    lw->setMargins(QMargins(std::max(0, marginLeft), std::max(0, marginTop), 0, 0));
+    win->requestUpdate();
+}
+
+void WmLayer::moveStrip(QQuickWindow* win, int marginLeft, int marginTop,
+                        int width, int height) {
+    if (!win) return;
+    auto* lw = LayerShellQt::Window::get(win);
+    if (!lw) return;
+
+    const int w = std::max(8, width);
+    const int h = std::max(40, height);
+    win->setMinimumWidth(w);
+    win->setMaximumWidth(w);
+    win->setMinimumHeight(h);
+    win->setMaximumHeight(h);
+    win->resize(w, h);
+    lw->setMargins(QMargins(std::max(0, marginLeft), std::max(0, marginTop), 0, 0));
+    win->requestUpdate();
 }
 
 void WmLayer::setClickThrough(QQuickWindow* win, bool clickThrough) {
     if (!win) return;
     win->setFlag(Qt::WindowTransparentForInput, clickThrough);
     if (clickThrough) {
-        win->setMask(QRegion(-1, -1, 1, 1));
+        win->setMask(QRegion(0, 0, 1, 1));
     } else {
         win->setMask(QRegion());
     }
-}
-
-void WmLayer::setInputRect(QQuickWindow* win, int x, int y, int w, int h) {
-    if (!win) return;
-    win->setFlag(Qt::WindowTransparentForInput, false);
-    win->setMask(QRegion(x, y, std::max(1, w), std::max(1, h)));
-}
-
-void WmLayer::clearInputMask(QQuickWindow* win) {
-    if (!win) return;
-    win->setFlag(Qt::WindowTransparentForInput, false);
-    win->setMask(QRegion());
 }
 
 WmBackend::WmBackend(QObject* parent) : QObject(parent) {
@@ -115,7 +145,7 @@ WmBackend::WmBackend(QObject* parent) : QObject(parent) {
 
     connect(&eventSock_, &QLocalSocket::readyRead, this, [this]() {
         eventBuf_.append(eventSock_.readAll());
-        bool saw = false;
+        int nextDelayMs = -1;
         while (eventBuf_.size() >= 4) {
             const quint32 len = qFromLittleEndian<quint32>(
                 reinterpret_cast<const uchar*>(eventBuf_.constData()));
@@ -124,11 +154,28 @@ WmBackend::WmBackend(QObject* parent) : QObject(parent) {
                 return;
             }
             if (eventBuf_.size() < 4 + static_cast<qsizetype>(len)) break;
+            const QByteArray payload = eventBuf_.mid(4, static_cast<qsizetype>(len));
             eventBuf_.remove(0, 4 + static_cast<qsizetype>(len));
-            saw = true;
+
+            const auto doc = QJsonDocument::fromJson(payload);
+            const QString ev = doc.isObject() ? doc.object().value(QStringLiteral("event")).toString() : QString();
+            if (ev == QStringLiteral("view-geometry-changed")) {
+                if (nextDelayMs < 0) nextDelayMs = 60;
+            } else if (ev == QStringLiteral("view-mapped") ||
+                       ev == QStringLiteral("view-unmapped") ||
+                       ev == QStringLiteral("view-focused") ||
+                       ev == QStringLiteral("view-minimized") ||
+                       ev == QStringLiteral("view-tiled") ||
+                       ev == QStringLiteral("view-fullscreen") ||
+                       ev == QStringLiteral("view-title-changed") ||
+                       ev == QStringLiteral("view-set-output")) {
+                nextDelayMs = 24;
+            }
         }
-        if (saw && !dragging_ && !coalesceTimer_.isActive()) {
-            coalesceTimer_.start();
+        if (nextDelayMs >= 0 && !dragging_) {
+            if (!coalesceTimer_.isActive() || nextDelayMs < coalesceTimer_.remainingTime()) {
+                coalesceTimer_.start(nextDelayMs);
+            }
         }
     });
 
@@ -157,6 +204,7 @@ WmBackend::WmBackend(QObject* parent) : QObject(parent) {
             if (cmdBuf_.size() < 4 + static_cast<qsizetype>(len)) break;
             const QByteArray payload = cmdBuf_.mid(4, static_cast<qsizetype>(len));
             cmdBuf_.remove(0, 4 + static_cast<qsizetype>(len));
+
             const bool wasList = currentCmdIsListViews_;
             cmdInFlight_ = false;
             currentCmdIsListViews_ = false;
@@ -333,6 +381,8 @@ QRect WmBackend::rectForSlot(const QString& slot, int split) const {
     const int bottomY = kOuterGap + halfH + kSnapSeam;
     const int bottomH = screenH_ - kOuterGap - bottomY;
 
+    const int colW = (screenW_ - 2 * kOuterGap - 2 * kSnapSeam) / 3;
+
     if (slot == QStringLiteral("max")) return QRect(0, 0, screenW_, screenH_);
     if (slot == QStringLiteral("left")) return QRect(kOuterGap, kOuterGap, leftW, fullH);
     if (slot == QStringLiteral("right")) return QRect(rightX, kOuterGap, rightW, fullH);
@@ -340,11 +390,18 @@ QRect WmBackend::rectForSlot(const QString& slot, int split) const {
     if (slot == QStringLiteral("bl")) return QRect(kOuterGap, bottomY, leftW, bottomH);
     if (slot == QStringLiteral("tr")) return QRect(rightX, kOuterGap, rightW, halfH);
     if (slot == QStringLiteral("br")) return QRect(rightX, bottomY, rightW, bottomH);
+    if (slot == QStringLiteral("col-1")) return QRect(kOuterGap, kOuterGap, colW, fullH);
+    if (slot == QStringLiteral("col-2")) return QRect(kOuterGap + colW + kSnapSeam, kOuterGap, colW, fullH);
+    if (slot == QStringLiteral("col-3")) {
+        const int x = kOuterGap + 2 * (colW + kSnapSeam);
+        return QRect(x, kOuterGap, screenW_ - x - kOuterGap, fullH);
+    }
     return defaultFloatingRect();
 }
 
 QString WmBackend::detectSlot(const ViewInfo& v) const {
     if (v.fullscreen) return QStringLiteral("max");
+    // Wayfire 0.9.0 / wlroots edge masks: TOP=1, BOTTOM=2, LEFT=4, RIGHT=8
     if (v.tiledEdges == 15 || (v.geom.width() >= screenW_ - 12 && v.geom.height() >= screenH_ - 12)) {
         return QStringLiteral("max");
     }
@@ -352,36 +409,34 @@ QString WmBackend::detectSlot(const ViewInfo& v) const {
     const QString tracked = viewSlot_.value(v.id);
     if (!tracked.isEmpty() && tracked != QStringLiteral("float")) {
         const QRect expected = rectForSlot(tracked, splitX_);
-        if (std::abs(v.geom.x() - expected.x()) <= 28 &&
-            std::abs(v.geom.y() - expected.y()) <= 28 &&
-            std::abs(v.geom.width() - expected.width()) <= 44 &&
-            std::abs(v.geom.height() - expected.height()) <= 44) {
+        if (std::abs(v.geom.x() - expected.x()) <= 32 &&
+            std::abs(v.geom.y() - expected.y()) <= 32 &&
+            std::abs(v.geom.width() - expected.width()) <= 48 &&
+            std::abs(v.geom.height() - expected.height()) <= 48) {
             return tracked;
         }
     }
 
-    // Detect native Wayfire mouse-drag grid snaps
-    if (v.geom.x() <= 14 && v.geom.width() >= kMinPaneW - 40 && v.geom.width() <= screenW_ - kMinPaneW + 40) {
+    // Native Wayfire [grid] left/right half detection (7 = TOP|BOTTOM|LEFT, 11 = TOP|BOTTOM|RIGHT)
+    if (v.tiledEdges == 7) return QStringLiteral("left");
+    if (v.tiledEdges == 11) return QStringLiteral("right");
+
+    // Geometry fallback for dragged/configured half and quarter slots
+    if (v.geom.x() <= 16 && v.geom.width() >= kMinPaneW - 40 && v.geom.width() <= screenW_ - kMinPaneW + 40) {
         if (v.geom.height() >= screenH_ - 28) return QStringLiteral("left");
-        if (v.geom.y() <= 14) return QStringLiteral("tl");
-        if (v.geom.y() + v.geom.height() >= screenH_ - 16) return QStringLiteral("bl");
+        if (v.geom.y() <= 16) return QStringLiteral("tl");
+        if (v.geom.y() + v.geom.height() >= screenH_ - 18) return QStringLiteral("bl");
     }
-    if (v.geom.x() + v.geom.width() >= screenW_ - 14 && v.geom.width() >= kMinPaneW - 40 &&
+    if (v.geom.x() + v.geom.width() >= screenW_ - 16 && v.geom.width() >= kMinPaneW - 40 &&
         v.geom.width() <= screenW_ - kMinPaneW + 40) {
         if (v.geom.height() >= screenH_ - 28) return QStringLiteral("right");
-        if (v.geom.y() <= 14) return QStringLiteral("tr");
-        if (v.geom.y() + v.geom.height() >= screenH_ - 16) return QStringLiteral("br");
+        if (v.geom.y() <= 16) return QStringLiteral("tr");
+        if (v.geom.y() + v.geom.height() >= screenH_ - 18) return QStringLiteral("br");
     }
     return QStringLiteral("float");
 }
 
-void WmBackend::configureView(int viewId, const QRect& r, bool clearTiled) {
-    if (clearTiled) {
-        enqueueCommand(QJsonObject{
-            {"method", "grid/restore"},
-            {"data", QJsonObject{{"view_id", viewId}}}
-        });
-    }
+void WmBackend::configureView(int viewId, const QRect& r) {
     enqueueCommand(QJsonObject{
         {"method", "window-rules/configure-view"},
         {"data", QJsonObject{
@@ -421,6 +476,8 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
 
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     QList<ViewInfo> next;
+    QList<int> newlySnappedLeft;
+    QList<int> newlySnappedRight;
     next.reserve(arr.size());
     QSet<int> alive;
 
@@ -435,8 +492,8 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
 
         ViewInfo v;
         v.id = o.value(QStringLiteral("id")).toInt(-1);
-        v.outputId = o.value(QStringLiteral("output-id")).toInt(-1);
         v.appId = o.value(QStringLiteral("app-id")).toString();
+        v.title = o.value(QStringLiteral("title")).toString();
         v.activated = o.value(QStringLiteral("activated")).toBool(false);
         v.minimized = o.value(QStringLiteral("minimized")).toBool(false);
         v.fullscreen = o.value(QStringLiteral("fullscreen")).toBool(false);
@@ -452,9 +509,17 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
         if (v.id < 0 || v.geom.width() <= 0 || v.geom.height() <= 0) continue;
         alive.insert(v.id);
 
-        // Detect native titlebar Green-button unmaximize (tiled 15 -> 0) and restore saved floating size
         const int prevT = prevTiled_.value(v.id, 0);
         prevTiled_[v.id] = v.tiledEdges;
+
+        // Track transitions into Left (7) or Right (11) for Windows 11 Snap Assist
+        if (!v.minimized && !v.fullscreen && prevT != v.tiledEdges &&
+            nowMs > suppressAssistUntil_) {
+            if (v.tiledEdges == 7 && (prevT == 0 || prevT == 15)) newlySnappedLeft.push_back(v.id);
+            else if (v.tiledEdges == 11 && (prevT == 0 || prevT == 15)) newlySnappedRight.push_back(v.id);
+        }
+
+        // Restore last floating size if unmaximize (15 -> 0) left the view stuck near fullscreen
         if (prevT == 15 && v.tiledEdges == 0 && !v.minimized && !v.fullscreen &&
             nowMs > suppressRestoreUntil_.value(v.id, 0)) {
             const QRect saved = savedFloating_.value(v.id, defaultFloatingRect());
@@ -463,12 +528,12 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
                 suppressRestoreUntil_[v.id] = nowMs + 600;
                 viewSlot_[v.id] = QStringLiteral("float");
                 QTimer::singleShot(35, this, [this, id = v.id, saved]() {
-                    configureView(id, saved, false);
+                    configureView(id, saved);
                 });
             }
         }
 
-        // Continuously remember clean floating geometry
+        // Continuously remember normal floating size/position
         const QString slot = detectSlot(v);
         if (!v.minimized && !v.fullscreen && v.tiledEdges == 0 && slot == QStringLiteral("float")) {
             const bool tooBig = (v.geom.width() >= static_cast<int>(screenW_ * 0.92) &&
@@ -482,7 +547,6 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
         next.push_back(v);
     }
 
-    // Prune closed views
     for (auto it = savedFloating_.begin(); it != savedFloating_.end();) {
         if (!alive.contains(it.key())) it = savedFloating_.erase(it);
         else ++it;
@@ -498,6 +562,77 @@ void WmBackend::processViewsList(const QJsonArray& arr) {
 
     views_ = std::move(next);
     updateSnapPairAndFocus();
+
+    // Re-collect left/right snapped windows for Snap Assist trigger
+    QList<ViewInfo> lw, rw;
+    for (const auto& v : views_) {
+        if (v.minimized || v.fullscreen) continue;
+        const QString s = detectSlot(v);
+        if (s == QStringLiteral("left") || s == QStringLiteral("tl") || s == QStringLiteral("bl")) lw.push_back(v);
+        else if (s == QStringLiteral("right") || s == QStringLiteral("tr") || s == QStringLiteral("br")) rw.push_back(v);
+    }
+    maybeOpenSnapAssist(lw, rw, newlySnappedLeft, newlySnappedRight);
+}
+
+void WmBackend::maybeOpenSnapAssist(const QList<ViewInfo>& leftWins, const QList<ViewInfo>& rightWins,
+                                    const QList<int>& newlySnappedLeft, const QList<int>& newlySnappedRight) {
+    if (QDateTime::currentMSecsSinceEpoch() < suppressAssistUntil_) return;
+
+    if (hasSnapPair_ && assistOpen_) {
+        closeAssist();
+        return;
+    }
+
+    QString wantSide;
+    int anchorId = -1;
+    if (!newlySnappedLeft.isEmpty() && rightWins.isEmpty()) {
+        wantSide = QStringLiteral("right");
+        anchorId = newlySnappedLeft.first();
+    } else if (!newlySnappedRight.isEmpty() && leftWins.isEmpty()) {
+        wantSide = QStringLiteral("left");
+        anchorId = newlySnappedRight.first();
+    }
+    if (wantSide.isEmpty()) return;
+
+    QVariantList cands;
+    for (const auto& v : views_) {
+        if (v.id == anchorId) continue;
+        if (cands.size() >= 6) break;
+        const QString label = v.title.trimmed().isEmpty() ? v.appId : v.title.trimmed();
+        cands.push_back(QVariantMap{
+            {"id", v.id},
+            {"title", label.left(34)},
+            {"appId", v.appId},
+            {"minimized", v.minimized}
+        });
+    }
+    if (cands.isEmpty()) return;
+
+    assistSide_ = wantSide;
+    assistCandidates_ = std::move(cands);
+    assistOpen_ = true;
+    emit assistChanged();
+}
+
+void WmBackend::applySnapAssist(int viewId) {
+    const QString side = assistSide_;
+    closeAssist();
+    if (side.isEmpty()) return;
+
+    for (const auto& v : views_) {
+        if (v.id != viewId) continue;
+        suppressAssistUntil_ = QDateTime::currentMSecsSinceEpoch() + 900;
+        if (v.minimized) setMinimized(v.id, false);
+        applySlotToView(v, side, screenW_ / 2);
+        return;
+    }
+}
+
+void WmBackend::closeAssist() {
+    if (!assistOpen_) return;
+    assistOpen_ = false;
+    assistCandidates_.clear();
+    emit assistChanged();
 }
 
 void WmBackend::updateSnapPairAndFocus() {
@@ -507,10 +642,7 @@ void WmBackend::updateSnapPairAndFocus() {
 
     for (const auto& v : views_) {
         if (v.minimized) continue;
-        if (v.fullscreen) {
-            anyFull = true;
-            continue;
-        }
+        if (v.fullscreen) { anyFull = true; continue; }
         const QString slot = detectSlot(v);
         if (slot == QStringLiteral("max")) {
             if (v.activated) anyFull = true;
@@ -545,7 +677,7 @@ void WmBackend::updateSnapPairAndFocus() {
             for (const auto& rv : rightWins) {
                 if (rightCount_ < 2) rightGroupIds_[rightCount_++] = rv.id;
             }
-            QList<ViewInfo> snapped = leftWins + rightWins;
+            const QList<ViewInfo> snapped = leftWins + rightWins;
             for (const auto& sv : snapped) {
                 QVariantMap rm;
                 rm["x"] = sv.geom.x();
@@ -611,8 +743,8 @@ void WmBackend::applySlotToView(const ViewInfo& v, const QString& slot, int cust
     }
     const QRect target = rectForSlot(slot, splitX_);
     viewSlot_[v.id] = slot;
-    suppressRestoreUntil_[v.id] = QDateTime::currentMSecsSinceEpoch() + 500;
-    configureView(v.id, target, v.tiledEdges != 0);
+    suppressRestoreUntil_[v.id] = QDateTime::currentMSecsSinceEpoch() + 600;
+    configureView(v.id, target);
     focusView(v.id);
     QTimer::singleShot(60, this, &WmBackend::requestViewsRefresh);
 }
@@ -625,13 +757,20 @@ void WmBackend::restoreFloatingView(const ViewInfo& v) {
     }
     viewSlot_[v.id] = QStringLiteral("float");
     suppressRestoreUntil_[v.id] = QDateTime::currentMSecsSinceEpoch() + 600;
-    configureView(v.id, target, v.tiledEdges != 0);
+    configureView(v.id, target);
     focusView(v.id);
     QTimer::singleShot(60, this, &WmBackend::requestViewsRefresh);
 }
 
+void WmBackend::setDividerHovered(bool h) {
+    if (h == dividerHovered_) return;
+    dividerHovered_ = h;
+    emit dividerUiChanged();
+}
+
 void WmBackend::setLayoutsOpen(bool open) {
     if (open == layoutsOpen_) return;
+    if (open) closeAssist();
     layoutsOpen_ = open;
     emit layoutsOpenChanged();
 }
@@ -641,68 +780,54 @@ void WmBackend::handleAction(const QString& action) {
         setLayoutsOpen(!layoutsOpen_);
         return;
     }
+    if (action == QStringLiteral("close")) {
+        setLayoutsOpen(false);
+        closeAssist();
+        return;
+    }
     if (layoutsOpen_) setLayoutsOpen(false);
 
     const ViewInfo* av = findActiveView();
     if (!av) return;
-    const ViewInfo v = *av;
-    const QString cur = detectSlot(v);
-
-    if (action == QStringLiteral("max")) {
-        if (cur == QStringLiteral("max")) restoreFloatingView(v);
-        else applySlotToView(v, QStringLiteral("max"));
-        return;
-    }
-
-    if (action == QStringLiteral("up")) {
-        if (cur == QStringLiteral("left")) applySlotToView(v, QStringLiteral("tl"));
-        else if (cur == QStringLiteral("right")) applySlotToView(v, QStringLiteral("tr"));
-        else if (cur == QStringLiteral("bl")) applySlotToView(v, QStringLiteral("left"));
-        else if (cur == QStringLiteral("br")) applySlotToView(v, QStringLiteral("right"));
-        else if (cur != QStringLiteral("max")) applySlotToView(v, QStringLiteral("max"));
-        return;
-    }
-
-    if (action == QStringLiteral("down")) {
-        if (cur == QStringLiteral("max")) restoreFloatingView(v);
-        else if (cur == QStringLiteral("tl")) applySlotToView(v, QStringLiteral("left"));
-        else if (cur == QStringLiteral("tr")) applySlotToView(v, QStringLiteral("right"));
-        else if (cur == QStringLiteral("left") || cur == QStringLiteral("right") ||
-                 cur == QStringLiteral("bl") || cur == QStringLiteral("br")) {
-            restoreFloatingView(v);
-        } else {
-            setMinimized(v.id, true);
-        }
-        return;
-    }
-
-    if (action == QStringLiteral("left")) {
-        if (cur == QStringLiteral("right")) restoreFloatingView(v);
-        else if (cur == QStringLiteral("tr")) applySlotToView(v, QStringLiteral("tl"));
-        else if (cur == QStringLiteral("br")) applySlotToView(v, QStringLiteral("bl"));
-        else applySlotToView(v, QStringLiteral("left"));
-        return;
-    }
-
-    if (action == QStringLiteral("right")) {
-        if (cur == QStringLiteral("left")) restoreFloatingView(v);
-        else if (cur == QStringLiteral("tl")) applySlotToView(v, QStringLiteral("tr"));
-        else if (cur == QStringLiteral("bl")) applySlotToView(v, QStringLiteral("br"));
-        else applySlotToView(v, QStringLiteral("right"));
-        return;
-    }
+    applyLayoutPreset(action);
 }
 
 void WmBackend::applyLayoutPreset(const QString& preset) {
     setLayoutsOpen(false);
+    closeAssist();
     const ViewInfo* av = findActiveView();
     if (!av) return;
     const ViewInfo v = *av;
+    suppressAssistUntil_ = QDateTime::currentMSecsSinceEpoch() + 600;
 
-    if (preset == QStringLiteral("50-left")) applySlotToView(v, QStringLiteral("left"), screenW_ / 2);
-    else if (preset == QStringLiteral("50-right")) applySlotToView(v, QStringLiteral("right"), screenW_ / 2);
-    else if (preset == QStringLiteral("65-left")) applySlotToView(v, QStringLiteral("left"), static_cast<int>(screenW_ * 0.65));
+    if (preset == QStringLiteral("50-left") || preset == QStringLiteral("left")) {
+        applySlotToView(v, QStringLiteral("left"), screenW_ / 2);
+        // Trigger Snap Assist on empty right half if another open window exists
+        suppressAssistUntil_ = 0;
+        QList<ViewInfo> lw, rw;
+        for (const auto& ov : views_) {
+            if (ov.minimized || ov.fullscreen || ov.id == v.id) continue;
+            const QString s = detectSlot(ov);
+            if (s == QStringLiteral("right") || s == QStringLiteral("tr") || s == QStringLiteral("br")) rw.push_back(ov);
+        }
+        if (rw.isEmpty()) maybeOpenSnapAssist(lw, rw, {v.id}, {});
+    } else if (preset == QStringLiteral("50-right") || preset == QStringLiteral("right")) {
+        applySlotToView(v, QStringLiteral("right"), screenW_ / 2);
+        suppressAssistUntil_ = 0;
+        QList<ViewInfo> lw, rw;
+        for (const auto& ov : views_) {
+            if (ov.minimized || ov.fullscreen || ov.id == v.id) continue;
+            const QString s = detectSlot(ov);
+            if (s == QStringLiteral("left") || s == QStringLiteral("tl") || s == QStringLiteral("bl")) lw.push_back(ov);
+        }
+        if (lw.isEmpty()) maybeOpenSnapAssist(lw, rw, {}, {v.id});
+    } else if (preset == QStringLiteral("65-left")) applySlotToView(v, QStringLiteral("left"), static_cast<int>(screenW_ * 0.65));
     else if (preset == QStringLiteral("65-right")) applySlotToView(v, QStringLiteral("right"), static_cast<int>(screenW_ * 0.65));
+    else if (preset == QStringLiteral("35-left")) applySlotToView(v, QStringLiteral("left"), static_cast<int>(screenW_ * 0.35));
+    else if (preset == QStringLiteral("35-right")) applySlotToView(v, QStringLiteral("right"), static_cast<int>(screenW_ * 0.35));
+    else if (preset == QStringLiteral("col-1")) applySlotToView(v, QStringLiteral("col-1"));
+    else if (preset == QStringLiteral("col-2")) applySlotToView(v, QStringLiteral("col-2"));
+    else if (preset == QStringLiteral("col-3")) applySlotToView(v, QStringLiteral("col-3"));
     else if (preset == QStringLiteral("tl")) applySlotToView(v, QStringLiteral("tl"), screenW_ / 2);
     else if (preset == QStringLiteral("tr")) applySlotToView(v, QStringLiteral("tr"), screenW_ / 2);
     else if (preset == QStringLiteral("bl")) applySlotToView(v, QStringLiteral("bl"), screenW_ / 2);
@@ -713,12 +838,14 @@ void WmBackend::applyLayoutPreset(const QString& preset) {
 
 void WmBackend::beginDividerDrag() {
     dragging_ = true;
+    dragStartSplitX_ = splitX_;
     dragThrottle_.restart();
+    emit dividerUiChanged();
 }
 
-void WmBackend::dragDividerTo(int newSplitX) {
-    if (!hasSnapPair_) return;
-    const int clamped = std::clamp(newSplitX, kMinPaneW, screenW_ - kMinPaneW);
+void WmBackend::dragDividerBy(int deltaX) {
+    if (!dragging_ || !hasSnapPair_) return;
+    const int clamped = std::clamp(dragStartSplitX_ + deltaX, kMinPaneW, screenW_ - kMinPaneW);
     if (clamped == splitX_) return;
     splitX_ = clamped;
     updateLiveDragOverlayRects();
@@ -731,14 +858,14 @@ void WmBackend::dragDividerTo(int newSplitX) {
 
     for (const auto& v : views_) {
         if (v.minimized || v.fullscreen) continue;
-        bool inLeft = false, inRight = false;
-        for (int i = 0; i < leftCount_; ++i) if (leftGroupIds_[i] == v.id) inLeft = true;
-        for (int i = 0; i < rightCount_; ++i) if (rightGroupIds_[i] == v.id) inRight = true;
-        if (!inLeft && !inRight) continue;
+        bool inPair = false;
+        for (int i = 0; i < leftCount_; ++i) if (leftGroupIds_[i] == v.id) inPair = true;
+        for (int i = 0; i < rightCount_; ++i) if (rightGroupIds_[i] == v.id) inPair = true;
+        if (!inPair) continue;
         const QString slot = detectSlot(v);
         const QRect nr = rectForSlot(slot, splitX_);
         viewSlot_[v.id] = slot;
-        configureView(v.id, nr, false);
+        configureView(v.id, nr);
     }
     emit snapChanged();
 }
@@ -746,16 +873,19 @@ void WmBackend::dragDividerTo(int newSplitX) {
 void WmBackend::endDividerDrag() {
     if (!dragging_) return;
     dragging_ = false;
+    suppressAssistUntil_ = QDateTime::currentMSecsSinceEpoch() + 800;
     for (const auto& v : views_) {
         if (v.minimized || v.fullscreen) continue;
-        bool inLeft = false, inRight = false;
-        for (int i = 0; i < leftCount_; ++i) if (leftGroupIds_[i] == v.id) inLeft = true;
-        for (int i = 0; i < rightCount_; ++i) if (rightGroupIds_[i] == v.id) inRight = true;
-        if (!inLeft && !inRight) continue;
+        bool inPair = false;
+        for (int i = 0; i < leftCount_; ++i) if (leftGroupIds_[i] == v.id) inPair = true;
+        for (int i = 0; i < rightCount_; ++i) if (rightGroupIds_[i] == v.id) inPair = true;
+        if (!inPair) continue;
         const QString slot = detectSlot(v);
         const QRect nr = rectForSlot(slot, splitX_);
         viewSlot_[v.id] = slot;
-        configureView(v.id, nr, false);
+        configureView(v.id, nr);
     }
-    QTimer::singleShot(50, this, &WmBackend::requestViewsRefresh);
+    emit dividerUiChanged();
+    emit snapChanged();
+    QTimer::singleShot(60, this, &WmBackend::requestViewsRefresh);
 }
