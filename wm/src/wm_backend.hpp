@@ -26,9 +26,11 @@ public:
 
     Q_INVOKABLE void configureFullscreen(QQuickWindow* win, const QString& layer,
                                          const QString& keyboardMode, const QString& scope);
+    Q_INVOKABLE void configureStrip(QQuickWindow* win, int marginLeft, int marginTop,
+                                    int width, int height, const QString& scope);
+    Q_INVOKABLE void moveStrip(QQuickWindow* win, int marginLeft, int marginTop,
+                               int width, int height);
     Q_INVOKABLE void setClickThrough(QQuickWindow* win, bool clickThrough);
-    Q_INVOKABLE void setInputRect(QQuickWindow* win, int x, int y, int w, int h);
-    Q_INVOKABLE void clearInputMask(QQuickWindow* win);
 };
 
 class WmBackend : public QObject {
@@ -41,13 +43,20 @@ class WmBackend : public QObject {
     Q_PROPERTY(QColor sub READ sub NOTIFY themeChanged)
     Q_PROPERTY(QColor cardBg READ cardBg NOTIFY themeChanged)
     Q_PROPERTY(QColor cardHover READ cardHover NOTIFY themeChanged)
+
     Q_PROPERTY(int screenW READ screenW NOTIFY snapChanged)
     Q_PROPERTY(int screenH READ screenH NOTIFY snapChanged)
     Q_PROPERTY(bool hasSnapPair READ hasSnapPair NOTIFY snapChanged)
     Q_PROPERTY(int splitX READ splitX NOTIFY snapChanged)
+    Q_PROPERTY(bool dividerHovered READ dividerHovered WRITE setDividerHovered NOTIFY dividerUiChanged)
+    Q_PROPERTY(bool dividerDragging READ dividerDragging NOTIFY dividerUiChanged)
     Q_PROPERTY(QVariantMap activeSnapRect READ activeSnapRect NOTIFY snapChanged)
     Q_PROPERTY(QVariantList inactiveSnapRects READ inactiveSnapRects NOTIFY snapChanged)
+
     Q_PROPERTY(bool layoutsOpen READ layoutsOpen WRITE setLayoutsOpen NOTIFY layoutsOpenChanged)
+    Q_PROPERTY(bool assistOpen READ assistOpen NOTIFY assistChanged)
+    Q_PROPERTY(QString assistSide READ assistSide NOTIFY assistChanged)
+    Q_PROPERTY(QVariantList assistCandidates READ assistCandidates NOTIFY assistChanged)
 
 public:
     explicit WmBackend(QObject* parent = nullptr);
@@ -60,31 +69,43 @@ public:
     QColor sub() const { return sub_; }
     QColor cardBg() const { return cardBg_; }
     QColor cardHover() const { return cardHover_; }
+
     int screenW() const { return screenW_; }
     int screenH() const { return screenH_; }
     bool hasSnapPair() const { return hasSnapPair_; }
     int splitX() const { return splitX_; }
+    bool dividerHovered() const { return dividerHovered_; }
+    void setDividerHovered(bool h);
+    bool dividerDragging() const { return dragging_; }
     QVariantMap activeSnapRect() const { return activeSnapRect_; }
     QVariantList inactiveSnapRects() const { return inactiveSnapRects_; }
+
     bool layoutsOpen() const { return layoutsOpen_; }
     void setLayoutsOpen(bool open);
+    bool assistOpen() const { return assistOpen_; }
+    QString assistSide() const { return assistSide_; }
+    QVariantList assistCandidates() const { return assistCandidates_; }
 
     Q_INVOKABLE void handleAction(const QString& action);
     Q_INVOKABLE void applyLayoutPreset(const QString& preset);
+    Q_INVOKABLE void applySnapAssist(int viewId);
+    Q_INVOKABLE void closeAssist();
     Q_INVOKABLE void beginDividerDrag();
-    Q_INVOKABLE void dragDividerTo(int newSplitX);
+    Q_INVOKABLE void dragDividerBy(int deltaX);
     Q_INVOKABLE void endDividerDrag();
 
 signals:
     void themeChanged();
     void snapChanged();
+    void dividerUiChanged();
     void layoutsOpenChanged();
+    void assistChanged();
 
 private:
     struct ViewInfo {
         int id = -1;
-        int outputId = -1;
         QString appId;
+        QString title;
         bool activated = false;
         bool minimized = false;
         bool fullscreen = false;
@@ -110,7 +131,9 @@ private:
     void processViewsList(const QJsonArray& arr);
     void updateSnapPairAndFocus();
     void updateLiveDragOverlayRects();
-    void configureView(int viewId, const QRect& r, bool clearTiled = true);
+    void maybeOpenSnapAssist(const QList<ViewInfo>& leftWins, const QList<ViewInfo>& rightWins,
+                             const QList<int>& newlySnappedLeft, const QList<int>& newlySnappedRight);
+    void configureView(int viewId, const QRect& r);
     void setMinimized(int viewId, bool state);
     void focusView(int viewId);
     QRect defaultFloatingRect() const;
@@ -151,15 +174,21 @@ private:
     QHash<int, QString> viewSlot_;
     QHash<int, int> prevTiled_;
     QHash<int, qint64> suppressRestoreUntil_;
+    qint64 suppressAssistUntil_ = 0;
 
     bool hasSnapPair_ = false;
     int splitX_ = 683;
+    int dragStartSplitX_ = 683;
     int leftGroupIds_[2] = {-1, -1};
     int rightGroupIds_[2] = {-1, -1};
     int leftCount_ = 0;
     int rightCount_ = 0;
+    bool dividerHovered_ = false;
     bool dragging_ = false;
     bool layoutsOpen_ = false;
+    bool assistOpen_ = false;
+    QString assistSide_;
+    QVariantList assistCandidates_;
     QVariantMap activeSnapRect_;
     QVariantList inactiveSnapRects_;
 };
