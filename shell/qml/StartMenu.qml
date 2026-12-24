@@ -76,14 +76,13 @@ Window {
 
         MouseArea { anchors.fill: parent; onClicked: win.closeMenu() }
 
-        // Apple Continuous-Squircle 4-Row App Launcher
         Item {
             id: panel
             width: 492
             height: 468
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 68
+            anchors.bottomMargin: 54
             transformOrigin: Item.Bottom
             opacity: win.shown ? 1.0 : 0.0
             scale: win.shown ? 1.0 : 0.94
