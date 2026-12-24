@@ -1,11 +1,11 @@
 {
-  "version": "3.0.8",
-  "title": "Refraction OS 3.0.8 (Beta) — Single-File Cursor Lock & Restored Native Snapping",
-  "requires_reboot": true,
+  "version": "3.0.9",
+  "title": "Refraction OS 3.0.9 (Beta) — Native-First Snap Suite, Compact 40px Dock, Gemini Removed & SumatraPDF Guard",
+  "requires_reboot": false,
   "changelog": [
-    "Added single-source-of-truth /etc/refraction/cursor.conf + refraction-sync-cursor across Wayfire, systemd, GTK3/4, XWayland & all wrappers (stops updates from breaking the cursor)",
-    "Removed generated Refraction-Mac cursor theme from build and defaulted cleanly to Bibata-Modern-Classic (16px)",
-    "Retired conflicting refraction-wm.service and restored native C++ Wayfire [grid], [wm-actions] & [move] snapping (Win+Arrows, quarter snaps, drag-to-edge & Alt+F10)",
-    "Kept Apple squircle glass surfaces, calibrated 12px traffic lights, inactive Wayfire button dimming & fixed GitHub Actions broken-pipe bug"
+    "Added native-first Snap companion daemon (refraction-wm): Win+Z Snap Layouts (50/50, 65/35, 35/65, 3-column, quadrants), Snap Assist picker, 14px joint-resize divider, gliding 2px focus rim & inactive pane dim while preserving native Wayfire [grid] shortcuts",
+    "Shrank Dock to a sleek compact 40px Apple continuous-squircle tray with 26px icons in 34px slots and aligned Start Menu directly above it",
+    "Removed the standalone Gemini web app from Dock, Start Menu, Spotlight, Top Island & system files",
+    "Hardened /usr/local/bin/refraction-pdf with a pure-awk pre-launch guard that clears SumatraPDF fullscreen WindowState=3/4 globally and in FileStates, enforces ShowCaption=true & UseTabs=false, and strips fullscreen CLI flags"
   ]
 }
