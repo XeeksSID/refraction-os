@@ -1,11 +1,11 @@
 {
-  "version": "3.0.7",
-  "title": "Refraction OS 3.0.7 (Beta) — Apple Squircle Glass, Refraction-Mac Cursor & Win11 Snap/Focus WM",
+  "version": "3.0.8",
+  "title": "Refraction OS 3.0.8 (Beta) — Single-File Cursor Lock & Restored Native Snapping",
   "requires_reboot": true,
   "changelog": [
-    "Upgraded Dock (concentric 52px tray), Top Island, Start Menu, Spotlight & Focus Card to GPU-cached Apple G2/G3 Continuous Squircle glass",
-    "Built native Choice B Refraction-Mac cursor theme (slender macOS pointer, 0.7px razor hairline & soft Gaussian shadow) synced across all toolkits",
-    "Added native C++20/Qt6 refraction-wm daemon: persistent maximize/unmaximize floating-size memory, Win+Arrows & Win+Z Snap Layouts",
-    "Added Windows 11 live joint-resize SnapDivider (6px seam), gliding 2px active-window focus rim, subtle inactive pane dimming & Wayfire inactive button dimming"
+    "Added single-source-of-truth /etc/refraction/cursor.conf + refraction-sync-cursor across Wayfire, systemd, GTK3/4, XWayland & all wrappers (stops updates from breaking the cursor)",
+    "Removed generated Refraction-Mac cursor theme from build and defaulted cleanly to Bibata-Modern-Classic (16px)",
+    "Retired conflicting refraction-wm.service and restored native C++ Wayfire [grid], [wm-actions] & [move] snapping (Win+Arrows, quarter snaps, drag-to-edge & Alt+F10)",
+    "Kept Apple squircle glass surfaces, calibrated 12px traffic lights, inactive Wayfire button dimming & fixed GitHub Actions broken-pipe bug"
   ]
 }
