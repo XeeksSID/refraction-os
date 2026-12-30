@@ -203,15 +203,15 @@ QStringList LauncherBackend::splitExec(const QString& execRaw) {
 void LauncherBackend::loadDesktopApps() {
     apps_.clear();
     const QString ico = QStringLiteral("/usr/share/refraction/icons");
-    const bool hasSumatra = QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf"));
+    const bool hasSidPdf = QFileInfo::exists(QStringLiteral("/usr/bin/sidpdf"));
     const QString pdfBin = QFileInfo::exists(QStringLiteral("/usr/local/bin/refraction-pdf"))
         ? QStringLiteral("/usr/local/bin/refraction-pdf")
-        : (hasSumatra ? QStringLiteral("/usr/bin/sumatrapdf") : QStringLiteral("evince"));
+        : (hasSidPdf ? QStringLiteral("/usr/bin/sidpdf") : QStringLiteral("evince"));
 
     apps_ = {
         {"brave", "Brave", ico + "/brave.png", false, "/usr/local/bin/refraction-brave", {}, "brave", "browser web internet", true},
         {"edge", "Microsoft Edge", ico + "/edge.png", false, "/usr/local/bin/refraction-edge", {}, "edge", "browser rewards web", true},
-        {"pdf", hasSumatra ? "SumatraPDF" : "PDF Reader", ico + "/pdf.svg", false, pdfBin, {}, "pdf", "pdf ebook notes ncert", true},
+        {"pdf", hasSidPdf ? "SidPDF" : "PDF Reader", ico + "/pdf.svg", false, pdfBin, {}, "pdf", "pdf ebook notes combine study", true},
         {"vlc", "VLC Player", ico + "/video.svg", false, "vlc", {}, "vlc", "video lecture media player", true},
         {"files", "Files", ico + "/files.svg", false, "/usr/local/bin/refraction-files", {}, "thunar", "explorer folder thunar", true},
         {"studio", "Refraction Studio", ico + "/studio.svg", false, "/usr/local/bin/refraction-studio", {}, "refraction-studio", "theme wallpaper personalize settings", true},
@@ -229,7 +229,7 @@ void LauncherBackend::loadDesktopApps() {
 
     const QSet<QString> skipStems = {
         "foot-server", "footclient", "brave-browser", "microsoft-edge", "evince", "org.gnome.evince",
-        "sumatrapdf", "vlc", "thunar", "thunar-bulk-rename", "thunar-settings", "thunar-volman-settings",
+        "sumatrapdf", "sidpdf", "vlc", "thunar", "thunar-bulk-rename", "thunar-settings", "thunar-volman-settings",
         "uxterm", "xterm", "nm-connection-editor", "blueman-adapters", "blueman-manager",
         "refraction-studio", "refraction-update", "refraction-wifi", "refraction-bluetooth",
         "refraction-gemini"
@@ -527,7 +527,7 @@ bool LauncherBackend::tryFocusExisting(const QString& focusKey) const {
 
         if (fk == "brave") match = a.contains("brave");
         else if (fk == "edge") match = a.contains("edge") || a.contains("msedge");
-        else if (fk == "pdf") match = a.contains("sumatrapdf") || a.contains("evince") || t.contains("sumatrapdf");
+        else if (fk == "pdf") match = a.contains("sidpdf") || a.contains("evince") || t.contains("sidpdf");
         else match = a.contains(fk) || t.contains(fk);
 
         if (match) {
