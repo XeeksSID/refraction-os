@@ -13,15 +13,15 @@ AppRegistry::AppRegistry(WayfireIpcClient* wayfire, QObject* parent)
     const QString ico = QStringLiteral("/usr/share/refraction/icons");
     const QString pdfBin = QFileInfo::exists(QStringLiteral("/usr/local/bin/refraction-pdf"))
         ? QStringLiteral("/usr/local/bin/refraction-pdf")
-        : (QFileInfo::exists(QStringLiteral("/usr/bin/sumatrapdf"))
-               ? QStringLiteral("/usr/bin/sumatrapdf")
+        : (QFileInfo::exists(QStringLiteral("/usr/bin/sidpdf"))
+               ? QStringLiteral("/usr/bin/sidpdf")
                : QStringLiteral("evince"));
 
     pinned_ = {
         {"start", "Start", "/usr/local/bin/refraction-launcher", {}, ico + "/start.svg", true},
         {"brave", "Brave", "/usr/local/bin/refraction-brave", {}, ico + "/brave.png", false},
         {"edge", "Microsoft Edge", "/usr/local/bin/refraction-edge", {}, ico + "/edge.png", false},
-        {"pdf", "PDF Reader", pdfBin, {}, ico + "/pdf.svg", false},
+        {"pdf", "SidPDF", pdfBin, {}, ico + "/pdf.svg", false},
         {"vlc", "VLC Media Player", "vlc", {}, ico + "/video.svg", false},
         {"thunar", "Files", "/usr/local/bin/refraction-files", {}, ico + "/files.svg", false},
         {"refraction-studio", "Refraction Studio", "/usr/local/bin/refraction-studio", {}, ico + "/studio.svg", false}
