@@ -4,6 +4,7 @@
 #include <QFileSystemWatcher>
 #include <QIcon>
 #include <QObject>
+#include <QPalette>
 #include <QString>
 
 class RefractionTheme : public QObject {
@@ -21,6 +22,7 @@ public:
     QColor border{"#263142"};
 
     QIcon icon(const QString &name, const QColor &tint = QColor(), int px = 32) const;
+    QPalette palette() const;
     QString appStyleSheet() const;
 
 signals:
