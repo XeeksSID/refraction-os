@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <pulse/error.h>
 #include <pulse/simple.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
