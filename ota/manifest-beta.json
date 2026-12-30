@@ -1,11 +1,10 @@
 {
-  "version": "3.0.9",
-  "title": "Refraction OS 3.0.9 (Beta) — Native-First Snap Suite, Compact 40px Dock, Gemini Removed & SumatraPDF Guard",
+  "version": "3.0.10",
+  "title": "Refraction OS 3.0.10 (Beta) — Native SidPDF, Live OS Theme Icons & Browser Turbo Tuning",
   "requires_reboot": false,
   "changelog": [
-    "Added native-first Snap companion daemon (refraction-wm): Win+Z Snap Layouts (50/50, 65/35, 35/65, 3-column, quadrants), Snap Assist picker, 14px joint-resize divider, gliding 2px focus rim & inactive pane dim while preserving native Wayfire [grid] shortcuts",
-    "Shrank Dock to a sleek compact 40px Apple continuous-squircle tray with 26px icons in 34px slots and aligned Start Menu directly above it",
-    "Removed the standalone Gemini web app from Dock, Start Menu, Spotlight, Top Island & system files",
-    "Hardened /usr/local/bin/refraction-pdf with a pure-awk pre-launch guard that clears SumatraPDF fullscreen WindowState=3/4 globally and in FileStates, enforces ShowCaption=true & UseTabs=false, and strips fullscreen CLI flags"
+    "Removed SumatraPDF completely and integrated native C/C++ SidPDF (MuPDF engine, multi-tab, Ctrl+F search, text selection/copy, thumbnails/bookmarks, hover zoom loupe, PDF combiner + TOC, timer/stopwatch & PipeWire audio)",
+    "Built OS-native vector SVG icons and live Dark/Warm Paper Light theme syncing directly into SidPDF (zero PNG assets needed)",
+    "Removed browser CPU/I/O throttling, added zero-copy GPU & Mesa VA-API flags, 256MB /dev/shm RAM cache, Brave/Edge speed policies, dnsmasq local DNS cache, TCP FastOpen, ZRAM tuning & masked Debian HDD background timers"
   ]
 }
