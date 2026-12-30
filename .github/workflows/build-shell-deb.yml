@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Debian package version (e.g. 3.0.9)"
+        description: "Debian package version (e.g. 3.0.10)"
         required: true
-        default: "3.0.9"
+        default: "3.0.10"
 
 permissions:
   contents: write
