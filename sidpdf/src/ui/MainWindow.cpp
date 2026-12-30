@@ -39,8 +39,8 @@ MainWindow::MainWindow(QWidget *parent)
        calibrated 12px macOS traffic lights and matching Dark/Light titlebar. */
     setWindowTitle("SidPDF");
     setWindowIcon(RefractionTheme::instance().icon("app-pdf", QColor(), 64));
-    resize(1040, 720);
-    setMinimumSize(540, 480);
+    resize(920, 620);
+    setMinimumSize(520, 420);
 
     m_splitter = new QSplitter(this);
     m_splitter->addWidget(createLeftPanel());
@@ -69,6 +69,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_progressBar, &PDFProgressBar::jumpRequested, this, &MainWindow::promptGoToPage);
 
     connect(&RefractionTheme::instance(), &RefractionTheme::changed, this, [this]() {
+        qApp->setPalette(RefractionTheme::instance().palette());
         qApp->setStyleSheet(RefractionTheme::instance().appStyleSheet());
         if (auto *vp = currentViewport()) vp->viewport()->update();
     });
