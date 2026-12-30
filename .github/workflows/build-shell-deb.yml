@@ -190,7 +190,10 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build meson pkg-config dpkg-dev python3 ca-certificates \
             qt6-base-dev qt6-declarative-dev qt6-wayland-dev qt6-svg-dev \
-            liblayershellqtinterface-dev libpulse-dev libsystemd-dev
+            liblayershellqtinterface-dev libpulse-dev libsystemd-dev \
+            libmupdf-dev libmpg123-dev libfreetype-dev libharfbuzz-dev \
+            libjbig2dec0-dev libjpeg-dev libopenjp2-7-dev libgumbo-dev \
+            libmujs-dev liblcms2-dev libpng-dev libbrotli-dev zlib1g-dev
 
           STAGE="/tmp/refraction-shell-pkg"
           rm -rf "$STAGE"
@@ -220,6 +223,15 @@ jobs:
             DESTDIR="$STAGE" cmake --install build-wm
           fi
 
+          # 3b. Compile Native SidPDF (MuPDF + Qt6 Widgets + PipeWire MP3)
+          if [ -f sidpdf/CMakeLists.txt ]; then
+            cmake -S sidpdf -B build-sidpdf -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr
+            cmake --build build-sidpdf --parallel
+            DESTDIR="$STAGE" cmake --install build-sidpdf
+          fi
+
           # 4. Compile Config-Driven Wayfire 0.9.0 libdecoration.so
           apt-get build-dep -y wayfire
           WF_WORK="/tmp/wf-decor-build"
@@ -241,6 +253,20 @@ jobs:
             echo "==> Packaged config-driven Wayfire decor plugin from: $DECOR_SO"
           )
 
+          SIDPDF_DEPS=""
+          if [ -x "$STAGE/usr/bin/sidpdf" ]; then
+            SIDPDF_DEPS=$(ldd "$STAGE/usr/bin/sidpdf" \
+              | awk '/=> \// {print $3}' \
+              | while read -r lib; do
+                  rp=$(realpath "$lib" 2>/dev/null || echo "$lib")
+                  dpkg-query -S "$rp" 2>/dev/null || dpkg-query -S "${rp#/usr}" 2>/dev/null || true
+                done \
+              | cut -d: -f1 | sort -u \
+              | grep -vE '^(libc6|libgcc-s1|libstdc\+\+6|libqt6core6t64|libqt6gui6|libqt6svg6|libpulse0)$' \
+              | paste -sd, - | sed 's/,/, /g')
+          fi
+          [ -n "$SIDPDF_DEPS" ] && SIDPDF_DEPS=", ${SIDPDF_DEPS}"
+
           mkdir -p "$STAGE/DEBIAN" "$STAGE/etc/systemd/user"
           cat << EOF > "$STAGE/DEBIAN/control"
           Package: refraction-shell
@@ -249,7 +275,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Refraction OS <refraction@local>
-          Depends: libqt6core6t64, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0
+          Depends: libqt6core6t64, libqt6gui6, libqt6widgets6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6dbus6, libqt6svg6, qt6-wayland, qt6-svg-plugins, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-controls, liblayershellqtinterface6, libpulse0, libsystemd0${SIDPDF_DEPS}
           Description: Refraction OS 3.0 Native C++20 GPU Wayland Desktop Shell
            Single-process Qt6 Quick + LayerShellQt desktop shell (compact 40px squircle dock),
            native Liquid Glass connectivity suite, native-first Snap Layouts/Assist/Divider WM
