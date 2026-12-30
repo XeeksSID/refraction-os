@@ -138,8 +138,8 @@ QString AppRegistry::matchPinnedKey(const QString& appId, const QString& title) 
     const QString t = title.toLower();
     if (a.contains(QStringLiteral("brave"))) return QStringLiteral("brave");
     if (a.contains(QStringLiteral("edge")) || a.contains(QStringLiteral("msedge"))) return QStringLiteral("edge");
-    if (a.contains(QStringLiteral("sumatrapdf")) || a.contains(QStringLiteral("evince")) ||
-        t.contains(QStringLiteral("sumatrapdf")) || t.contains(QStringLiteral("document viewer"))) {
+    if (a.contains(QStringLiteral("sidpdf")) || a.contains(QStringLiteral("evince")) ||
+        t.contains(QStringLiteral("sidpdf")) || t.contains(QStringLiteral("document viewer"))) {
         return QStringLiteral("pdf");
     }
     if (a.contains(QStringLiteral("vlc"))) return QStringLiteral("vlc");
