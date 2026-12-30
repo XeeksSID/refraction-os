@@ -624,9 +624,14 @@ if [ -x /usr/bin/sidpdf ]; then
   cat << 'EOF' > /usr/local/bin/refraction-pdf
 #!/bin/bash
 if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
-export QT_QPA_PLATFORM=wayland
+export QT_QPA_PLATFORM=xcb
 export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
 export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
+if [ -z "${DISPLAY:-}" ]; then
+  XDISP=$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
+  export DISPLAY="${XDISP:-:0}"
+fi
+[ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1 || true # refraction-cursor-lock
 exec /usr/bin/sidpdf "$@"
 EOF
   chmod 755 /usr/local/bin/refraction-pdf
