@@ -38,6 +38,7 @@ add_executable(sidpdf
     src/core/audio_engine.h
     src/core/audio_engine.c
     src/ui/RefractionTheme.h
+    src/ui/RefractionTheme.cpp
     src/ui/IconButton.h
     src/ui/ProgressBar.h
     src/ui/TimeRibbon.h
