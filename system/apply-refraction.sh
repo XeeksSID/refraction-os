@@ -9,8 +9,8 @@ export DEBIAN_FRONTEND=noninteractive
 # - Native Wayfire [grid]/[wm-actions]/[move] + Win+Z / Snap Assist / Divider WM
 # - Single-file cursor.conf + window-buttons.conf applied after 01-core-os.sh
 # ==============================================================================
-export OS_VER="3.0.9"
-export SHELL_DEB_VER="3.0.9"
+export OS_VER="3.0.10"
+export SHELL_DEB_VER="3.0.10"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
@@ -615,62 +615,36 @@ if [ -f /etc/systemd/user/refraction-session.target ] && [ -x /usr/bin/refractio
   fi
 fi
 
-SUMATRA_BIN=$(command -v sumatrapdf || true)
-if [ -n "$SUMATRA_BIN" ] && [ -x "$SUMATRA_BIN" ]; then
-  cat << EOF > /usr/local/bin/refraction-pdf
+echo "==> Removing SumatraPDF permanently & wiring native SidPDF..."
+pkill -f "sumatrapdf" 2>/dev/null || true
+apt-get purge -y sumatrapdf 2>/dev/null || true
+rm -f /usr/local/share/applications/sumatrapdf.desktop /usr/share/applications/sumatrapdf.desktop
+
+if [ -x /usr/bin/sidpdf ]; then
+  cat << 'EOF' > /usr/local/bin/refraction-pdf
 #!/bin/bash
 if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock
-export XCURSOR_THEME="\${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
-export XCURSOR_SIZE="\${CURSOR_PX:-16}" # refraction-cursor-lock
-
-if [ -z "\${DISPLAY:-}" ]; then
-  XDISP=\$(ls -1 /tmp/.X11-unix/X* 2>/dev/null | head -n 1 | sed 's|.*/X|:|')
-  export DISPLAY="\${XDISP:-:0}"
-fi
-[ -f "\$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "\$HOME/.Xresources" >/dev/null 2>&1 || true # refraction-cursor-lock
-
-# Pre-launch guard: strip SumatraPDF fullscreen/presentation states globally & inside FileStates
-SUM_DIR="\$HOME/.config/SumatraPDF"
-SUM_CFG="\$SUM_DIR/SumatraPDF-settings.txt"
-mkdir -p "\$SUM_DIR"
-if [ ! -f "\$SUM_CFG" ]; then
-  printf 'WindowState = 1\nShowCaption = true\nUseTabs = false\n' > "\$SUM_CFG"
-else
-  TMP_SUM=\$(mktemp "\${SUM_CFG}.XXXXXX")
-  awk '
-    /^[[:space:]]*WindowState[[:space:]]*=/ {
-      match(\$0, /^[[:space:]]*/)
-      indent = substr(\$0, RSTART, RLENGTH)
-      val = \$0
-      sub(/^[[:space:]]*WindowState[[:space:]]*=[[:space:]]*/, "", val)
-      sub(/[[:space:]\r]*$/, "", val)
-      if (val == "3" || val == "4") val = "1"
-      if (indent == "") seen_ws = 1
-      print indent "WindowState = " val
-      next
-    }
-    /^ShowCaption[[:space:]]*=/ { seen_sc = 1; print "ShowCaption = true"; next }
-    /^UseTabs[[:space:]]*=/ { seen_ut = 1; print "UseTabs = false"; next }
-    { print }
-    END {
-      if (!seen_ws) print "WindowState = 1"
-      if (!seen_sc) print "ShowCaption = true"
-      if (!seen_ut) print "UseTabs = false"
-    }
-  ' "\$SUM_CFG" > "\$TMP_SUM" && mv -f "\$TMP_SUM" "\$SUM_CFG"
-fi
-
-CLEAN_ARGS=()
-for arg in "\$@"; do
-  case "\$arg" in
-    -fullscreen|--fullscreen|-presentation|--presentation) continue ;;
-    *) CLEAN_ARGS+=("\$arg") ;;
-  esac
-done
-
-exec "$SUMATRA_BIN" "\${CLEAN_ARGS[@]}"
+export QT_QPA_PLATFORM=wayland
+export XCURSOR_THEME="${CURSOR_THEME:-Bibata-Modern-Classic}" # refraction-cursor-lock
+export XCURSOR_SIZE="${CURSOR_PX:-16}" # refraction-cursor-lock
+exec /usr/bin/sidpdf "$@"
 EOF
   chmod 755 /usr/local/bin/refraction-pdf
+
+  cat << 'EOF' > /usr/local/share/applications/sidpdf.desktop
+[Desktop Entry]
+Version=1.0
+Name=SidPDF
+GenericName=Fast Native PDF Reader & Study Workspace
+Exec=/usr/local/bin/refraction-pdf %U
+Icon=/usr/share/refraction/icons/pdf.svg
+Terminal=false
+Type=Application
+StartupWMClass=sidpdf
+Categories=Office;Viewer;
+MimeType=application/pdf;application/x-pdf;
+EOF
+  update-desktop-database /usr/local/share/applications 2>/dev/null || true
 fi
 
 # ==============================================================================
@@ -781,8 +755,7 @@ patch_browser_wrapper() {
       print "if [ -f /etc/refraction/cursor.conf ]; then . /etc/refraction/cursor.conf; fi # refraction-cursor-lock"
       print "export XCURSOR_THEME=\"${CURSOR_THEME:-Bibata-Modern-Classic}\" # refraction-cursor-lock"
       print "export XCURSOR_SIZE=\"${CURSOR_PX:-16}\" # refraction-cursor-lock"
-      print "renice -n 5 $$ >/dev/null 2>&1 || true # refraction-prio-lock"
-      print "ionice -c 2 -n 6 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock"
+      print "ionice -c 2 -n 1 -p $$ >/dev/null 2>&1 || true # refraction-prio-lock"
       next
     }
     /microsoft-edge-stable/ {
@@ -791,6 +764,9 @@ patch_browser_wrapper() {
     {
       if ($0 ~ /--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/ && $0 !~ /WaylandWindowDecorations/) {
         sub(/--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization/, "--enable-features=VaapiVideoDecodeLinuxGL,CanvasOopRasterization,WaylandWindowDecorations")
+      }
+      if ($0 ~ /--enable-gpu-rasterization/ && $0 !~ /--enable-zero-copy/) {
+        sub(/--enable-gpu-rasterization/, "--enable-gpu-rasterization --enable-zero-copy --disable-features=UseChromeOSDirectVideoDecoder")
       }
       print
     }
@@ -821,31 +797,10 @@ sync_browser_and_pdf_chrome() {
     fi
   done
 
-  local SUM_CFG="$H/.config/SumatraPDF/SumatraPDF-settings.txt"
-  if [ -f "$SUM_CFG" ]; then
-    local TMP_SUM
-    TMP_SUM=$(mktemp "${SUM_CFG}.XXXXXX")
-    awk '
-      /^[[:space:]]*WindowState[[:space:]]*=/ {
-        match($0, /^[[:space:]]*/)
-        indent = substr($0, RSTART, RLENGTH)
-        val = $0
-        sub(/^[[:space:]]*WindowState[[:space:]]*=[[:space:]]*/, "", val)
-        sub(/[[:space:]\r]*$/, "", val)
-        if (val == "3" || val == "4") val = "1"
-        if (indent == "") seen_ws = 1
-        print indent "WindowState = " val
-        next
-      }
-      /^ShowCaption[[:space:]]*=/ { seen_sc = 1; print "ShowCaption = true"; next }
-      /^UseTabs[[:space:]]*=/ { seen_ut = 1; print "UseTabs = false"; next }
-      { print }
-      END {
-        if (!seen_ws) print "WindowState = 1"
-        if (!seen_sc) print "ShowCaption = true"
-        if (!seen_ut) print "UseTabs = false"
-      }
-    ' "$SUM_CFG" > "$TMP_SUM" && mv -f "$TMP_SUM" "$SUM_CFG"
+  rm -rf "$H/.config/SumatraPDF" 2>/dev/null || true
+  if [ -f "$H/.config/mimeapps.list" ]; then
+    sed -i 's/sumatrapdf\.desktop/sidpdf.desktop/g; s/org\.gnome\.Evince\.desktop/sidpdf.desktop/g' "$H/.config/mimeapps.list"
+    grep -q '^application/pdf=' "$H/.config/mimeapps.list" || printf 'application/pdf=sidpdf.desktop;\n' >> "$H/.config/mimeapps.list"
   fi
 }
 
@@ -984,6 +939,80 @@ fi
 
 bash "$SCRIPT_DIR/02-hardware-adapt.sh"
 bash "$SCRIPT_DIR/03-boot-policy.sh"
+
+echo "==> Applying browser policies, RAM cache boost, DNS cache & kernel browser tuning..."
+mkdir -p /etc/brave/policies/managed /etc/opt/edge/policies/managed /etc/NetworkManager/conf.d /etc/NetworkManager/dnsmasq.d /etc/fonts
+
+cat << 'EOF' > /etc/brave/policies/managed/refraction-perf.json
+{
+  "BackgroundModeEnabled": false,
+  "HighEfficiencyModeEnabled": true,
+  "HighEfficiencyModeTimeBeforeDiscardInMinutes": 15,
+  "QuicAllowed": true,
+  "NetworkPredictionOptions": 0,
+  "HardwareAccelerationModeEnabled": true,
+  "MetricsReportingEnabled": false,
+  "BraveRewardsDisabled": true,
+  "BraveWalletDisabled": true,
+  "BraveVPNDisabled": true
+}
+EOF
+
+cat << 'EOF' > /etc/opt/edge/policies/managed/refraction-perf.json
+{
+  "BackgroundModeEnabled": false,
+  "StartupBoostEnabled": false,
+  "SleepingTabsEnabled": true,
+  "SleepingTabsTimeout": 900,
+  "EfficiencyModeEnabled": true,
+  "QuicAllowed": true,
+  "NetworkPredictionOptions": 0,
+  "HardwareAccelerationModeEnabled": true,
+  "HubsSidebarEnabled": false,
+  "EdgeShoppingAssistantEnabled": false,
+  "ShowRecommendationsEnabled": false
+}
+EOF
+
+RAM_MB=$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 4096)
+if [ "$RAM_MB" -ge 7500 ]; then
+  cat << 'EOF' > /etc/refraction/mem-profile.env
+BRAVE_CACHE=268435456
+EDGE_CACHE=268435456
+EOF
+fi
+
+cat << 'EOF' > /etc/sysctl.d/99-refraction-browser.conf
+net.ipv4.tcp_fastopen = 3
+vm.page-cluster = 0
+vm.dirty_background_ratio = 5
+vm.dirty_ratio = 15
+EOF
+sysctl --system >/dev/null 2>&1 || true
+
+if command -v dnsmasq >/dev/null 2>&1 || apt-get install -y --no-install-recommends dnsmasq-base >/dev/null 2>&1; then
+  printf '[main]\ndns=dnsmasq\n' > /etc/NetworkManager/conf.d/10-refraction-dns-cache.conf
+  printf 'cache-size=4096\nmin-cache-ttl=300\n' > /etc/NetworkManager/dnsmasq.d/refraction-cache.conf
+  [ "$MODE_FLAG" = "ota" ] && systemctl reload NetworkManager.service 2>/dev/null || true
+fi
+
+cat << 'EOF' > /etc/fonts/local.conf
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+    <edit name="rgba" mode="assign"><const>rgb</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
+  </match>
+</fontconfig>
+EOF
+
+for t in man-db.timer apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer; do
+  systemctl mask "$t" >/dev/null 2>&1 || true
+done
 
 echo "${OS_VER}" > /etc/refraction/version
 rm -f "$IN_PROGRESS"
