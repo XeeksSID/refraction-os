@@ -36,7 +36,7 @@ Window {
         const appId = (Wayfire.activeWindow.appId || "").toLowerCase()
         if (appId.indexOf("brave") >= 0) return "/usr/share/refraction/icons/brave.png"
         if (appId.indexOf("edge") >= 0 || appId.indexOf("msedge") >= 0) return "/usr/share/refraction/icons/edge.png"
-        if (appId.indexOf("sumatrapdf") >= 0 || appId.indexOf("evince") >= 0) return "/usr/share/refraction/icons/pdf.svg"
+        if (appId.indexOf("sidpdf") >= 0 || appId.indexOf("evince") >= 0) return "/usr/share/refraction/icons/pdf.svg"
         if (appId.indexOf("vlc") >= 0) return "/usr/share/refraction/icons/video.svg"
         if (appId.indexOf("thunar") >= 0) return "/usr/share/refraction/icons/files.svg"
         if (appId.indexOf("studio") >= 0) return "/usr/share/refraction/icons/studio.svg"
