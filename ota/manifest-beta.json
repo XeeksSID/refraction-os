@@ -1,10 +1,11 @@
 {
-  "version": "3.0.10",
-  "title": "Refraction OS 3.0.10 (Beta) — Native SidPDF, Live OS Theme Icons & Browser Turbo Tuning",
+  "version": "3.0.11",
+  "title": "Refraction OS 3.0.11 (Beta) — SidPDF Titlebar/Minimize Fix, Static Bar, Unified File Picker & Colorful Icons",
   "requires_reboot": false,
   "changelog": [
-    "Removed SumatraPDF completely and integrated native C/C++ SidPDF (MuPDF engine, multi-tab, Ctrl+F search, text selection/copy, thumbnails/bookmarks, hover zoom loupe, PDF combiner + TOC, timer/stopwatch & PipeWire audio)",
-    "Built OS-native vector SVG icons and live Dark/Warm Paper Light theme syncing directly into SidPDF (zero PNG assets needed)",
-    "Removed browser CPU/I/O throttling, added zero-copy GPU & Mesa VA-API flags, 256MB /dev/shm RAM cache, Brave/Edge speed policies, dnsmasq local DNS cache, TCP FastOpen, ZRAM tuning & masked Debian HDD background timers"
+    "Switched SidPDF launcher to XWayland (QT_QPA_PLATFORM=xcb) at 920x620 floating size — restores Wayfire 28px titlebar + 12px traffic lights and eliminates Win+Down compositor crash",
+    "Fixed empty PDF progress bar indeterminate buffering animation (displays static 'No PDF open' until a file loads)",
+    "Applied unified Fusion QPalette + QFileDialog styling so the Open File picker cleanly matches Dark or Warm Paper Light mode",
+    "Upgraded all SidPDF sidebar & ribbon icons to colorful multi-tone vector SVGs"
   ]
 }
