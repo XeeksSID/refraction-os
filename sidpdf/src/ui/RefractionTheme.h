@@ -47,7 +47,7 @@ public:
             {"pause", R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>)"},
             {"close", R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>)"},
             {"plus", R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>)"},
-            {"app-pdf", R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6b6b"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#p)"/><path d="M20 14h16l10 10v24a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4z" fill="#fff" fill-opacity="0.94"/><rect x="20" y="33" width="24" height="12" rx="3.5" fill="#dc2626"/></svg>)"}
+            {"app-pdf", R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6b6b"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#p)"/><path d="M20 14h16l10 10v24a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4z" fill="#ffffff" fill-opacity="0.94"/><rect x="20" y="34" width="24" height="11" rx="3" fill="#dc2626"/><line x1="22" y1="22" x2="34" y2="22" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/><line x1="22" y1="28" x2="40" y2="28" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/></svg>)"}
         };
         QByteArray data = kSvg.value(name);
         if (data.isEmpty()) return {};
@@ -66,32 +66,43 @@ public:
         const QString accMed  = QString("rgba(%1,%2,%3,0.34)").arg(accent.red()).arg(accent.green()).arg(accent.blue());
         const QString hov     = isLight ? "rgba(30,41,59,0.08)" : "rgba(240,244,248,0.09)";
         return QString(R"(
-            QMainWindow, QDialog { background-color: %1; color: %4; font-family: "Inter", sans-serif; }
+            QMainWindow, QDialog, QMessageBox, QInputDialog { background-color: %1; color: %4; font-family: "Inter", sans-serif; }
+            QLabel { background: transparent; color: %4; }
             QWidget#LeftPanel { background-color: %2; border-right: 1px solid %6; }
             QWidget#NavigationPanel { background-color: %2; border-right: 1px solid %6; }
             QWidget#SearchBar, QWidget#CombineFilesWidget { background-color: %3; color: %4; border: 1px solid %6; border-radius: 10px; }
+            QLabel#TitleLabel { font-size: 18px; font-weight: 600; color: %4; }
             QSplitter::handle { background-color: %6; }
             QTabWidget::pane { border: none; background-color: %1; }
             QTabBar { background-color: %2; }
-            QTabBar::tab { background-color: %2; color: %5; padding: 6px 12px; margin-right: 1px; border: none; border-bottom: 2px solid transparent; min-width: 110px; max-width: 220px; font-size: 12px; }
+            QTabBar::tab { background-color: %2; color: %5; padding: 6px 12px; margin-right: 1px; border: none; border-bottom: 2px solid transparent; min-width: 100px; max-width: 220px; font-size: 12px; }
             QTabBar::tab:hover { background-color: %8; color: %4; }
             QTabBar::tab:selected { background-color: %1; color: %4; border-bottom: 2px solid %7; font-weight: 600; }
             QPushButton { background-color: %3; color: %4; border: 1px solid %6; border-radius: 6px; padding: 5px 10px; }
             QPushButton:hover { background-color: %8; }
+            QPushButton#compactBtn { background-color: transparent; color: %4; border: 1px solid transparent; border-radius: 5px; padding: 0px; font-size: 11px; font-weight: 600; }
+            QPushButton#compactBtn:hover { background-color: %8; }
+            QPushButton#compactBtn:checked { background-color: %9; border: 1px solid %7; }
             QPushButton#iconButton { border: none; background: transparent; border-radius: 8px; padding: 4px; }
             QPushButton#iconButton:hover { background-color: %8; }
             QPushButton#iconButton:checked { background-color: %9; border: 1px solid %7; }
             QPushButton#iconButton:pressed { background-color: %10; }
             QLineEdit { background-color: %1; color: %4; border: 1px solid %6; border-radius: 6px; padding: 4px 8px; }
             QLineEdit:focus { border: 1px solid %7; }
+            QCheckBox { spacing: 6px; color: %4; background: transparent; }
+            QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid %6; border-radius: 4px; background: %1; }
+            QCheckBox::indicator:checked { background: %7; border: 1px solid %7; }
             QTableWidget, QListView, QTreeWidget { background-color: %1; color: %4; border: 1px solid %6; gridline-color: %6; outline: none; }
             QTableWidget::item:selected, QListView::item:selected, QTreeWidget::item:selected { background-color: %9; color: %4; }
+            QListView::item:hover, QTreeWidget::item:hover { background-color: %8; }
             QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %6; padding: 5px; }
             QProgressBar { background-color: %2; color: %4; border: none; border-top: 1px solid %6; text-align: center; font-family: "JetBrains Mono", monospace; font-size: 11px; }
             QProgressBar::chunk { background-color: %9; }
             QMenu { background-color: %3; color: %4; border: 1px solid %6; border-radius: 8px; padding: 4px; }
             QMenu::item { padding: 5px 16px; border-radius: 5px; }
             QMenu::item:selected { background-color: %9; }
+            QMenu::item:disabled { color: %5; }
+            QToolTip { background-color: %3; color: %4; border: 1px solid %6; padding: 4px 6px; border-radius: 5px; }
             QScrollBar:vertical { background: %1; width: 8px; border: none; }
             QScrollBar::handle:vertical { background: %6; min-height: 28px; border-radius: 4px; }
             QScrollBar:horizontal { background: %1; height: 8px; border: none; }
