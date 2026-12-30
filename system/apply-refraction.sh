@@ -9,8 +9,8 @@ export DEBIAN_FRONTEND=noninteractive
 # - Native Wayfire [grid]/[wm-actions]/[move] + Win+Z / Snap Assist / Divider WM
 # - Single-file cursor.conf + window-buttons.conf applied after 01-core-os.sh
 # ==============================================================================
-export OS_VER="3.0.10"
-export SHELL_DEB_VER="3.0.10"
+export OS_VER="3.0.11"
+export SHELL_DEB_VER="3.0.11"
 export REPO="XeeksSID/refraction-os"
 export SKEL_CFG="/etc/skel/.config"
 
